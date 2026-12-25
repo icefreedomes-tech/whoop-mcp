@@ -18,6 +18,7 @@ import type { PrivacyMode } from "../src/privacy.js";
 import { createFakeWhoop, LEGACY_ACTIVITY, type WhoopWorld } from "./helpers/fake-whoop.js";
 import {
   bandOffWorld,
+  dailyNapsWorld,
   emptyWorld,
   farEastWorld,
   GOLDEN_NOW,
@@ -129,8 +130,33 @@ const REGULAR_VARIANTS: Call[] = [
   ...trends("30-days"),
 ];
 
+/** The five tools of aggregate mode, which answers without daily values. */
+const AGGREGATE: Call[] = [
+  { tool: "get_weekly_summary" },
+  { tool: "compare_periods", args: LAST_WEEK_AND_THIS_WEEK },
+  { tool: "get_trend", args: { metric: "recovery" } },
+  { tool: "get_baselines" },
+  { tool: "get_sleep_debt" },
+];
+
 const SCENARIOS: Record<string, Scenario> = {
   regular: { world: regularWorld(), calls: [...RECORDS, ...analytics(), ...REGULAR_VARIANTS] },
+  // The two tools that read at most 100 sleep records, naps included.
+  "daily-naps": {
+    world: dailyNapsWorld(),
+    calls: [
+      { tool: "get_trend", args: { metric: "sleep_duration", days: 90 } },
+      {
+        tool: "compare_periods",
+        args: {
+          period_a_start: "2026-01-12",
+          period_a_end: "2026-01-14",
+          period_b_start: "2026-01-15",
+          period_b_end: "2026-04-14",
+        },
+      },
+    ],
+  },
   "far-east": { world: farEastWorld(), calls: analytics() },
   "late-shift": {
     world: lateShiftWorld(),
@@ -151,16 +177,12 @@ const SCENARIOS: Record<string, Scenario> = {
     world: outageWorld("/v2/activity/sleep", "/v2/activity/workout", "/v2/cycle", "/v2/recovery"),
     calls: analytics(),
   },
-  aggregate: {
-    world: regularWorld(),
+  aggregate: { world: regularWorld(), calls: AGGREGATE, privacyMode: "aggregate" },
+  "aggregate-new-account": { world: emptyWorld(), calls: AGGREGATE, privacyMode: "aggregate" },
+  "aggregate-sleep-outage": {
+    world: outageWorld("/v2/activity/sleep"),
+    calls: AGGREGATE,
     privacyMode: "aggregate",
-    calls: [
-      { tool: "get_weekly_summary" },
-      { tool: "compare_periods", args: LAST_WEEK_AND_THIS_WEEK },
-      { tool: "get_trend", args: { metric: "recovery" } },
-      { tool: "get_baselines" },
-      { tool: "get_sleep_debt" },
-    ],
   },
 };
 

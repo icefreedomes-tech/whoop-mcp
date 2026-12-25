@@ -281,6 +281,14 @@ export function regularWorld(): WhoopWorld {
   });
 }
 
+/** Over three months with a nap every day, so every second sleep record is a nap. */
+export function dailyNapsWorld(): WhoopWorld {
+  const nights = buildNights({ ...REGULAR, nights: 95 });
+  return toWorld(nights, {
+    sleeps: nights.flatMap((night, n) => [night.sleep, napAfter(night, n)]),
+  });
+}
+
 /** Sydney: waking at 07:30 there is still the previous evening in UTC. */
 export function farEastWorld(): WhoopWorld {
   return toWorld(buildNights({ ...REGULAR, nights: 20, offsetOn: () => "+10:00" }));

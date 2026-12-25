@@ -1,0 +1,30 @@
+{
+  "period_a": {
+    "start": "2026-01-12T00:00:00.000Z",
+    "end": "2026-01-14T23:59:59.999Z",
+    "days": 2.999999988425926
+  },
+  "period_b": {
+    "start": "2026-01-15T00:00:00.000Z",
+    "end": "2026-04-14T23:59:59.999Z",
+    "days": 89.99999998842593
+  },
+  "recovery": {
+    "period_a_avg": 75.66666666666667,
+    "period_b_avg": 63.79120879120879,
+    "change_pct": -15.694437720869448,
+    "direction": "declined"
+  },
+  "sleep": {
+    "period_a_avg_hours": 7.8055555555555545,
+    "period_b_avg_hours": 7.549999999999999,
+    "change_pct": -3.2740213523131674,
+    "direction": "unchanged"
+  },
+  "strain": {
+    "period_a_avg": 9.391733333333333,
+    "period_b_avg": 10.564084782608697,
+    "change_pct": 12.482801711526779,
+    "direction": "increased"
+  }
+}

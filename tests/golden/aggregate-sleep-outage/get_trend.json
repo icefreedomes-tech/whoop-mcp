@@ -1,0 +1,20 @@
+{
+  "metric": "recovery",
+  "period": {
+    "start": "2026-03-16",
+    "end": "2026-04-15",
+    "days": 30
+  },
+  "statistics": {
+    "mean": 63.8,
+    "median": 67,
+    "std_dev": 18.83772810080876,
+    "min": 29,
+    "max": 90
+  },
+  "trend": {
+    "direction": "stable",
+    "slope": -0.08571428571428572,
+    "confidence": "low"
+  }
+}

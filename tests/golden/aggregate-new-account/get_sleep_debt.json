@@ -1,0 +1,35 @@
+{
+  "period": {
+    "start": "2026-04-01",
+    "end": "2026-04-15"
+  },
+  "nights_analyzed": 0,
+  "status": "insufficient_data",
+  "total_debt_hours": null,
+  "avg_nightly_debt_hours": null,
+  "consistency": {
+    "bedtime_std_dev_minutes": null,
+    "waketime_std_dev_minutes": null,
+    "social_jetlag_minutes": null
+  },
+  "output_capped": false,
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-01",
+      "end": "2026-04-15"
+    },
+    "method_version": "sleep-debt-1",
+    "sources": {
+      "sleep": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
+  }
+}
