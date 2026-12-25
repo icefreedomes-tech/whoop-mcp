@@ -1,6 +1,12 @@
 {
   "timestamp": "2026-04-15T13:00:00.000Z",
-  "recovery": null,
+  "recovery": {
+    "score": 71,
+    "hrv_rmssd_milli": 58.4021,
+    "resting_heart_rate": 51,
+    "spo2_pct": 96.125,
+    "skin_temp_celsius": 33.4125
+  },
   "sleep": null,
   "strain": {
     "day_strain": 2.3517,
@@ -8,7 +14,7 @@
     "steps": 1893,
     "last_workout": null
   },
-  "summary": "strain 2.3517. recovery: missing, sleep: fetch_failed, workout: missing",
+  "summary": "Recovery 71% (green), strain 2.3517. sleep: fetch_failed, workout: missing",
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
@@ -21,12 +27,12 @@
     },
     "sources": {
       "recovery": {
-        "status": "missing",
+        "status": "available",
         "fetched_at": null,
-        "source_updated_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
-        "records_used": 0,
+        "records_used": 1,
         "exclusions": {},
         "truncated": false
       },
@@ -61,7 +67,7 @@
         "truncated": false
       }
     },
-    "method_version": "today-2",
+    "method_version": "today-3",
     "limitations": [
       "Recorded offsets define local days; latest workout may be historical.",
       "Fetch time and cache status are not available from the client.",

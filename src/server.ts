@@ -521,7 +521,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_today",
     {
       description:
-        "Get today's complete health snapshot — recovery score, last night's sleep, current strain, and last workout in one call.",
+        "Get today's complete health snapshot in one call: recovery score, last night's sleep, strain and steps of the current cycle, and the latest workout. Sections without data are null, and the summary names each source that is missing, pending, stale or failed. While WHOOP has not scored the cycle, day_strain is null and steps still count.",
       annotations: { readOnlyHint: true },
     },
     async () => safeTool(() => getToday(client))

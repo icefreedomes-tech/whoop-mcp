@@ -2912,7 +2912,7 @@
   },
   {
     "name": "get_today",
-    "description": "Get today's complete health snapshot — recovery score, last night's sleep, current strain, and last workout in one call.",
+    "description": "Get today's complete health snapshot in one call: recovery score, last night's sleep, strain and steps of the current cycle, and the latest workout. Sections without data are null, and the summary names each source that is missing, pending, stale or failed. While WHOOP has not scored the cycle, day_strain is null and steps still count.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -3035,10 +3035,16 @@
               "type": "object",
               "properties": {
                 "day_strain": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ]
                 },
                 "energy_burned_kj": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ]
                 },
                 "steps": {
                   "type": [

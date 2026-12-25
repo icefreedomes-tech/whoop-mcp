@@ -487,17 +487,19 @@ values the answer has `status: "insufficient_data"` and null statistics.
 
 ### `get_today`
 
-Get today's complete health snapshot — recovery score, last night's sleep, current strain, and last workout in one call. Perfect for "how am I doing today?" questions.
+Get today's complete health snapshot in one call: recovery score, last night's sleep, strain and steps of the current cycle, and the latest workout. Made for "how am I doing today?" questions.
 
 **Parameters:** None
 
-**Returns:** Recovery score with zone, sleep breakdown (hours, stages, performance), current strain, last workout (sport + strain), and a human-readable summary.
+**Returns:** Recovery score, sleep breakdown (hours, stages, performance), current strain and steps, last workout (sport + strain), and a human-readable summary.
 
-Recovery is returned only when it matches the current local cycle and primary sleep.
-Pending or invalid primary sleep never falls back to an older recovery. Missing optional
-sleep percentages are `null`, not zero. `data_quality` distinguishes missing, pending,
-stale, unscored, calibrating, invalid and failed sources; cache status and fetch time
-remain unknown when the client cannot establish them.
+Today's sleep and recovery are found by the rules of `get_daily_metrics`: the recovery must name a main sleep of
+the current cycle, and of a broken night the longer part is shown. When sleeps cannot be read, the recovery is found
+by its cycle. A pending or invalid sleep hides its recovery, and an older one never takes its place. While WHOOP
+has not scored the cycle, `day_strain` is null and the steps still count. A cycle left open for over two days, as
+when the band comes off, is `stale` and has no strain. Missing optional sleep percentages are `null`, not zero.
+`data_quality` distinguishes missing, pending, stale, unscored, calibrating, invalid and failed sources; cache
+status and fetch time remain unknown when the client cannot establish them.
 
 For compatibility, `sleep.total_hours` remains time in bed. Use `time_in_bed_hours`
 or `asleep_hours` explicitly; summaries now use scored asleep stages. The latest

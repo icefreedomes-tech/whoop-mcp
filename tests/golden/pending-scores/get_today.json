@@ -2,15 +2,23 @@
   "timestamp": "2026-04-15T13:00:00.000Z",
   "recovery": null,
   "sleep": null,
-  "strain": null,
-  "summary": "No data available yet today. recovery: pending, sleep: pending, cycle: pending, workout: missing",
+  "strain": {
+    "day_strain": null,
+    "energy_burned_kj": null,
+    "steps": 1893,
+    "last_workout": null
+  },
+  "summary": "1893 steps. recovery: pending, sleep: pending, cycle: pending, workout: missing",
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
       "start": "2026-04-14T13:00:00.000Z",
       "end": "2026-04-15T13:00:00.000Z"
     },
-    "observed_period": null,
+    "observed_period": {
+      "start": "2026-04-14T21:50:00.000Z",
+      "end": "2026-04-14T21:50:00.000Z"
+    },
     "sources": {
       "recovery": {
         "status": "pending",
@@ -53,7 +61,7 @@
         "truncated": false
       }
     },
-    "method_version": "today-2",
+    "method_version": "today-3",
     "limitations": [
       "Recorded offsets define local days; latest workout may be historical.",
       "Fetch time and cache status are not available from the client.",

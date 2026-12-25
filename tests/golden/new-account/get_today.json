@@ -53,7 +53,7 @@
         "truncated": false
       }
     },
-    "method_version": "today-2",
+    "method_version": "today-3",
     "limitations": [
       "Recorded offsets define local days; latest workout may be historical.",
       "Fetch time and cache status are not available from the client.",

@@ -7,7 +7,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
-import { WhoopNetworkError } from "../../src/api/client.js";
 import { getToday } from "../../src/tools/get-today.js";
 import type { Recovery, Sleep, Cycle, Workout } from "../../src/api/types.js";
 
@@ -183,9 +182,7 @@ describe("getToday", () => {
     },
     { label: "mismatched cycle", recovery: { ...mockRecovery, cycle_id: 999 }, cycle: mockCycle },
     {
-      // A cycle that has already closed is no longer current. (An open cycle
-      // is current however long ago it started: WHOOP opens a new one only at
-      // the next sleep, so its start day says nothing about staleness.)
+      // A cycle that has already closed is no longer current.
       label: "stale cycle",
       recovery: mockRecovery,
       cycle: { ...mockCycle, start: "2026-03-13T06:00:00Z", end: "2026-03-14T06:00:00Z" },
@@ -440,7 +437,7 @@ describe("getToday", () => {
     expect(result.strain).not.toBeNull();
   });
 
-  it("returns null sleep when sleep endpoint fails", async () => {
+  it("finds recovery by its cycle when the sleep endpoint fails", async () => {
     const client = createMockClient({
       "/v2/recovery": { records: [mockRecovery], next_token: undefined },
       "/v2/activity/sleep": new Error("API timeout"),
@@ -450,10 +447,76 @@ describe("getToday", () => {
 
     const result = await getToday(client);
 
-    expect(result.recovery).toBeNull();
+    expect(result.recovery?.score).toBe(72);
     expect(result.sleep).toBeNull();
     expect(result.strain).not.toBeNull();
+    expect(result.data_quality.sources.recovery?.status).toBe("available");
+    expect(result.summary).toContain("sleep: fetch_failed");
   });
+
+  it("does not pass yesterday's recovery for today's when the sleep endpoint fails", async () => {
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      "/v2/activity/sleep": new Error("API timeout"),
+      // Open for 32 hours: it covers the 14th, and it is the morning of the 15th.
+      "/v2/cycle": { records: [{ ...mockCycle, start: "2026-03-14T04:00:00.000Z" }] },
+      "/v2/activity/workout": { records: [] },
+    });
+
+    const result = await getToday(client);
+
+    expect(result.recovery).toBeNull();
+    expect(result.strain?.day_strain).toBe(8.4);
+    expect(result.data_quality.sources.recovery?.status).toBe("stale");
+  });
+
+  it("does not call a cycle left open by a band taken off the current one", async () => {
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      "/v2/activity/sleep": { records: [] },
+      "/v2/cycle": { records: [{ ...mockCycle, start: "2026-03-13T11:00:00.000Z", end: null }] },
+      "/v2/activity/workout": { records: [] },
+    });
+
+    const result = await getToday(client);
+
+    expect(result.strain).toBeNull();
+    expect(result.data_quality.sources.cycle?.status).toBe("stale");
+    expect(result.summary).toContain("No data available yet today");
+  });
+
+  it.each(["first", "second"])(
+    "shows the longer part of a broken night, with recovery from the %s part",
+    async (part) => {
+      const longer = {
+        ...mockSleep,
+        id: "first",
+        start: "2026-03-15T02:00:00.000Z",
+        end: "2026-03-15T07:30:00.000Z",
+      };
+      const shorter = {
+        ...mockSleep,
+        id: "second",
+        start: "2026-03-15T08:30:00.000Z",
+        end: "2026-03-15T10:00:00.000Z",
+        score: {
+          ...mockSleep.score!,
+          stage_summary: { ...mockSleep.score!.stage_summary, total_in_bed_time_milli: 5_400_000 },
+        },
+      };
+      const client = createMockClient({
+        "/v2/recovery": { records: [{ ...mockRecovery, sleep_id: part }] },
+        "/v2/activity/sleep": { records: [shorter, longer] },
+        "/v2/cycle": { records: [mockCycle] },
+        "/v2/activity/workout": { records: [] },
+      });
+
+      const result = await getToday(client);
+
+      expect(result.sleep?.time_in_bed_hours).toBe(7.5);
+      expect(result.recovery?.score).toBe(72);
+    }
+  );
 
   it("returns null strain when cycle endpoint fails", async () => {
     const client = createMockClient({
@@ -465,20 +528,22 @@ describe("getToday", () => {
 
     const result = await getToday(client);
 
-    expect(result.recovery).toBeNull();
+    // It names the sleep that ended today, so it is today's.
+    expect(result.recovery?.score).toBe(72);
     expect(result.sleep).not.toBeNull();
     expect(result.strain).toBeNull();
   });
 
-  it("throws when ALL endpoints fail", async () => {
+  it("throws WHOOP's own error when ALL endpoints fail", async () => {
+    const outage = new Error("WHOOP answers 500");
     const client = createMockClient({
-      "/v2/recovery": new Error("fail 1"),
-      "/v2/activity/sleep": new Error("fail 2"),
-      "/v2/cycle": new Error("fail 3"),
-      "/v2/activity/workout": new Error("fail 4"),
+      "/v2/recovery": outage,
+      "/v2/activity/sleep": outage,
+      "/v2/cycle": outage,
+      "/v2/activity/workout": outage,
     });
 
-    await expect(getToday(client)).rejects.toBeInstanceOf(WhoopNetworkError);
+    await expect(getToday(client)).rejects.toBe(outage);
   });
 
   it("throws when all 3 primary endpoints fail (even if workout succeeds)", async () => {
@@ -489,7 +554,7 @@ describe("getToday", () => {
       "/v2/activity/workout": { records: [mockWorkout], next_token: undefined },
     });
 
-    await expect(getToday(client)).rejects.toBeInstanceOf(WhoopNetworkError);
+    await expect(getToday(client)).rejects.toThrow("fail 3");
   });
 
   it("returns null recovery when no recovery records exist", async () => {
@@ -600,6 +665,32 @@ describe("getToday", () => {
     const result = await getToday(client);
 
     expect(result.strain).toBeNull();
+  });
+
+  it("shows the steps already counted while the cycle waits for its score", async () => {
+    const pendingCycle = {
+      ...mockCycle,
+      score_state: "PENDING_SCORE",
+      score: null,
+      step_count: 1893,
+    };
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      "/v2/activity/sleep": { records: [mockSleep] },
+      "/v2/cycle": { records: [pendingCycle] },
+      "/v2/activity/workout": { records: [mockWorkout] },
+    });
+
+    const result = await getToday(client);
+
+    expect(result.strain).toMatchObject({
+      day_strain: null,
+      energy_burned_kj: null,
+      steps: 1893,
+      last_workout: { sport_name: "Running" },
+    });
+    expect(result.summary).toContain("1893 steps");
+    expect(result.summary).toContain("cycle: pending");
   });
 
   it("does not summarize unverifiable recovery without sleep and cycle context", async () => {

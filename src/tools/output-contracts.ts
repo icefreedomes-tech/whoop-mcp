@@ -9,6 +9,7 @@ import { dataQualitySchema, periodSchema } from "./analytics-utils.js";
 import { comparisonOutputSchema } from "./compare-periods.js";
 import { baselinesOutputSchema } from "./get-baselines.js";
 import { calendarOutputSchema } from "./get-calendar.js";
+import { todayOutputSchema } from "./get-today.js";
 import { trendOutputSchema } from "./get-trend.js";
 import { weeklySummaryOutputSchema } from "./get-weekly-summary.js";
 import { sleepDebtOutputSchema } from "./get-sleep-debt.js";
@@ -16,7 +17,6 @@ import { dailyMetricsOutputSchema } from "./get-daily-metrics.js";
 
 export { privacyModeSchema, type PrivacyMode } from "../privacy.js";
 const number = z.number().finite();
-const nullable = number.nullable();
 const collection = <Schema extends z.ZodType>(
   record: Schema
 ): z.ZodObject<{
@@ -25,49 +25,6 @@ const collection = <Schema extends z.ZodType>(
 }> =>
   // WHOOP sends null on the last page, contrary to its docs' omitted field.
   z.object({ records: z.array(record), next_token: z.string().nullish() });
-const today = z.object({
-  timestamp: z.string(),
-  recovery: z
-    .object({
-      score: number,
-      hrv_rmssd_milli: number,
-      resting_heart_rate: number,
-      spo2_pct: nullable,
-      skin_temp_celsius: nullable,
-    })
-    .nullable(),
-  sleep: z
-    .object({
-      total_hours: number,
-      time_in_bed_hours: number,
-      asleep_hours: number,
-      rem_hours: number,
-      deep_hours: number,
-      light_hours: number,
-      awake_hours: number,
-      performance_pct: nullable,
-      efficiency_pct: nullable,
-      respiratory_rate: nullable,
-    })
-    .nullable(),
-  strain: z
-    .object({
-      day_strain: number,
-      energy_burned_kj: number,
-      steps: nullable,
-      last_workout: z
-        .object({
-          sport_name: z.string(),
-          strain: number,
-          occurred_at: z.string(),
-          percent_recorded: number.min(0).max(100),
-        })
-        .nullable(),
-    })
-    .nullable(),
-  summary: z.string(),
-  data_quality: dataQualitySchema,
-});
 export const outputSchemas: Record<string, z.ZodObject> = {
   get_profile: z
     .object({ user_id: number, email: z.string(), first_name: z.string(), last_name: z.string() })
@@ -88,7 +45,7 @@ export const outputSchemas: Record<string, z.ZodObject> = {
   get_weekly_summary: weeklySummaryOutputSchema,
   compare_periods: comparisonOutputSchema,
   get_trend: trendOutputSchema,
-  get_today: today,
+  get_today: todayOutputSchema,
   get_calendar: calendarOutputSchema,
   get_baselines: baselinesOutputSchema,
   get_sleep_debt: sleepDebtOutputSchema,

@@ -1,4 +1,4 @@
 {
   "isError": true,
-  "text": "Network error: Unable to reach the WHOOP API. Check your internet connection."
+  "text": "WHOOP API returned 500. Retry later or verify authorization."
 }
