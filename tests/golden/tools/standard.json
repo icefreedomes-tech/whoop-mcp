@@ -2932,7 +2932,7 @@
   },
   {
     "name": "get_today",
-    "description": "Get today's complete health snapshot in one call: recovery score, last night's sleep, strain and steps of the current cycle, and the latest workout. Sections without data are null, and the summary names each source that is missing, pending, stale or failed. While WHOOP has not scored the cycle, day_strain is null and steps still count.",
+    "description": "Get today's complete health snapshot in one call: recovery score, last night's sleep, strain and steps of the current cycle, and the latest workout. recovery and sleep are of the night that ended on the local day in date; while there is none, as after midnight before the next sleep, last_recorded_night holds the latest one with its own date and must not be told as today's. Sections without data are null, and the summary names each source that is missing, pending, stale or failed. While WHOOP has not scored the cycle, day_strain is null and steps still count.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2942,6 +2942,9 @@
       "type": "object",
       "properties": {
         "timestamp": {
+          "type": "string"
+        },
+        "date": {
           "type": "string"
         },
         "recovery": {
@@ -3041,6 +3044,160 @@
                 "performance_pct",
                 "efficiency_pct",
                 "respiratory_rate"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_recorded_night": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "recovery_status": {
+                  "type": "string",
+                  "enum": [
+                    "available",
+                    "pending",
+                    "missing",
+                    "stale",
+                    "unscored",
+                    "calibrating",
+                    "invalid",
+                    "fetch_failed"
+                  ]
+                },
+                "recovery": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "score": {
+                          "type": "number"
+                        },
+                        "hrv_rmssd_milli": {
+                          "type": "number"
+                        },
+                        "resting_heart_rate": {
+                          "type": "number"
+                        },
+                        "spo2_pct": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "skin_temp_celsius": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "score",
+                        "hrv_rmssd_milli",
+                        "resting_heart_rate",
+                        "spo2_pct",
+                        "skin_temp_celsius"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sleep_status": {
+                  "type": "string",
+                  "enum": [
+                    "available",
+                    "pending",
+                    "missing",
+                    "stale",
+                    "unscored",
+                    "calibrating",
+                    "invalid",
+                    "fetch_failed"
+                  ]
+                },
+                "sleep": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "total_hours": {
+                          "type": "number"
+                        },
+                        "time_in_bed_hours": {
+                          "type": "number"
+                        },
+                        "asleep_hours": {
+                          "type": "number"
+                        },
+                        "rem_hours": {
+                          "type": "number"
+                        },
+                        "deep_hours": {
+                          "type": "number"
+                        },
+                        "light_hours": {
+                          "type": "number"
+                        },
+                        "awake_hours": {
+                          "type": "number"
+                        },
+                        "performance_pct": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "efficiency_pct": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "respiratory_rate": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "total_hours",
+                        "time_in_bed_hours",
+                        "asleep_hours",
+                        "rem_hours",
+                        "deep_hours",
+                        "light_hours",
+                        "awake_hours",
+                        "performance_pct",
+                        "efficiency_pct",
+                        "respiratory_rate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "date",
+                "recovery_status",
+                "recovery",
+                "sleep_status",
+                "sleep"
               ],
               "additionalProperties": false
             },
@@ -3269,8 +3426,10 @@
       },
       "required": [
         "timestamp",
+        "date",
         "recovery",
         "sleep",
+        "last_recorded_night",
         "strain",
         "summary",
         "data_quality"

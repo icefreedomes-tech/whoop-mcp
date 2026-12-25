@@ -1,5 +1,6 @@
 {
   "timestamp": "2026-04-15T13:00:00.000Z",
+  "date": "2026-04-15",
   "recovery": {
     "score": 71,
     "hrv_rmssd_milli": 58.4021,
@@ -19,6 +20,7 @@
     "efficiency_pct": 94.3125,
     "respiratory_rate": 15.8203
   },
+  "last_recorded_night": null,
   "strain": {
     "day_strain": 2.3517,
     "energy_burned_kj": 3105.4,
@@ -85,7 +87,8 @@
     },
     "method_version": "today-3",
     "limitations": [
-      "Recorded offsets define local days; latest workout may be historical.",
+      "Days are local days, named by the day of waking up; recorded offsets define them, and the latest record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, so that date is approximate.",
+      "Recovery and sleep are of the night that ended today. An earlier one stands only in last_recorded_night, under its own date. Latest workout may be historical.",
       "Fetch time and cache status are not available from the client.",
       "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation."
     ]

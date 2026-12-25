@@ -30,6 +30,7 @@ import {
   observedPeriod,
   parseRecords,
   sourceQuality,
+  sourceQualitySchema,
   type AnalyticsSource,
   type SourceQuality,
 } from "./analytics-utils.js";
@@ -42,6 +43,7 @@ import {
   type SleepRecord,
   type WorkoutRecord,
 } from "./daily-rows.js";
+import { DAY_RULE, latestOffset } from "./day-history.js";
 import { completeSource, recoveryZone, round } from "./day-values.js";
 
 // ---------------------------------------------------------------------------
@@ -51,30 +53,46 @@ import { completeSource, recoveryZone, round } from "./day-values.js";
 const number = z.number().finite();
 const nullable = number.nullable();
 
+const recoverySchema = z
+  .object({
+    score: number,
+    hrv_rmssd_milli: number,
+    resting_heart_rate: number,
+    spo2_pct: nullable,
+    skin_temp_celsius: nullable,
+  })
+  .nullable();
+
+const sleepSchema = z
+  .object({
+    /** Time in bed, kept under its first name for compatibility. */
+    total_hours: number,
+    time_in_bed_hours: number,
+    asleep_hours: number,
+    rem_hours: number,
+    deep_hours: number,
+    light_hours: number,
+    awake_hours: number,
+    performance_pct: nullable,
+    efficiency_pct: nullable,
+    respiratory_rate: nullable,
+  })
+  .nullable();
+
 export const todayOutputSchema = z.object({
   timestamp: z.string(),
-  recovery: z
+  /** Local day of the timestamp; recovery and sleep below are of the night that ended on it. */
+  date: z.string(),
+  recovery: recoverySchema,
+  sleep: sleepSchema,
+  /** The latest night, by the day it ended, while none has ended today; otherwise null. */
+  last_recorded_night: z
     .object({
-      score: number,
-      hrv_rmssd_milli: number,
-      resting_heart_rate: number,
-      spo2_pct: nullable,
-      skin_temp_celsius: nullable,
-    })
-    .nullable(),
-  sleep: z
-    .object({
-      /** Time in bed, kept under its first name for compatibility. */
-      total_hours: number,
-      time_in_bed_hours: number,
-      asleep_hours: number,
-      rem_hours: number,
-      deep_hours: number,
-      light_hours: number,
-      awake_hours: number,
-      performance_pct: nullable,
-      efficiency_pct: nullable,
-      respiratory_rate: nullable,
+      date: z.string(),
+      recovery_status: sourceQualitySchema.shape.status,
+      recovery: recoverySchema,
+      sleep_status: sourceQualitySchema.shape.status,
+      sleep: sleepSchema,
     })
     .nullable(),
   strain: z
@@ -103,9 +121,11 @@ export type TodaySnapshot = z.infer<typeof todayOutputSchema>;
 type TodayRecovery = TodaySnapshot["recovery"];
 type TodaySleep = TodaySnapshot["sleep"];
 type TodayStrain = TodaySnapshot["strain"];
+type RecordedNight = TodaySnapshot["last_recorded_night"];
 
 const LIMITATIONS = [
-  "Recorded offsets define local days; latest workout may be historical.",
+  DAY_RULE,
+  "Recovery and sleep are of the night that ended today. An earlier one stands only in last_recorded_night, under its own date. Latest workout may be historical.",
   "Fetch time and cache status are not available from the client.",
   "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation.",
 ];
@@ -169,22 +189,34 @@ function hasEnded(record: { start: string; end: string }, now: Date): boolean {
   return end <= now.getTime() && end > Date.parse(record.start);
 }
 
-/** The newest cycle that has begun, with its main sleep and recovery. */
-function latestDay({ recovery, sleep, cycle }: Sources, now: Date): CycleDay | undefined {
+interface RecordedDays {
+  /** What day it is, by the offset of the latest record. */
+  today: string;
+  /** Cycles that have begun with their main sleeps and recoveries, newest first. */
+  days: CycleDay[];
+}
+
+function recordedDays({ recovery, sleep, cycle, workout }: Sources, now: Date): RecordedDays {
   const records = {
     cycles: cycle.records.filter(({ start }) => Date.parse(start) <= now.getTime()),
-    sleeps: sleep.records.filter((record) => !record.nap && hasEnded(record, now)),
+    sleeps: sleep.records.filter((record) => hasEnded(record, now)),
     recoveries: recovery.records,
-    workouts: [],
+    workouts: workout.records.filter((record) => hasEnded(record, now)),
   };
   // The latest night is on the first page, so unread older pages do not matter.
   const sleepsComplete = completeSource({ ...sleep.quality, truncated: false });
-  return joinByCycle(records, now, sleepsComplete)[0];
+  return {
+    today: localDay(now.toISOString(), latestOffset(records)),
+    days: joinByCycle(records, now, sleepsComplete),
+  };
 }
 
-function isToday(day: CycleDay, now: Date): boolean {
-  const offset = (day.sleep ?? day.cycle)?.timezone_offset ?? "Z";
-  return day.date === localDay(now.toISOString(), offset);
+/** The night that ended today, or else the latest one before. The cycle open now may have none. */
+function chooseNight({ days, today }: RecordedDays): { current?: CycleDay; earlier?: CycleDay } {
+  const nights = days.filter((day) => day.sleep ?? day.recovery);
+  // A night that is over cannot be of a later day, whatever its approximate date says.
+  const current = nights.find((night) => night.date >= today);
+  return current ? { current } : { earlier: nights[0] };
 }
 
 function latestWorkout(workouts: WorkoutRecord[], now: Date): WorkoutRecord | undefined {
@@ -228,6 +260,16 @@ function settle<T extends Scorable>(
   return record;
 }
 
+function settleRecovery(
+  chosen: unknown,
+  quality: SourceQuality,
+  passedOver = false
+): RecoveryRecord | undefined {
+  const record = settle(chosen, recoveryRecordSchema, quality, passedOver);
+  if (record?.score?.user_calibrating) quality.status = "calibrating";
+  return record;
+}
+
 function scoreOf<S>(record: { score_state: string; score?: S | null } | undefined): S | undefined {
   return record?.score_state === "SCORED" ? (record.score ?? undefined) : undefined;
 }
@@ -267,6 +309,24 @@ function sleepSection(record: SleepRecord | undefined): TodaySleep {
   };
 }
 
+/** A night before today, judged like today's, without a word about today's sources. */
+function nightSection(night: CycleDay | undefined, sources: Sources): RecordedNight {
+  if (!night) return null;
+  const quality = structuredClone({
+    recovery: sources.recovery.quality,
+    sleep: sources.sleep.quality,
+  });
+  const recovery = recoverySection(settleRecovery(night.recovery, quality.recovery));
+  const sleep = sleepSection(settle(night.sleep, sleepRecordSchema, quality.sleep));
+  return {
+    date: night.date,
+    recovery_status: quality.recovery.status,
+    recovery,
+    sleep_status: quality.sleep.status,
+    sleep,
+  };
+}
+
 function strainSection(
   cycle: CycleRecord | undefined,
   workout: WorkoutRecord | undefined
@@ -294,21 +354,32 @@ function strainSection(
   };
 }
 
-function summarize(
-  { recovery, sleep, strain }: Pick<TodaySnapshot, "recovery" | "sleep" | "strain">,
-  sources: Record<string, SourceQuality>
-): string {
+function describeNight({ recovery, sleep }: Pick<TodaySnapshot, "recovery" | "sleep">): string[] {
   const parts: string[] = [];
   if (recovery) parts.push(`Recovery ${recovery.score}% (${recoveryZone(recovery.score)})`);
   if (sleep) parts.push(`${sleep.asleep_hours}h sleep`);
+  return parts;
+}
+
+function summarize(
+  sections: Pick<TodaySnapshot, "recovery" | "sleep" | "strain" | "last_recorded_night">,
+  sources: Record<string, SourceQuality>
+): string {
+  const { strain, last_recorded_night: earlier } = sections;
+  const parts = describeNight(sections);
   if (strain?.day_strain != null) parts.push(`strain ${strain.day_strain}`);
   else if (strain) parts.push(`${strain.steps} steps`);
-  const known = parts.length ? parts.join(", ") : "No data available yet today";
+  const sentences = [parts.length ? parts.join(", ") : "No data available yet today"];
+
+  const before = earlier ? describeNight(earlier) : [];
+  if (earlier && before.length)
+    sentences.push(`Last recorded night (${earlier.date}): ${before.join(", ")}`);
 
   const unavailable = Object.entries(sources)
     .filter(([, quality]) => quality.status !== "available")
     .map(([name, quality]) => `${name}: ${quality.status}`);
-  return unavailable.length ? `${known}. ${unavailable.join(", ")}` : known;
+  if (unavailable.length) sentences.push(unavailable.join(", "));
+  return sentences.join(". ");
 }
 
 // ---------------------------------------------------------------------------
@@ -330,35 +401,34 @@ export async function getToday(
   if ([recovery, sleep, cycle].every(({ quality }) => quality.status === "fetch_failed"))
     throw cycle.error;
 
-  const day = latestDay(sources, now);
-  const open = day?.cycle && isCurrentCycle(day.cycle, now) ? day.cycle : undefined;
-  const today = day && isToday(day, now) ? day : undefined;
-  // Without its cycle record a day still stands on its sleep.
-  const recovered = today && (open || !today.cycle) ? today.recovery : undefined;
+  const recorded = recordedDays(sources, now);
+  const newest = recorded.days[0]?.cycle;
+  const open = newest && isCurrentCycle(newest, now) ? newest : undefined;
+  const { current, earlier } = chooseNight(recorded);
+  const last_recorded_night = nightSection(earlier, sources);
 
   const cycleNow = settle(open, cycleRecordSchema, cycle.quality, cycle.records.length > 0);
   const night = settle(
-    today?.sleep,
+    current?.sleep,
     sleepRecordSchema,
     sleep.quality,
     sleep.records.some((record) => !record.nap)
   );
-  const recoveryNow = settle(
-    recovered,
-    recoveryRecordSchema,
+  const recoveryNow = settleRecovery(
+    current?.recovery,
     recovery.quality,
-    day?.recovery !== undefined
+    earlier?.recovery !== undefined
   );
   const workoutNow = settle(
     latestWorkout(workout.records, now),
     workoutRecordSchema,
     workout.quality
   );
-  if (recoveryNow?.score?.user_calibrating) recovery.quality.status = "calibrating";
 
   const sections = {
     recovery: recoverySection(recoveryNow),
     sleep: sleepSection(night),
+    last_recorded_night,
     strain: strainSection(cycleNow, workoutNow),
   };
   const qualities = {
@@ -369,6 +439,7 @@ export async function getToday(
   };
   return {
     timestamp: now.toISOString(),
+    date: recorded.today,
     ...sections,
     summary: summarize(sections, qualities),
     data_quality: {

@@ -9,6 +9,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
 import { getToday } from "../../src/tools/get-today.js";
 import type { Recovery, Sleep, Cycle, Workout } from "../../src/api/types.js";
+import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
+import { bandOffWorld, GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -183,17 +185,18 @@ describe("getToday", () => {
     },
     { label: "mismatched cycle", recovery: { ...mockRecovery, cycle_id: 999 }, cycle: mockCycle },
     {
-      // A cycle that has already closed is no longer current.
+      // Yesterday's cycle, closed with its own night a day ago.
       label: "stale cycle",
       recovery: mockRecovery,
-      cycle: { ...mockCycle, start: "2026-03-13T06:00:00Z", end: "2026-03-14T06:00:00Z" },
+      cycle: { ...mockCycle, start: "2026-03-13T22:30:00Z", end: "2026-03-14T22:30:00Z" },
+      sleep: { ...mockSleep, start: "2026-03-13T22:30:00Z", end: "2026-03-14T06:00:00Z" },
     },
-  ])("suppresses recovery for $label", async ({ recovery, cycle }) => {
+  ])("suppresses recovery for $label", async ({ recovery, cycle, sleep = mockSleep }) => {
     const result = await getToday(
       createMockClient({
         "/v2/recovery": { records: [recovery] },
         "/v2/cycle": { records: [cycle] },
-        "/v2/activity/sleep": { records: [mockSleep] },
+        "/v2/activity/sleep": { records: [sleep] },
         "/v2/activity/workout": { records: [] },
       })
     );
@@ -528,6 +531,13 @@ describe("getToday", () => {
     expect(result.recovery).toBeNull();
     expect(result.strain?.day_strain).toBe(8.4);
     expect(result.data_quality.sources.recovery?.status).toBe("stale");
+    expect(result.last_recorded_night).toMatchObject({
+      date: "2026-03-14",
+      recovery_status: "available",
+      recovery: { score: 72 },
+      sleep_status: "fetch_failed",
+      sleep: null,
+    });
   });
 
   it("does not call a cycle left open by a band taken off the current one", async () => {
@@ -818,5 +828,105 @@ describe("getToday", () => {
     expect(callOrder.some((p) => p.includes("/v2/activity/sleep"))).toBe(true);
     expect(callOrder.some((p) => p.includes("/v2/cycle"))).toBe(true);
     expect(callOrder.some((p) => p.includes("/v2/activity/workout"))).toBe(true);
+  });
+});
+
+describe("getToday around midnight", () => {
+  // Madrid is two hours ahead of UTC; the last night of this world ended on the 15th.
+  const HALF_PAST_MIDNIGHT = new Date("2026-04-15T22:30:00.000Z");
+  const HALF_PAST_ELEVEN = new Date("2026-04-15T21:30:00.000Z");
+
+  /** The account once WHOOP has opened the next cycle, at 23:00 in Madrid. */
+  function nextCycleOpened(): WhoopWorld {
+    const world = regularWorld();
+    const last = world.cycles[0]!;
+    last.end = "2026-04-15T21:00:00.000Z";
+    world.cycles.unshift({
+      ...last,
+      id: -4_999,
+      start: "2026-04-15T21:00:00.000Z",
+      end: null,
+      score: { ...last.score!, strain: 0.4 },
+    });
+    return world;
+  }
+
+  const at = (world: WhoopWorld, now: Date): ReturnType<typeof getToday> => {
+    vi.setSystemTime(now);
+    return getToday(createFakeWhoop(world));
+  };
+
+  it("keeps the last night, under its own date, until the next sleep", async () => {
+    const day = await at(regularWorld(), GOLDEN_NOW);
+    const night = await at(regularWorld(), HALF_PAST_MIDNIGHT);
+
+    expect(day).toMatchObject({ date: "2026-04-15", last_recorded_night: null });
+    expect(night).toMatchObject({ date: "2026-04-16", recovery: null, sleep: null });
+    expect(night.strain).toEqual(day.strain);
+    expect(night.last_recorded_night).toEqual({
+      date: "2026-04-15",
+      recovery_status: "available",
+      recovery: day.recovery,
+      sleep_status: "available",
+      sleep: day.sleep,
+    });
+    expect(night.data_quality.sources).toMatchObject({
+      recovery: { status: "stale", records_used: 0 },
+      sleep: { status: "stale", records_used: 0 },
+      cycle: { status: "available" },
+    });
+    expect(night.summary).toContain("Last recorded night (2026-04-15): Recovery 71% (green), ");
+  });
+
+  it("keeps today's night today when the next cycle opens before midnight", async () => {
+    const day = await at(regularWorld(), GOLDEN_NOW);
+    const evening = await at(nextCycleOpened(), HALF_PAST_ELEVEN);
+
+    expect(evening).toMatchObject({ date: "2026-04-15", last_recorded_night: null });
+    expect(evening.recovery).toEqual(day.recovery);
+    expect(evening.sleep).toEqual(day.sleep);
+    expect(evening.strain?.day_strain).toBe(0.4);
+  });
+
+  it("does not give the next cycle the night of the one before", async () => {
+    const night = await at(nextCycleOpened(), HALF_PAST_MIDNIGHT);
+
+    expect(night).toMatchObject({ date: "2026-04-16", recovery: null, sleep: null });
+    expect(night.strain?.day_strain).toBe(0.4);
+    expect(night.last_recorded_night).toMatchObject({
+      date: "2026-04-15",
+      recovery: { score: 71 },
+    });
+  });
+
+  it("does not go back to an older night while this one waits for its scores", async () => {
+    const world = regularWorld();
+    for (const record of [world.sleeps[0]!, world.recoveries[0]!]) {
+      record.score_state = "PENDING_SCORE";
+      delete record.score;
+    }
+
+    const day = await at(structuredClone(world), GOLDEN_NOW);
+    const night = await at(world, HALF_PAST_MIDNIGHT);
+
+    expect(day).toMatchObject({ recovery: null, sleep: null, last_recorded_night: null });
+    expect(day.data_quality.sources.sleep?.status).toBe("pending");
+    expect(night.last_recorded_night).toEqual({
+      date: "2026-04-15",
+      recovery_status: "pending",
+      recovery: null,
+      sleep_status: "pending",
+      sleep: null,
+    });
+    expect(night.summary).not.toContain("Last recorded night");
+  });
+
+  it("dates the last night before the band came off", async () => {
+    const result = await at(bandOffWorld(), GOLDEN_NOW);
+
+    expect(result.strain).toBeNull();
+    expect(result.recovery).toBeNull();
+    expect(result.last_recorded_night?.date).toMatch(/^2026-04-(0\d|1[0-3])$/);
+    expect(result.last_recorded_night?.recovery).not.toBeNull();
   });
 });

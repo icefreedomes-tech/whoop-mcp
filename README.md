@@ -496,9 +496,14 @@ Get today's complete health snapshot in one call: recovery score, last night's s
 
 Today's sleep and recovery are found by the rules of `get_daily_metrics`: the recovery must name a main sleep of
 the current cycle, and of a broken night the longer part is shown. When sleeps cannot be read, the recovery is found
-by its cycle. A recovery that WHOOP scored before its sleep is shown at once, and an older night never takes the place
-of the latest one. While WHOOP
-has not scored the cycle, `day_strain` is null and the steps still count. A cycle left open for over two days, as
+by its cycle. A recovery that WHOOP scored before its sleep is shown at once.
+
+`date` is your local day, and `recovery` and `sleep` are of the night that ended on it. While there is none, as after
+midnight before you sleep, both are null and `last_recorded_night` holds the latest night with its own `date`,
+`recovery_status` and `sleep_status`; the strain stays that of the cycle you are in. A new cycle that opens before
+midnight leaves today's night in place. A night that waits for its scores is not replaced by an older one.
+
+While WHOOP has not scored the cycle, `day_strain` is null and the steps still count. A cycle left open for over two days, as
 when the band comes off, is `stale` and has no strain. Missing optional sleep percentages are `null`, not zero.
 `data_quality` distinguishes missing, pending, stale, unscored, calibrating, invalid and failed sources; cache
 status and fetch time remain unknown when the client cannot establish them.
