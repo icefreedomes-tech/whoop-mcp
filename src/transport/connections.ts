@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename } from "node:fs/promises";
 import { z } from "zod";
-import { writePrivateFile } from "../auth/private-file.js";
+import { reasonOf, writePrivateFile } from "../auth/private-file.js";
 import type { Logger } from "../logging/logger.js";
 
 const connectionSchema = z.object({
@@ -183,7 +183,7 @@ export async function openConnectionFile(
       await writePrivateFile(path, content);
     } catch (error: unknown) {
       logger?.error("connections not stored, the change is refused", {
-        reason: (error as NodeJS.ErrnoException).code ?? "unknown",
+        reason: reasonOf(error),
       });
       throw error;
     }

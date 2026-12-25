@@ -6,6 +6,12 @@ import { dirname, join } from "node:path";
 /** Where the server keeps its private files. In a container this is the volume. */
 export const DATA_DIRECTORY = join(homedir(), ".whoop-mcp");
 
+/** The name of a file error, which holds no part of the content. */
+export function reasonOf(error: unknown): string {
+  if (error instanceof Error && "code" in error) return String(error.code);
+  return error instanceof Error ? error.name : "unknown";
+}
+
 /** Make a rename survive a power cut, where the system allows it (Windows does not). */
 async function flushDirectory(directory: string): Promise<void> {
   try {

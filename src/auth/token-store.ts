@@ -8,7 +8,7 @@
 import { readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DATA_DIRECTORY, writePrivateFile } from "./private-file.js";
+import { DATA_DIRECTORY, reasonOf, writePrivateFile } from "./private-file.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -125,8 +125,7 @@ export async function loadTokens(tokenDir?: string): Promise<OAuthTokens | null>
     ) {
       console.error(`No token file found at ${safePath}.`);
     } else {
-      const message = error instanceof Error ? error.message : "unknown error";
-      console.error(`Failed to read token file at ${safePath}: ${message}`);
+      console.error(`Failed to read token file at ${safePath}: ${reasonOf(error)}`);
     }
     return null;
   }

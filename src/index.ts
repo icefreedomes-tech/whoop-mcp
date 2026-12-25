@@ -31,6 +31,7 @@ import type { BearerVerdict } from "./transport/bearer-auth.js";
 import { openConnectionFile, type ConnectionStore } from "./transport/connections.js";
 import { createHttpServer, type HttpServerResult } from "./transport/http.js";
 import { createLogger, type LogLevel, type Logger } from "./logging/logger.js";
+import { redactError, redactText } from "./logging/redact.js";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { realpathSync } from "node:fs";
@@ -381,13 +382,14 @@ if (isMainModule()) {
         const opts = parseSetupArgs(process.argv.slice(3));
         await runSetup(opts);
       } catch (error: unknown) {
-        console.error(`Setup failed: ${error instanceof Error ? error.message : String(error)}`);
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error(redactText(`Setup failed: ${reason}`));
         process.exit(1);
       }
     })();
   } else {
     main().catch((error: unknown) => {
-      console.error("Fatal error:", error);
+      console.error("Fatal error:", redactError(error));
       process.exit(1);
     });
   }

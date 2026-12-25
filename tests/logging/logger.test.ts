@@ -254,7 +254,16 @@ describe("Logger", () => {
       ["a form field", "body refresh_token=s3cr3t&scope=offline", "s3cr3t"],
       ["a JSON field", 'got {"access_token": "s3cr3t", "expires_in": 1}', "s3cr3t"],
       ["a code in an address", "GET /callback?code=s3cr3t&state=1", "s3cr3t"],
-    ])("removes %s from any text, wherever it stands", (_what, text, secret) => {
+      ["a code at the start of a form", "body code=s3cr3t&grant_type=authorization_code", "s3cr3t"],
+      ["a basic header", "sent Authorization: Basic s3cr3t== to it", "s3cr3t"],
+      ["a cookie", "Set-Cookie: sid=s3cr3t; HttpOnly", "s3cr3t"],
+      ["a field as Node prints it", "{ access_token: 's3cr3t', expires_in: 1 }", "s3cr3t"],
+      ["a field in camel case", "clientSecret: s3cr3t", "s3cr3t"],
+      ["a variable of the environment", "MCP_AUTH_TOKEN=s3cr3t node dist/index.js", "s3cr3t"],
+      ["a password of several words", '{"password": "two s3cr3t words"}', "s3cr3t"],
+      ["JSON inside JSON", '"{\\"refresh_token\\":\\"s3cr3t\\"}"', "s3cr3t"],
+      ["a value that is cut off", '{"refresh_token": "s3cr3t', "s3cr3t"],
+    ])("removes %s from a text", (_what, text, secret) => {
       const logger = createLogger({ level: "info", format: "json" });
       logger.warn(text);
       logger.warn("failed", { error: text });
@@ -290,6 +299,14 @@ describe("Logger", () => {
         msg: "token refresh failed (code: ENOSPC)",
         ...extra,
       });
+    });
+
+    // An argument of a tool call can be this long, and the server waits meanwhile.
+    it.each(["a", "a.", "eyJ", "token ", "token=\\"])("is quick with a long text of %j", (part) => {
+      const logger = createLogger({ level: "info", format: "json" });
+      const start = performance.now();
+      logger.info(part.repeat(100_000 / part.length));
+      expect(performance.now() - start).toBeLessThan(1_000);
     });
 
     it("survives a value that contains itself", () => {

@@ -1,4 +1,6 @@
-/** Keeps tokens, passwords, codes and e-mail addresses out of the logs. */
+/** Hides tokens, passwords, codes and e-mail addresses in the forms they usually have. */
+
+import { inspect } from "node:util";
 
 const HIDDEN = "[REDACTED]";
 const MAX_DEPTH = 6;
@@ -20,22 +22,37 @@ const SENSITIVE_FIELDS = new Set([
   "email",
 ]);
 
-const FIELD_NAMES =
-  "(?:access_|refresh_|id_)?token|client_secret|(?:connector_)?password|device_code|code_verifier";
+const FIELD_NAMES = "token|secret|password|device_?code|code_?verifier";
+const VALUE = String.raw`"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|[^\s"'&,;)}\]]+`;
 
 /** What to hide in running text, and what to leave standing before it. */
 const PATTERNS: ReadonlyArray<[RegExp, string]> = [
+  // The whole line: what follows the name differs from scheme to scheme
+  [/\b(authorization|cookie)(["']?\s*[:=]\s*)[^\r\n]+/gi, `$1$2${HIDDEN}`],
   [/\b(Bearer\s+)[^\s"',]+/gi, `$1${HIDDEN}`],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, HIDDEN],
-  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, HIDDEN],
-  // name=value in a form, "name": "value" in JSON
-  [new RegExp(`\\b((?:${FIELD_NAMES})(?:=|"\\s*:\\s*"))[^\\s"&]+`, "gi"), `$1${HIDDEN}`],
-  // Only in an address: elsewhere a code says what went wrong
-  [/([?&]code=)[^\s"&]+/gi, `$1${HIDDEN}`],
+  // With a limit, or every long word would be searched from each of its letters
+  [/[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+/g, HIDDEN],
+  // name=value, name: value and "name": "value", also at the end of a longer name
+  [
+    new RegExp(String.raw`(${FIELD_NAMES})(\\*["']?\s*[:=]\s*\\*)(?:${VALUE})`, "gi"),
+    `$1$2${HIDDEN}`,
+  ],
+  // Only in an address or a form: elsewhere a code says what went wrong
+  [/([?&]code=)[^\s"&]+|\b(code=)[^\s"&]+(?=&)/gi, `$1$2${HIDDEN}`],
 ];
 
+/**
+ * Hides the known forms above. It cannot know a secret that stands in a text
+ * without a name, so no text that may hold one belongs in a log to begin with.
+ */
 export function redactText(text: string): string {
   return PATTERNS.reduce((result, [pattern, put]) => result.replace(pattern, put), text);
+}
+
+/** An error with its stack and causes, for the moments when no logger is there. */
+export function redactError(error: unknown): string {
+  return redactText(inspect(error));
 }
 
 function redactValue(value: unknown, depth: number): unknown {

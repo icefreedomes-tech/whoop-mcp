@@ -7,6 +7,7 @@
  */
 
 import type { Logger } from "../logging/logger.js";
+import { reasonOf } from "./private-file.js";
 import type { OAuthTokens } from "./token-store.js";
 
 /** How long to wait before each new attempt to write; the last one repeats. */
@@ -25,12 +26,6 @@ export interface TokenStorage {
   load: () => Promise<OAuthTokens | null>;
   save: (tokens: OAuthTokens) => Promise<void>;
   logger?: Pick<Logger, "info" | "error">;
-}
-
-/** The name of a file error, which holds no part of the content. */
-function reasonOf(error: unknown): string {
-  if (error instanceof Error && "code" in error) return String(error.code);
-  return error instanceof Error ? error.name : "unknown";
 }
 
 export function createTokenKeeper({ load, save, logger }: TokenStorage): TokenKeeper {

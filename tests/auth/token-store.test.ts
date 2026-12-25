@@ -269,6 +269,18 @@ describe("loadTokens", () => {
     expect(loaded).toBeNull();
   });
 
+  // The parser's message quotes the text around the fault, and here that is a token.
+  it("does not repeat what a damaged file holds", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    await writeFile(join(tempDir, "tokens.json"), "s3cr3t-token", "utf-8");
+    await loadTokens(tempDir);
+    const text = JSON.stringify(said.mock.calls);
+    said.mockRestore();
+    expect(text).toContain("Failed to read token file");
+    expect(text).not.toContain("s3cr3t");
+  });
+
   it("round-trips: saveTokens then loadTokens returns same data", async () => {
     await saveTokens(sampleTokens, tempDir);
     const loaded = await loadTokens(tempDir);

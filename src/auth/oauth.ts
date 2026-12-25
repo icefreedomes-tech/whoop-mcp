@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { redactText } from "../logging/redact.js";
 import type { OAuthTokens } from "./token-store.js";
 import { loadTokens, saveTokens, isTokenExpired } from "./token-store.js";
 import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
@@ -328,7 +329,7 @@ export async function authenticate(
     return tokens.access_token;
   } catch (error: unknown) {
     if (!(error instanceof WhoopTokenError) || error.kind !== "refused") throw error;
-    console.error(`Token refresh failed, starting full OAuth flow: ${error.message}`);
+    console.error(redactText(`Starting a new authorization: ${error.message}`));
     return performOAuthFlow(config, keeper);
   }
 }
