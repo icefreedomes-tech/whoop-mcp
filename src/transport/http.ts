@@ -10,6 +10,7 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { safeTokenCompare } from "./bearer-auth.js";
 export { safeTokenCompare } from "./bearer-auth.js";
+import { CallRefusedError, createCallQueue } from "./call-queue.js";
 import { createMcpSessions, type SessionOptions } from "./mcp-sessions.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Logger } from "../logging/logger.js";
@@ -31,8 +32,14 @@ export interface HttpServerOptions extends SessionOptions {
   port: number;
   /** Hostname to bind to (default: 0.0.0.0) */
   host?: string;
-  /** Maximum concurrent connections (default: 5) */
+  /** Calls answered at the same time (default: 5); standing streams are not calls. */
   maxConnections?: number;
+  /** Calls that wait for one of those to end (default: 20). The rest get 503. */
+  maxWaitingCalls?: number;
+  /** How long a call waits at most, in ms (default: 30 000). */
+  maxCallWaitMs?: number;
+  /** Standing GET streams, one for each connected client (default: 20). */
+  maxStreams?: number;
   /** Allowed CORS origins (default: deny all) */
   allowedOrigins?: string[];
   /** Whether to trust proxy headers (default: false) */
@@ -88,6 +95,9 @@ export interface HealthResponse {
   whoopApi?: "ok" | "error" | "unknown";
 }
 
+/** After how many seconds a refused client may repeat its call. */
+const BUSY_RETRY_SECONDS = 5;
+
 // ---------------------------------------------------------------------------
 // Auth helpers
 // ---------------------------------------------------------------------------
@@ -132,6 +142,12 @@ function handleCors(req: IncomingMessage, res: ServerResponse, allowedOrigins: s
 // ---------------------------------------------------------------------------
 // JSON response helper
 // ---------------------------------------------------------------------------
+
+/** Tell a client that comes too often or too soon when to try again. */
+function sendBusy(res: ServerResponse, message: string): void {
+  res.setHeader("Retry-After", String(BUSY_RETRY_SECONDS));
+  sendJson(res, 503, { error: "Service Unavailable", message });
+}
 
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
   const body = JSON.stringify(data);
@@ -201,6 +217,9 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     port,
     host = "0.0.0.0",
     maxConnections = 5,
+    maxWaitingCalls = 20,
+    maxCallWaitMs = 30_000,
+    maxStreams = 20,
     allowedOrigins = [],
     trustProxy = false,
     healthCheck,
@@ -229,8 +248,11 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     );
   }
 
-  // Track active connections for limiting
-  let activeConnections = 0;
+  const calls = createCallQueue({
+    running: maxConnections,
+    waiting: maxWaitingCalls,
+    waitMs: maxCallWaitMs,
+  });
   const startTime = Date.now();
 
   // Per-IP fixed-window rate limiter for /mcp (no extra deps).
@@ -281,6 +303,36 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
       }
     }, sseReauthIntervalMs);
     sseTimer.unref();
+  }
+
+  /**
+   * Let a request in, or answer 503. A standing stream lives as long as its
+   * client, so it must never take one of the places where calls run.
+   */
+  async function admit(req: IncomingMessage, res: ServerResponse, token: string): Promise<boolean> {
+    // Hung up while its token was checked: no later event would free its place.
+    if (res.destroyed) return false;
+    if (req.method === "GET") {
+      if (sseConnections.size >= maxStreams) {
+        sendBusy(res, "Too many open streams. Close an unused client and retry.");
+        return false;
+      }
+      const stream = { res, token };
+      sseConnections.add(stream);
+      res.on("close", () => sseConnections.delete(stream));
+      return true;
+    }
+    const hungUp = new AbortController();
+    res.on("close", () => hungUp.abort());
+    try {
+      res.on("close", await calls.enter(hungUp.signal));
+      return true;
+    } catch (error: unknown) {
+      if (!(error instanceof CallRefusedError)) throw error;
+      if (error.reason !== "gone")
+        sendBusy(res, "Too many calls at once. Wait a moment and repeat this one.");
+      return false;
+    }
   }
 
   const sessions = createMcpSessions(createMcpServer, options);
@@ -399,34 +451,15 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
         return;
       }
 
-      // Connection limit check
-      if (activeConnections >= maxConnections) {
-        sendJson(res, 503, {
-          error: "Service Unavailable",
-          message: "Maximum connections reached",
-        });
-        return;
-      }
+      if (!(await admit(req, res, token))) return;
 
-      // Track connection
-      activeConnections++;
-      const sseEntry = { res, token };
-      if (req.method === "GET") {
-        sseConnections.add(sseEntry);
-      }
-      res.on("close", () => {
-        activeConnections--;
-        sseConnections.delete(sseEntry);
-      });
-
-      // Parse body for POST requests
+      // The body is read only now, so that waiting calls hold no memory
       if (req.method === "POST") {
         try {
           const rawBody = await readBody(req);
           parsedBody = JSON.parse(rawBody) as unknown;
         } catch {
           sendJson(res, 400, { error: "Bad Request", message: "Invalid JSON body" });
-          // res.on("close") handles activeConnections decrement
           return;
         }
       }
@@ -465,6 +498,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
       clearInterval(sseTimer);
       sseTimer = null;
     }
+    calls.close();
     await sessions.close();
     await new Promise<void>((resolve, reject) => {
       server.close((err) => {

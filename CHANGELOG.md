@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- Calls sent together no longer fail: five run at a time, twenty more wait for up to 30 seconds, and only then comes a 503 with `Retry-After`. Standing streams have a limit of their own and take no place from calls. A client that hung up while its token was checked kept its place for good.
 - A page cursor that WHOOP hands out twice ends the reading and is reported as truncated, and a record served on two pages is counted once.
 - `get_today`, `get_baselines`, `get_sleep_debt` and `get_daily_metrics` report WHOOP's own error when nothing can be read. A WHOOP outage used to say "Check your internet connection".
 - A request with an unparsable path such as `GET //` is answered with 400. It ended the server process without authentication, and the first-run OAuth callback server the same way. Any other error while handling a request is answered with 500 and logged.

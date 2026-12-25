@@ -247,6 +247,7 @@ describe("HTTP Server", () => {
       const result = await createHttpServer({
         ...defaultOptions,
         maxConnections: 1,
+        maxWaitingCalls: 0,
       });
       server = result.server;
       cleanup = result.close;
