@@ -6,6 +6,7 @@
  * - Configurable max pages (default 20)
  * - Inter-page delay to respect rate limits (default 200ms)
  * - AbortSignal support for cancellation
+ * - A cursor WHOOP has already handed out ends the reading, marked as truncated
  */
 
 import type { WhoopClient } from "./client.js";
@@ -67,6 +68,13 @@ function appendNextToken(path: string, nextToken: string): string {
   return `${path}${separator}nextToken=${encodeURIComponent(nextToken)}`;
 }
 
+/** Add a key to the set, telling whether it was new. */
+function firstSeen(seen: Set<string>, key: string): boolean {
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -74,8 +82,8 @@ function appendNextToken(path: string, nextToken: string): string {
 /**
  * Fetch all pages from a paginated WHOOP API endpoint.
  *
- * Follows `next_token` until exhausted or a safety cap is hit.
- * Returns collected records and whether pagination was truncated.
+ * Follows `next_token` until exhausted, repeated or a safety cap is hit.
+ * Returns each record once and whether pagination was truncated.
  *
  * @param client - WHOOP API client
  * @param path - Endpoint path (may include query params)
@@ -92,6 +100,8 @@ export async function fetchAllPages<T>(
   const signal = options.signal;
 
   const allRecords: T[] = [];
+  const seenRecords = new Set<string>();
+  const seenTokens = new Set<string>();
   let currentPath = path;
   let pagesFetched = 0;
 
@@ -109,12 +119,16 @@ export async function fetchAllPages<T>(
     const response = await client.get<PaginatedResponse<T>>(currentPath);
     pagesFetched++;
 
-    // Append records up to maxRecords
+    // Append new records up to maxRecords. A record that arrives between two
+    // requests shifts the pages, so one can be served twice.
+    const fresh = response.records.filter((record) =>
+      firstSeen(seenRecords, JSON.stringify(record))
+    );
     const remaining = maxRecords - allRecords.length;
-    if (response.records.length <= remaining) {
-      allRecords.push(...response.records);
+    if (fresh.length <= remaining) {
+      allRecords.push(...fresh);
     } else {
-      allRecords.push(...response.records.slice(0, remaining));
+      allRecords.push(...fresh.slice(0, remaining));
       return { records: allRecords, truncated: true };
     }
 
@@ -127,6 +141,11 @@ export async function fetchAllPages<T>(
     // No more pages
     if (!response.next_token) {
       return { records: allRecords, truncated: false };
+    }
+
+    // A repeated cursor would serve the same pages until a cap: stop and say so
+    if (!firstSeen(seenTokens, response.next_token)) {
+      return { records: allRecords, truncated: true };
     }
 
     // Check abort signal after fetch (before continuing to next page)

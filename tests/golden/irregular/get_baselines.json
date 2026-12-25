@@ -118,11 +118,10 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 30,
+        "records_fetched": 29,
         "records_used": 26,
         "exclusions": {
           "unscored": 1,
-          "duplicate_cycle": 1,
           "calibrating": 1,
           "missing_join": 1
         },
@@ -133,11 +132,11 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 32,
+        "records_fetched": 31,
         "records_used": 29,
         "exclusions": {
           "unscored": 1,
-          "duplicate_day": 2
+          "duplicate_day": 1
         },
         "truncated": false
       },
@@ -146,7 +145,7 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T10:30:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 32,
+        "records_fetched": 31,
         "records_used": 26,
         "exclusions": {
           "invalid": 1

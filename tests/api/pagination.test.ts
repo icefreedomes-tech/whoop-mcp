@@ -155,6 +155,51 @@ describe("fetchAllPages", () => {
   });
 
   // WHOOP marks the last page with `next_token: null`, not an omitted field.
+  // -------------------------------------------------------------------------
+  // Repeated pages
+  // -------------------------------------------------------------------------
+
+  // Without this the same page was read twenty times and every record counted
+  // twenty times, which looked like a complete history.
+  it("stops when WHOOP repeats a cursor, keeping each record once and reporting the cut", async () => {
+    const page = makeRecords(1, 5);
+    const getMock = vi.fn().mockResolvedValue({ records: page, next_token: "same" });
+
+    const promise = fetchAllPages<MockRecord>({ get: getMock }, "/v2/recovery");
+    await vi.runAllTimersAsync();
+
+    expect(await promise).toEqual({ records: page, truncated: true });
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when cursors go round in a circle", async () => {
+    const { client, getMock } = createMockClient([
+      { records: makeRecords(1, 2), next_token: "a" },
+      { records: makeRecords(3, 2), next_token: "b" },
+      { records: makeRecords(5, 2), next_token: "a" },
+    ]);
+
+    const promise = fetchAllPages<MockRecord>(client, "/v2/recovery");
+    await vi.runAllTimersAsync();
+
+    expect(await promise).toEqual({ records: makeRecords(1, 6), truncated: true });
+    expect(getMock).toHaveBeenCalledTimes(3);
+  });
+
+  // A record that arrives while pages are being read pushes the rest one place
+  // down, so the last record of a page comes again as the first of the next.
+  it("returns a record served on two pages once", async () => {
+    const { client } = createMockClient([
+      { records: makeRecords(1, 3), next_token: "a" },
+      { records: makeRecords(3, 3), next_token: null },
+    ]);
+
+    const promise = fetchAllPages<MockRecord>(client, "/v2/recovery");
+    await vi.runAllTimersAsync();
+
+    expect(await promise).toEqual({ records: makeRecords(1, 5), truncated: false });
+  });
+
   it("treats next_token: null as the end of the collection", async () => {
     const { client, getMock } = createMockClient([
       { records: makeRecords(1, 10), next_token: "token_2" },

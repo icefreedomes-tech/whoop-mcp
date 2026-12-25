@@ -2,17 +2,17 @@
   "week_start": "2026-04-06T00:00:00.000Z",
   "week_end": "2026-04-12T23:59:59.999Z",
   "recovery": {
-    "average_score": 71.28571428571429,
+    "average_score": 69.5,
     "min_score": 47,
     "max_score": 90,
-    "average_hrv": 61.121857142857145,
-    "average_rhr": 50.57142857142857,
+    "average_hrv": 60.25671666666667,
+    "average_rhr": 51,
     "trend": "stable"
   },
   "sleep": {
-    "average_duration_hours": 6.537037037037036,
-    "average_performance_pct": 85.44444444444444,
-    "average_efficiency_pct": 93.39352222222222
+    "average_duration_hours": 6.416666666666667,
+    "average_performance_pct": 84.375,
+    "average_efficiency_pct": 93.0625
   },
   "workouts": {
     "count": 0,
@@ -21,7 +21,7 @@
     "sport_breakdown": {}
   },
   "strain": {
-    "average_daily_strain": 9.102788888888888,
+    "average_daily_strain": 9.560612500000001,
     "max_daily_strain": 16.3304
   }
 }

@@ -2,7 +2,7 @@
   "period": {
     "start": "2026-04-06",
     "end": "2026-04-15",
-    "days": 10
+    "days": 9
   },
   "days": [
     {
@@ -132,50 +132,6 @@
       "average_heart_rate": 64,
       "max_heart_rate": 138,
       "steps": 14903,
-      "workouts": 0,
-      "workout_minutes": 0,
-      "workout_sports": [],
-      "out_of_norm": {}
-    },
-    {
-      "date": "2026-04-12",
-      "cycle_id": -5003,
-      "cycle_complete": true,
-      "recovery_score": 82,
-      "recovery_zone": "green",
-      "hrv_rmssd_milli": 66.3127,
-      "resting_heart_rate": 48,
-      "spo2_pct": 97,
-      "skin_temp_celsius": 33.1,
-      "user_calibrating": false,
-      "sleep_start": "2026-04-11T22:40:00.000Z",
-      "sleep_end": "2026-04-12T06:10:00.000Z",
-      "time_in_bed_hours": 7.5,
-      "asleep_hours": 7.2,
-      "light_hours": 4.13,
-      "deep_hours": 1.43,
-      "rem_hours": 1.65,
-      "awake_hours": 0.3,
-      "sleep_no_data_hours": 0,
-      "sleep_need_hours": 8.5,
-      "sleep_need_baseline_hours": 7.75,
-      "sleep_need_debt_hours": 0.75,
-      "sleep_need_recent_strain_hours": 0,
-      "sleep_need_recent_nap_hours": 0,
-      "sleep_performance_pct": 94,
-      "sleep_efficiency_pct": 96.0417,
-      "sleep_consistency_pct": 81,
-      "respiratory_rate": 15.3809,
-      "sleep_cycles": 3,
-      "disturbances": 6,
-      "naps": 0,
-      "nap_hours": 0,
-      "day_strain": 5.4402,
-      "energy_kj": 7650.125,
-      "energy_kcal": 1828,
-      "average_heart_rate": 65,
-      "max_heart_rate": 143,
-      "steps": 4120,
       "workouts": 0,
       "workout_minutes": 0,
       "workout_sports": [],
@@ -453,67 +409,67 @@
   "current_cycle": null,
   "norms": {
     "recovery_score": {
-      "mean": 64.93,
-      "sd": 17.69,
-      "low": 29.55,
-      "high": 100.3,
-      "samples": 27
+      "mean": 64.27,
+      "sd": 17.7,
+      "low": 28.87,
+      "high": 99.67,
+      "samples": 26
     },
     "hrv_rmssd_milli": {
-      "mean": 55.18,
-      "sd": 9.67,
-      "low": 35.83,
-      "high": 74.52,
-      "samples": 27
+      "mean": 54.75,
+      "sd": 9.6,
+      "low": 35.54,
+      "high": 73.95,
+      "samples": 26
     },
     "resting_heart_rate": {
-      "mean": 52.52,
-      "sd": 4.13,
-      "low": 44.26,
-      "high": 60.78,
-      "samples": 27
+      "mean": 52.69,
+      "sd": 4.11,
+      "low": 44.47,
+      "high": 60.92,
+      "samples": 26
     },
     "spo2_pct": {
-      "mean": 95.76,
+      "mean": 95.71,
       "sd": 1.11,
-      "low": 93.53,
-      "high": 97.99,
-      "samples": 26
+      "low": 93.5,
+      "high": 97.93,
+      "samples": 25
     },
     "skin_temp_celsius": {
-      "mean": 33.61,
-      "sd": 0.38,
-      "low": 32.85,
-      "high": 34.37,
-      "samples": 26
+      "mean": 33.63,
+      "sd": 0.37,
+      "low": 32.89,
+      "high": 34.38,
+      "samples": 25
     },
     "respiratory_rate": {
-      "mean": 15.95,
-      "sd": 0.36,
-      "low": 15.22,
+      "mean": 15.97,
+      "sd": 0.35,
+      "low": 15.27,
       "high": 16.68,
-      "samples": 28
+      "samples": 27
     },
     "asleep_hours": {
-      "mean": 6.85,
-      "sd": 1.03,
-      "low": 4.78,
-      "high": 8.91,
-      "samples": 29
+      "mean": 6.83,
+      "sd": 1.05,
+      "low": 4.73,
+      "high": 8.93,
+      "samples": 28
     },
     "day_strain": {
-      "mean": 10.55,
-      "sd": 3.49,
-      "low": 3.58,
-      "high": 17.52,
-      "samples": 29
+      "mean": 10.74,
+      "sd": 3.41,
+      "low": 3.92,
+      "high": 17.55,
+      "samples": 28
     },
     "steps": {
-      "mean": 10812.46,
-      "sd": 7444.25,
-      "low": -4076.04,
-      "high": 25700.97,
-      "samples": 28
+      "mean": 11060.33,
+      "sd": 7466.53,
+      "low": -3872.72,
+      "high": 25993.39,
+      "samples": 27
     }
   },
   "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
@@ -535,8 +491,8 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T10:30:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 41,
-        "records_used": 40,
+        "records_fetched": 40,
+        "records_used": 39,
         "exclusions": {
           "invalid": 1
         },
@@ -547,8 +503,8 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 42,
-        "records_used": 42,
+        "records_fetched": 41,
+        "records_used": 41,
         "exclusions": {},
         "truncated": false
       },
@@ -557,8 +513,8 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 40,
-        "records_used": 40,
+        "records_fetched": 39,
+        "records_used": 39,
         "exclusions": {},
         "truncated": false
       },

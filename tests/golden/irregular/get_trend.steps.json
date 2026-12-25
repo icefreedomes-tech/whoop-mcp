@@ -18,27 +18,26 @@
     8650,
     11876,
     4120,
-    4120,
     14903,
     1893
   ],
   "statistics": {
-    "mean": 11415.666666666666,
-    "median": 10412,
-    "std_dev": 9589.767127284977,
+    "mean": 11936.785714285714,
+    "median": 11144,
+    "std_dev": 9719.001419741575,
     "min": 0,
     "max": 41250
   },
   "trend": {
     "direction": "stable",
-    "slope": -628.8928571428571,
+    "slope": -571.1142857142858,
     "confidence": "low"
   },
   "anomalies": [
     {
       "date": "2026-04-06T05:41:00.000Z",
       "value": 41250,
-      "deviation_from_mean": 3.1110592089820575
+      "deviation_from_mean": 3.016072641595901
     }
   ]
 }

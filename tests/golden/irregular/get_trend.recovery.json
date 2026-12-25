@@ -17,27 +17,26 @@
     90,
     55,
     82,
-    82,
     64,
     71
   ],
   "statistics": {
-    "mean": 69.57142857142857,
+    "mean": 68.61538461538461,
     "median": 71,
-    "std_dev": 14.519515368310756,
+    "std_dev": 14.63682637700306,
     "min": 38,
     "max": 90
   },
   "trend": {
     "direction": "stable",
-    "slope": 0.7736263736263737,
+    "slope": 0.6483516483516484,
     "confidence": "low"
   },
   "anomalies": [
     {
       "date": "2026-04-02T06:17:00.000Z",
       "value": 38,
-      "deviation_from_mean": 2.1744133857479904
+      "deviation_from_mean": 2.0916682227977086
     }
   ]
 }

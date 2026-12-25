@@ -72,11 +72,11 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 9,
+        "records_fetched": 8,
         "records_used": 6,
         "exclusions": {
           "unscored": 1,
-          "duplicate_day": 2
+          "duplicate_day": 1
         },
         "truncated": false
       }

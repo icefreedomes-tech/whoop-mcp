@@ -376,8 +376,13 @@ describe("getTrend", () => {
   });
 
   it("returns stable when all values are identical (zero variance)", async () => {
-    const recoveries = [75, 75, 75, 75, 75].map((s) =>
-      makeRecovery({ recovery_score: s, hrv: 55, rhr: 52 })
+    const recoveries = [75, 75, 75, 75, 75].map((s, day) =>
+      makeRecovery({
+        recovery_score: s,
+        hrv: 55,
+        rhr: 52,
+        date: `2026-05-0${day + 1}T06:00:00.000Z`,
+      })
     );
     getMock.mockResolvedValueOnce(paginated(recoveries));
 
