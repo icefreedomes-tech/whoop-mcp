@@ -469,13 +469,18 @@ and `warnings` names each source that is not whole, in aggregate mode too.
 
 ### `get_trend`
 
-Analyze a health metric trend over time — detects direction (improving/declining/stable), variability, and anomalies using linear regression.
+Analyze one health metric over the last local days, today included: direction, variability and anomalies, by linear regression.
+
+Direction is improving or declining for metrics with a better direction, and rising or falling for `strain` and
+`skin_temp`. `slope` is the change per day, with missing days counted. `values` and their `dates` run oldest first;
+`sleep_duration` is hours asleep; `strain` and `steps` of the day that is not over are left out. With fewer than two
+values the answer has `status: "insufficient_data"` and null statistics.
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `metric` | string | Yes | One of: `recovery`, `hrv`, `rhr`, `sleep_duration`, `sleep_performance`, `strain`. |
+| `metric` | string | Yes | One of: `recovery`, `hrv`, `rhr`, `spo2`, `skin_temp`, `respiratory_rate`, `sleep_duration`, `sleep_performance`, `strain`, `steps`. |
 | `days` | number | No | Number of days to analyze (7–90). Default: 30. |
 
 ---
@@ -588,8 +593,7 @@ Restart and reconnect after changing the process policy. Aggregate mode minimize
 disclosure; it is not anonymization, does not erase previously shared data, and
 still sends health aggregates to the assistant provider.
 
-`get_today`, `get_daily_metrics`, `get_calendar`, `get_weekly_summary`, `compare_periods`, `get_baselines`
-and `get_sleep_debt` use recorded offsets for local-day attribution. A day is the local day you woke up.
+All analytical tools use recorded offsets for local-day attribution. A day is the local day you woke up.
 An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
 
 ## Local Diagnostics

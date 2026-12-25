@@ -591,7 +591,7 @@
   },
   {
     "name": "get_trend",
-    "description": "Analyze a health metric trend over time: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate) and rising/falling for strain; stable when there is no confident trend. Values are returned oldest first.",
+    "description": "Analyze one health metric over the last local days, today included: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. Values and their dates run oldest first; sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than two values status is insufficient_data. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -639,7 +639,9 @@
               "type": "string"
             },
             "days": {
-              "type": "number"
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -649,63 +651,164 @@
           ],
           "additionalProperties": false
         },
+        "status": {
+          "type": "string",
+          "enum": [
+            "available",
+            "insufficient_data"
+          ]
+        },
         "statistics": {
-          "type": "object",
-          "properties": {
-            "mean": {
-              "type": "number"
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mean": {
+                  "type": "number"
+                },
+                "median": {
+                  "type": "number"
+                },
+                "std_dev": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mean",
+                "median",
+                "std_dev",
+                "min",
+                "max"
+              ],
+              "additionalProperties": false
             },
-            "median": {
-              "type": "number"
-            },
-            "std_dev": {
-              "type": "number"
-            },
-            "min": {
-              "type": "number"
-            },
-            "max": {
-              "type": "number"
+            {
+              "type": "null"
             }
-          },
-          "required": [
-            "mean",
-            "median",
-            "std_dev",
-            "min",
-            "max"
-          ],
-          "additionalProperties": false
+          ]
         },
         "trend": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "improving",
+                    "declining",
+                    "stable",
+                    "rising",
+                    "falling"
+                  ]
+                },
+                "slope": {
+                  "type": "number"
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                }
+              },
+              "required": [
+                "direction",
+                "slope",
+                "confidence"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data_quality": {
           "type": "object",
           "properties": {
-            "direction": {
-              "type": "string",
-              "enum": [
-                "improving",
-                "declining",
-                "stable",
-                "rising",
-                "falling"
-              ]
+            "evaluated_at": {
+              "type": "string"
             },
-            "slope": {
-              "type": "number"
+            "requested_period": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string"
+                },
+                "end": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
             },
-            "confidence": {
-              "type": "string",
-              "enum": [
-                "high",
-                "medium",
-                "low"
-              ]
+            "method_version": {
+              "type": "string"
+            },
+            "sources": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  },
+                  "records_fetched": {
+                    "type": "number"
+                  },
+                  "records_used": {
+                    "type": "number"
+                  },
+                  "exclusions": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "number"
+                    }
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "status",
+                  "records_fetched",
+                  "records_used",
+                  "exclusions",
+                  "truncated"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
-            "direction",
-            "slope",
-            "confidence"
+            "evaluated_at",
+            "requested_period",
+            "method_version",
+            "sources"
           ],
           "additionalProperties": false
         }
@@ -713,8 +816,10 @@
       "required": [
         "metric",
         "period",
+        "status",
         "statistics",
-        "trend"
+        "trend",
+        "data_quality"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

@@ -1,32 +1,62 @@
 /**
  * Tool: get_trend
  *
- * Analyzes a single health metric over time using linear regression,
- * anomaly detection, and statistical summary.
- *
- * Supported metrics: recovery, hrv, rhr, sleep_duration, sleep_performance, strain.
- * Each maps to the correct WHOOP endpoint and field extraction.
+ * One metric over the last local days: its values, how it varies, which way it
+ * moves (linear regression) and which days stand out. The values are those
+ * get_daily_metrics shows for the same days.
  */
 
+import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { fetchAllPages } from "../api/pagination.js";
-import { ENDPOINT_RECOVERY, ENDPOINT_SLEEP, ENDPOINT_CYCLE } from "../api/endpoints.js";
-import type { Recovery, Sleep, Cycle } from "../api/types.js";
+import { dataQualitySchema, daysFrom } from "./analytics-utils.js";
 import {
-  mean,
-  median,
-  standardDeviation,
-  linearRegression,
-  trendDirection,
-  detectAnomalies,
-} from "./stats-utils.js";
-import type { TrendDirectionResult } from "./stats-utils.js";
+  daysInRange,
+  evidence,
+  lastDays,
+  loadDayHistory,
+  pointsOf,
+  regressionOf,
+  type DayPoint,
+  type DaySource,
+} from "./day-history.js";
+import type { DayMetric } from "./day-values.js";
+import { detectAnomalies, mean, median, standardDeviation, trendDirection } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
-// Types
+// Contract
 // ---------------------------------------------------------------------------
 
-/** Supported metric names */
+const number = z.number().finite();
+
+export const trendOutputSchema = z.object({
+  metric: z.string(),
+  period: z.object({ start: z.string(), end: z.string(), days: z.number().int() }),
+  status: z.enum(["available", "insufficient_data"]),
+  dates: z.array(z.string()),
+  values: z.array(number),
+  statistics: z
+    .object({ mean: number, median: number, std_dev: number, min: number, max: number })
+    .nullable(),
+  trend: z
+    .object({
+      direction: z.enum(["improving", "declining", "stable", "rising", "falling"]),
+      /** Change per day. */
+      slope: number,
+      confidence: z.enum(["high", "medium", "low"]),
+    })
+    .nullable(),
+  anomalies: z.array(z.object({ date: z.string(), value: number, deviation_from_mean: number })),
+  warnings: z.array(z.string()).optional(),
+  data_quality: dataQualitySchema,
+});
+
+export type TrendAnalysis = z.infer<typeof trendOutputSchema>;
+type Trend = NonNullable<TrendAnalysis["trend"]>;
+
+// ---------------------------------------------------------------------------
+// Metrics
+// ---------------------------------------------------------------------------
+
 export type TrendMetric =
   | "recovery"
   | "hrv"
@@ -39,41 +69,45 @@ export type TrendMetric =
   | "strain"
   | "steps";
 
-/** Input parameters for get_trend */
-export interface GetTrendParams {
-  metric: TrendMetric;
-  days?: number;
+interface MetricRule {
+  value: DayMetric;
+  /** The collection that measures it. */
+  source: DaySource;
+  /** Whether a rise is good, bad, or neither. */
+  polarity: "higher_better" | "lower_better" | "neutral";
 }
 
-/** Confidence level based on R² */
-export type TrendConfidence = "high" | "medium" | "low";
-
-/**
- * improving/declining for metrics with a better direction; rising/falling for
- * metrics without one, such as strain.
- */
-export type TrendDirection = TrendDirectionResult | "rising" | "falling";
-
-/** Whether a rise in a metric is good, bad, or neither. */
-const POLARITY: Record<TrendMetric, "higher_better" | "lower_better" | "neutral"> = {
-  recovery: "higher_better",
-  hrv: "higher_better",
-  rhr: "lower_better",
-  spo2: "higher_better",
+const METRICS: Record<TrendMetric, MetricRule> = {
+  recovery: { value: "recovery_score", source: "recovery", polarity: "higher_better" },
+  hrv: { value: "hrv_rmssd_milli", source: "recovery", polarity: "higher_better" },
+  rhr: { value: "resting_heart_rate", source: "recovery", polarity: "lower_better" },
+  spo2: { value: "spo2_pct", source: "recovery", polarity: "higher_better" },
   // A shift either way from your usual skin temperature is the signal.
-  skin_temp: "neutral",
-  respiratory_rate: "lower_better",
-  sleep_duration: "higher_better",
-  sleep_performance: "higher_better",
-  strain: "neutral",
-  steps: "higher_better",
+  skin_temp: { value: "skin_temp_celsius", source: "recovery", polarity: "neutral" },
+  respiratory_rate: { value: "respiratory_rate", source: "sleep", polarity: "lower_better" },
+  sleep_duration: { value: "asleep_hours", source: "sleep", polarity: "higher_better" },
+  sleep_performance: {
+    value: "sleep_performance_pct",
+    source: "sleep",
+    polarity: "higher_better",
+  },
+  strain: { value: "day_strain", source: "cycle", polarity: "neutral" },
+  steps: { value: "steps", source: "cycle", polarity: "higher_better" },
 };
 
-function directionFor(metric: TrendMetric, slope: number, r2: number): TrendDirection {
+// ---------------------------------------------------------------------------
+// Analysis
+// ---------------------------------------------------------------------------
+
+function directionFor(
+  polarity: MetricRule["polarity"],
+  slope: number,
+  r2: number
+): Trend["direction"] {
   const raw = trendDirection(slope, r2);
   if (raw === "stable") return raw;
   const rising = raw === "improving";
-  switch (POLARITY[metric]) {
+  switch (polarity) {
     case "higher_better":
       return rising ? "improving" : "declining";
     case "lower_better":
@@ -83,247 +117,82 @@ function directionFor(metric: TrendMetric, slope: number, r2: number): TrendDire
   }
 }
 
-/** A detected anomaly with date */
-export interface TrendAnomaly {
-  date: string;
-  value: number;
-  deviation_from_mean: number;
-}
-
-/** Output shape for get_trend */
-export interface TrendAnalysis {
-  metric: string;
-  period: { start: string; end: string; days: number };
-  values: number[];
-  statistics: {
-    mean: number;
-    median: number;
-    std_dev: number;
-    min: number;
-    max: number;
-  };
-  trend: {
-    direction: TrendDirection;
-    slope: number;
-    confidence: TrendConfidence;
-  };
-  anomalies: TrendAnomaly[];
-}
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const DEFAULT_DAYS = 30;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Build query with start/end/limit for a given number of days back from now */
-function buildTrendQuery(days: number): { query: string; start: string; end: string } {
-  const now = new Date();
-  const startDate = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days)
-  );
-  const start = startDate.toISOString();
-  const end = now.toISOString();
-
-  const params = new URLSearchParams();
-  params.set("start", start);
-  params.set("end", end);
-  params.set("limit", "25");
-  return { query: `?${params.toString()}`, start, end };
-}
-
-/** Classify R² into confidence level */
-function r2ToConfidence(r2: number): TrendConfidence {
+function confidenceFor(r2: number): Trend["confidence"] {
   if (r2 > 0.7) return "high";
   if (r2 > 0.4) return "medium";
   return "low";
 }
 
-/** Compute sleep duration in hours */
-function sleepDurationHours(sleep: Sleep): number {
-  const startMs = new Date(sleep.start).getTime();
-  const endMs = new Date(sleep.end).getTime();
-  return (endMs - startMs) / (1000 * 60 * 60);
-}
-
-// ---------------------------------------------------------------------------
-// Metric extractors
-// ---------------------------------------------------------------------------
-
-interface MetricConfig {
-  endpoint: string;
-  extract: (records: unknown[]) => { values: number[]; dates: string[] };
-}
-
-function recoveryMetricConfig(
-  field:
-    | "recovery_score"
-    | "hrv_rmssd_milli"
-    | "resting_heart_rate"
-    | "spo2_percentage"
-    | "skin_temp_celsius"
-): MetricConfig {
+/** What the points say, or nulls when there are not two of them to compare. */
+function analyze(
+  points: DayPoint[],
+  polarity: MetricRule["polarity"]
+): Pick<TrendAnalysis, "status" | "statistics" | "trend" | "anomalies"> {
+  if (points.length < 2)
+    return { status: "insufficient_data", statistics: null, trend: null, anomalies: [] };
+  const values = points.map((point) => point.value);
+  const { slope, r2 } = regressionOf(points);
   return {
-    endpoint: ENDPOINT_RECOVERY,
-    extract: (records: unknown[]) => {
-      const typed = records as Recovery[];
-      // SpO2 and skin temperature are optional on a scored recovery.
-      const scored = typed.filter(
-        (r) => r.score_state === "SCORED" && typeof r.score?.[field] === "number"
-      );
-      return {
-        values: scored.map((r) => r.score![field]!),
-        dates: scored.map((r) => r.created_at),
-      };
+    status: "available",
+    statistics: {
+      mean: mean(values),
+      median: median(values),
+      std_dev: standardDeviation(values),
+      min: Math.min(...values),
+      max: Math.max(...values),
     },
+    trend: {
+      direction: directionFor(polarity, slope, r2),
+      slope,
+      confidence: confidenceFor(r2),
+    },
+    anomalies: detectAnomalies(values).map(({ index, value, deviation }) => ({
+      date: points[index]!.date,
+      value,
+      deviation_from_mean: deviation,
+    })),
   };
 }
-
-const METRIC_CONFIGS: Record<TrendMetric, MetricConfig> = {
-  recovery: recoveryMetricConfig("recovery_score"),
-  hrv: recoveryMetricConfig("hrv_rmssd_milli"),
-  rhr: recoveryMetricConfig("resting_heart_rate"),
-  spo2: recoveryMetricConfig("spo2_percentage"),
-  skin_temp: recoveryMetricConfig("skin_temp_celsius"),
-  respiratory_rate: {
-    endpoint: ENDPOINT_SLEEP,
-    extract: (records: unknown[]) => {
-      const typed = records as Sleep[];
-      const scored = typed.filter(
-        (s) => s.score_state === "SCORED" && typeof s.score?.respiratory_rate === "number" && !s.nap
-      );
-      return {
-        values: scored.map((s) => s.score!.respiratory_rate!),
-        dates: scored.map((s) => s.end),
-      };
-    },
-  },
-  steps: {
-    endpoint: ENDPOINT_CYCLE,
-    extract: (records: unknown[]) => {
-      const typed = records as Cycle[];
-      const counted = typed.filter((c) => typeof c.step_count === "number");
-      return {
-        values: counted.map((c) => c.step_count!),
-        dates: counted.map((c) => c.created_at),
-      };
-    },
-  },
-  sleep_duration: {
-    endpoint: ENDPOINT_SLEEP,
-    extract: (records: unknown[]) => {
-      const typed = records as Sleep[];
-      const scored = typed.filter((s) => s.score_state === "SCORED" && s.score && !s.nap);
-      return {
-        values: scored.map(sleepDurationHours),
-        dates: scored.map((s) => s.end),
-      };
-    },
-  },
-  sleep_performance: {
-    endpoint: ENDPOINT_SLEEP,
-    extract: (records: unknown[]) => {
-      const typed = records as Sleep[];
-      const scored = typed.filter(
-        (s) =>
-          s.score_state === "SCORED" &&
-          typeof s.score?.sleep_performance_percentage === "number" &&
-          !s.nap
-      );
-      return {
-        values: scored.map((s) => s.score!.sleep_performance_percentage!),
-        dates: scored.map((s) => s.end),
-      };
-    },
-  },
-  strain: {
-    endpoint: ENDPOINT_CYCLE,
-    extract: (records: unknown[]) => {
-      const typed = records as Cycle[];
-      const scored = typed.filter((c) => c.score_state === "SCORED" && c.score);
-      return {
-        values: scored.map((c) => c.score!.strain),
-        dates: scored.map((c) => c.created_at),
-      };
-    },
-  },
-};
 
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
+export interface GetTrendParams {
+  metric: TrendMetric;
+  days?: number;
+}
+
+const DEFAULT_DAYS = 30;
+
 /**
- * Analyze a health metric trend over time.
+ * Analyze one metric over the last days, today included.
  *
- * Fetches data for the specified number of days, computes statistics,
- * linear regression trend, and anomaly detection.
- *
- * @throws Error if fewer than 2 scored data points are available
+ * @throws WHOOP's error when the collection that measures the metric cannot be read
  */
 export async function getTrend(
   client: WhoopClient,
-  params: GetTrendParams
+  { metric, days = DEFAULT_DAYS }: GetTrendParams,
+  now: Date = new Date()
 ): Promise<TrendAnalysis> {
-  const days = params.days ?? DEFAULT_DAYS;
-  const { query, start, end } = buildTrendQuery(days);
-  const config = METRIC_CONFIGS[params.metric];
-
-  // Fetch all records for the period
-  const result = await fetchAllPages<unknown>(client, `${config.endpoint}${query}`, {
-    maxRecords: 100,
-    maxPages: 10,
-    interPageDelayMs: 0,
-  });
-
-  // WHOOP returns collections newest first, and the regression reads array
-  // position as time, so put the points in chronological order first.
-  const extracted = config.extract(result.records);
-  const points = extracted.values
-    .map((value, index) => ({ value, date: extracted.dates[index] ?? "" }))
-    .sort((left, right) => Date.parse(left.date) - Date.parse(right.date));
-  const values = points.map((point) => point.value);
-  const dates = points.map((point) => point.date);
-
-  if (values.length < 2) {
-    throw new Error(
-      `Insufficient data for trend analysis: need at least 2 scored data points, got ${values.length}. ` +
-        `Try a longer time range or check that your WHOOP has recorded data for the "${params.metric}" metric.`
-    );
-  }
-
-  // Compute statistics
-  const stats = {
-    mean: mean(values),
-    median: median(values),
-    std_dev: standardDeviation(values),
-    min: Math.min(...values),
-    max: Math.max(...values),
-  };
-
-  // Compute trend
-  const reg = linearRegression(values);
-  const direction = directionFor(params.metric, reg.slope, reg.r2);
-  const confidence = r2ToConfidence(reg.r2);
-
-  // Detect anomalies
-  const rawAnomalies = detectAnomalies(values, 2);
-  const anomalies: TrendAnomaly[] = rawAnomalies.map((a) => ({
-    date: dates[a.index] ?? "unknown",
-    value: a.value,
-    deviation_from_mean: a.deviation,
-  }));
+  const { value, source, polarity } = METRICS[metric];
+  const history = await loadDayHistory(
+    client,
+    {
+      rangeFor: (localNow) => lastDays(localNow, days),
+      sources: [source],
+      essential: source,
+    },
+    now
+  );
+  const points = pointsOf(daysInRange(history), value);
 
   return {
-    metric: params.metric,
-    period: { start, end, days },
-    values,
-    statistics: stats,
-    trend: { direction, slope: reg.slope, confidence },
-    anomalies,
+    metric,
+    period: { ...history.range, days: daysFrom(history.range.start, history.range.end) + 1 },
+    dates: points.map((point) => point.date),
+    values: points.map((point) => point.value),
+    ...analyze(points, polarity),
+    ...evidence(history, "trend-2"),
   };
 }

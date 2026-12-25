@@ -1,10 +1,11 @@
 {
   "metric": "recovery",
   "period": {
-    "start": "2026-03-16",
+    "start": "2026-03-17",
     "end": "2026-04-15",
     "days": 30
   },
+  "status": "available",
   "statistics": {
     "mean": 63.8,
     "median": 67,
@@ -16,5 +17,41 @@
     "direction": "stable",
     "slope": -0.08571428571428572,
     "confidence": "low"
+  },
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-17",
+      "end": "2026-04-15"
+    },
+    "method_version": "trend-2",
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "records_fetched": 20,
+        "records_used": 19,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
   }
 }

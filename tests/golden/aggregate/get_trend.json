@@ -1,20 +1,54 @@
 {
   "metric": "recovery",
   "period": {
-    "start": "2026-03-16",
+    "start": "2026-03-17",
     "end": "2026-04-15",
     "days": 30
   },
+  "status": "available",
   "statistics": {
-    "mean": 63.87096774193548,
+    "mean": 63.46666666666667,
     "median": 67,
-    "std_dev": 18.846993317980235,
+    "std_dev": 19.02583039507664,
     "min": 29,
     "max": 90
   },
   "trend": {
     "direction": "stable",
-    "slope": -0.038306451612903226,
+    "slope": 0.041379310344827586,
     "confidence": "low"
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-17",
+      "end": "2026-04-15"
+    },
+    "method_version": "trend-2",
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "records_fetched": 32,
+        "records_used": 29,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "records_fetched": 34,
+        "records_used": 30,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "records_fetched": 32,
+        "records_used": 30,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
   }
 }

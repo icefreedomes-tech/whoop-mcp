@@ -105,6 +105,8 @@ export interface HistoryRequest {
   rangeFor: RangeFor;
   /** Collections to read besides cycles and sleeps, which define the days. */
   sources?: DaySource[];
+  /** The collection without which the tool has no answer; its failure is thrown. */
+  essential?: DaySource;
   /** Days of history to read before the range, for norms. */
   daysBefore?: number;
 }
@@ -137,8 +139,8 @@ function latestOffset(records: Array<{ start: string; timezone_offset: string }>
 /**
  * Read the days a tool is asked about.
  *
- * @throws The error of the cycle request when neither cycles nor sleeps can be
- *   read, since nothing else tells which day a value belongs to.
+ * @throws WHOOP's error when neither cycles nor sleeps can be read, since nothing
+ *   else tells which day a value belongs to, or when the essential collection cannot.
  */
 export async function loadDayHistory(
   client: WhoopClient,
@@ -162,8 +164,10 @@ export async function loadDayHistory(
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
     load("workout", ENDPOINT_WORKOUT, workoutRecordSchema),
   ]);
-  if (cycle.quality.status === "fetch_failed" && sleep.quality.status === "fetch_failed")
-    throw cycle.error;
+  const loaded = { cycle, sleep, recovery, workout };
+  const failed = (name: DaySource): boolean => loaded[name].quality.status === "fetch_failed";
+  if (failed("cycle") && failed("sleep")) throw cycle.error;
+  if (request.essential && failed(request.essential)) throw loaded[request.essential].error;
 
   const offset = latestOffset(cycle.records.length ? cycle.records : sleep.records);
   const localNow = localTime(now.toISOString(), offset);
@@ -177,7 +181,6 @@ export async function loadDayHistory(
     recoveries: recovery.records,
     workouts: workout.records,
   };
-  const loaded = { cycle, sleep, recovery, workout };
   for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
   return {
     now,

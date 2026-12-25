@@ -485,7 +485,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_trend",
     {
       description:
-        "Analyze a health metric trend over time: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate) and rising/falling for strain; stable when there is no confident trend. Values are returned oldest first.",
+        "Analyze one health metric over the last local days, today included: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. Values and their dates run oldest first; sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than two values status is insufficient_data. warnings names any WHOOP source that could not be read in full.",
       inputSchema: z.object({
         metric: z
           .enum([

@@ -9,6 +9,7 @@ import { dataQualitySchema, periodSchema } from "./analytics-utils.js";
 import { comparisonOutputSchema } from "./compare-periods.js";
 import { baselinesOutputSchema } from "./get-baselines.js";
 import { calendarOutputSchema } from "./get-calendar.js";
+import { trendOutputSchema } from "./get-trend.js";
 import { weeklySummaryOutputSchema } from "./get-weekly-summary.js";
 import { sleepDebtOutputSchema } from "./get-sleep-debt.js";
 import { dailyMetricsOutputSchema } from "./get-daily-metrics.js";
@@ -16,7 +17,6 @@ import { dailyMetricsOutputSchema } from "./get-daily-metrics.js";
 export { privacyModeSchema, type PrivacyMode } from "../privacy.js";
 const number = z.number().finite();
 const nullable = number.nullable();
-const period = periodSchema.extend({ days: number });
 const collection = <Schema extends z.ZodType>(
   record: Schema
 ): z.ZodObject<{
@@ -25,18 +25,6 @@ const collection = <Schema extends z.ZodType>(
 }> =>
   // WHOOP sends null on the last page, contrary to its docs' omitted field.
   z.object({ records: z.array(record), next_token: z.string().nullish() });
-const trend = z.object({
-  metric: z.string(),
-  period,
-  values: z.array(number),
-  statistics: z.object({ mean: number, median: number, std_dev: number, min: number, max: number }),
-  trend: z.object({
-    direction: z.enum(["improving", "declining", "stable", "rising", "falling"]),
-    slope: number,
-    confidence: z.enum(["high", "medium", "low"]),
-  }),
-  anomalies: z.array(z.object({ date: z.string(), value: number, deviation_from_mean: number })),
-});
 const today = z.object({
   timestamp: z.string(),
   recovery: z
@@ -99,7 +87,7 @@ export const outputSchemas: Record<string, z.ZodObject> = {
   get_activity_id_mapping: z.object({ v2_activity_id: z.uuid() }),
   get_weekly_summary: weeklySummaryOutputSchema,
   compare_periods: comparisonOutputSchema,
-  get_trend: trend,
+  get_trend: trendOutputSchema,
   get_today: today,
   get_calendar: calendarOutputSchema,
   get_baselines: baselinesOutputSchema,
@@ -139,7 +127,9 @@ export const aggregateOutputSchemas: Record<string, z.ZodObject> = {
     data_quality: aggregateQuality,
   }),
   compare_periods: comparisonOutputSchema.extend({ data_quality: aggregateQuality }),
-  get_trend: trend.omit({ values: true, anomalies: true }),
+  get_trend: trendOutputSchema
+    .omit({ dates: true, values: true, anomalies: true })
+    .extend({ data_quality: aggregateQuality }),
   get_baselines: baselinesOutputSchema.extend({
     metrics: z.record(
       z.enum(["hrv", "rhr", "respiratory_rate", "sleep_hours", "recovery_score"]),

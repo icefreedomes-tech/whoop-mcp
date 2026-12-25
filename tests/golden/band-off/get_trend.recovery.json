@@ -1,12 +1,22 @@
 {
   "metric": "recovery",
   "period": {
-    "start": "2026-04-01T00:00:00.000Z",
-    "end": "2026-04-15T13:00:00.000Z",
+    "start": "2026-04-02",
+    "end": "2026-04-15",
     "days": 14
   },
+  "status": "available",
+  "dates": [
+    "2026-04-02",
+    "2026-04-03",
+    "2026-04-04",
+    "2026-04-05",
+    "2026-04-06",
+    "2026-04-07",
+    "2026-04-08",
+    "2026-04-09"
+  ],
   "values": [
-    76,
     67,
     29,
     90,
@@ -17,16 +27,68 @@
     71
   ],
   "statistics": {
-    "mean": 63.55555555555556,
-    "median": 67,
-    "std_dev": 18.803729601161052,
+    "mean": 62,
+    "median": 65.5,
+    "std_dev": 19.390719429665317,
     "min": 29,
     "max": 90
   },
   "trend": {
     "direction": "stable",
-    "slope": -0.31666666666666665,
+    "slope": 0.8809523809523809,
     "confidence": "low"
   },
-  "anomalies": []
+  "anomalies": [],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-02",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-04-02",
+      "end": "2026-04-09"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-08T10:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 10,
+        "records_used": 7,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-09T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 10,
+        "records_used": 8,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-09T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 10,
+        "records_used": 8,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "trend-2",
+    "limitations": [
+      "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not."
+    ]
+  }
 }

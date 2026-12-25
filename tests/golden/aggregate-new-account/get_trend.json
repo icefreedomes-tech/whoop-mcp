@@ -1,4 +1,42 @@
 {
-  "isError": true,
-  "text": "An unexpected error occurred. Check configuration and retry."
+  "metric": "recovery",
+  "period": {
+    "start": "2026-03-17",
+    "end": "2026-04-15",
+    "days": 30
+  },
+  "status": "insufficient_data",
+  "statistics": null,
+  "trend": null,
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-17",
+      "end": "2026-04-15"
+    },
+    "method_version": "trend-2",
+    "sources": {
+      "cycle": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
+  }
 }
