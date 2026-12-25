@@ -424,9 +424,10 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
         throw new InvalidGrantError("This connection has ended. Authorize again.");
       }
     }
-    // Only refused: the holder of the newer token may be the rightful one, and
-    // a client that sends the same request twice gets here as well.
-    this._logger?.warn("oauth refresh token used again", { agent: agent.name });
+    // RFC 9700, 4.14.2: the whole token family is over, and only this one
+    this._logger?.warn("oauth refresh token used again, its connection has ended", {
+      agent: agent.name,
+    });
     throw new InvalidGrantError("Refresh token has already been used (replay detected)");
   }
 

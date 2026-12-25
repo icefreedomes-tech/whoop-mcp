@@ -136,16 +136,18 @@ describe("refresh tokens", () => {
     const written: string[] = [];
     const write = async (text: string): Promise<void> => void written.push(text);
     const first = await start(createConnectionStore({ write }));
-    const old = await first.connect(CLAUDE);
+    const [old, other] = [await first.connect(CLAUDE), await first.connect(CLAUDE)];
     const next = (await (await first.refresh(CLAUDE, old.refresh_token)).json()) as Tokens;
 
     const second = await start(createConnectionStore({ text: written.at(-1), write }));
     const replayed = await second.refresh(CLAUDE, old.refresh_token);
     expect(replayed.status).toBe(400);
     expect(await replayed.json()).toMatchObject({ error: "invalid_grant" });
-    // The rightful holder of the newer token is not punished for it.
-    expect(await second.lets(next.access_token)).toBe(true);
-    expect((await second.refresh(CLAUDE, next.refresh_token)).status).toBe(200);
+    // Nobody knows which of the two holders is the thief, so both have to stop.
+    expect(await second.lets(next.access_token)).toBe(false);
+    expect((await second.refresh(CLAUDE, next.refresh_token)).status).toBe(400);
+    expect(await second.lets(other.access_token)).toBe(true);
+    expect((await second.refresh(CLAUDE, other.refresh_token)).status).toBe(200);
   });
 
   it("keep their connection", async () => {

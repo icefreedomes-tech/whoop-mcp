@@ -41,33 +41,43 @@ describe("connections", () => {
     expect(store.list()).toEqual([expect.objectContaining({ id, ...CLAUDE })]);
   });
 
-  it("takes each refresh token once", async () => {
-    const { store } = onDisk();
+  it("renews a connection with its current refresh token", async () => {
+    const { store, restart } = onDisk();
     const id = await store.open(CLAUDE, token("r1"));
     expect(await store.renew(id, "r1", token("r2"))).toBe("renewed");
-    expect(await store.renew(id, "r1", token("r3"))).toBe("spent");
     expect(await store.renew(id, "r2", token("r3"))).toBe("renewed");
-    expect(store.isOpen(id)).toBe(true);
+    expect(await restart().renew(id, "r3", token("r4"))).toBe("renewed");
   });
 
-  it("lets one of two simultaneous uses through", async () => {
+  // Thief or owner: whoever used it first, one of the two must not go on (RFC 9700, 4.14.2).
+  it("ends the connection whose refresh token is used twice, and no other", async () => {
+    const { store, restart } = onDisk();
+    const claude = await store.open(CLAUDE, token("c1"));
+    const codex = await store.open(CODEX, token("x1"));
+    await store.renew(claude, "c1", token("c2"));
+
+    const later = restart();
+    const closed = vi.fn();
+    later.onClosed(closed);
+    expect(await later.renew(claude, "c1", token("c3"))).toBe("replayed");
+
+    expect(closed.mock.calls).toEqual([[claude]]);
+    for (const each of [later, restart()]) {
+      expect(each.isOpen(claude)).toBe(false);
+      expect(await each.renew(claude, "c2", token("c3"))).toBe("closed");
+      expect(each.isOpen(codex)).toBe(true);
+    }
+  });
+
+  it("does not let two simultaneous uses both through", async () => {
     const { store } = onDisk();
     const id = await store.open(CLAUDE, token("r1"));
     const outcomes = await Promise.all([
       store.renew(id, "r1", token("a")),
       store.renew(id, "r1", token("b")),
     ]);
-    expect(outcomes.sort()).toEqual(["renewed", "spent"]);
-  });
-
-  it("remembers spent tokens after a restart", async () => {
-    const { store, restart } = onDisk();
-    const id = await store.open(CLAUDE, token("r1"));
-    await store.renew(id, "r1", token("r2"));
-
-    const later = restart();
-    expect(await later.renew(id, "r1", token("r3"))).toBe("spent");
-    expect(await later.renew(id, "r2", token("r3"))).toBe("renewed");
+    expect(outcomes).toEqual(["renewed", "replayed"]);
+    expect(store.isOpen(id)).toBe(false);
   });
 
   describe("tokens from before connections were stored", () => {

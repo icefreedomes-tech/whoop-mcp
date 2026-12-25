@@ -41,11 +41,16 @@ export type Connection = z.infer<typeof connectionSchema>;
 export type RefreshTokenId = z.infer<typeof refreshTokenSchema>;
 export type Agent = Pick<Connection, "clientId" | "name">;
 
+type Renewal = "renewed" | "replayed" | "closed";
+
 export interface ConnectionStore {
   /** A new approval by the owner. Resolves to the id of the connection. */
   open(agent: Agent, refresh: RefreshTokenId): Promise<string>;
-  /** Replace the refresh token of a connection. Each one counts once. */
-  renew(id: string, used: string, next: RefreshTokenId): Promise<"renewed" | "spent" | "closed">;
+  /**
+   * Replace the refresh token of a connection. One that comes a second time
+   * ends the connection: two hold it, and nobody can tell which is the thief.
+   */
+  renew(id: string, used: string, next: RefreshTokenId): Promise<Renewal>;
   /** Open a connection for a refresh token without one; undefined if it was used before. */
   adopt(used: RefreshTokenId, agent: Agent, next: RefreshTokenId): Promise<string | undefined>;
   /** End a connection; false if there is none. */
@@ -70,6 +75,10 @@ function withoutExpired(state: State): State {
     connections: state.connections.filter(({ expiresAt }) => expiresAt > now),
     spentTokens: state.spentTokens.filter(({ expiresAt }) => expiresAt > now),
   };
+}
+
+function without(state: State, id: string): State {
+  return { ...state, connections: state.connections.filter((each) => each.id !== id) };
 }
 
 function newConnection(agent: Agent, refresh: RefreshTokenId): Connection {
@@ -116,6 +125,10 @@ export function createConnectionStore({
     return done;
   }
 
+  function announceEnd(id: string): void {
+    for (const listener of listeners) listener(id);
+  }
+
   return {
     open: (agent, refresh) =>
       change((current) => {
@@ -126,11 +139,11 @@ export function createConnectionStore({
         };
       }),
 
-    renew: (id, used, next) =>
-      change<"renewed" | "spent" | "closed">((current) => {
+    renew: async (id, used, next) => {
+      const outcome = await change<Renewal>((current) => {
         const known = current.connections.find((connection) => connection.id === id);
         if (!known) return { result: "closed" };
-        if (known.refreshId !== used) return { result: "spent" };
+        if (known.refreshId !== used) return { result: "replayed", next: without(current, id) };
         const renewed = {
           ...known,
           renewedAt: new Date().toISOString(),
@@ -139,7 +152,10 @@ export function createConnectionStore({
         };
         const connections = current.connections.map((each) => (each === known ? renewed : each));
         return { result: "renewed", next: { ...current, connections } };
-      }),
+      });
+      if (outcome === "replayed") announceEnd(id);
+      return outcome;
+    },
 
     adopt: (used, agent, next) =>
       change<string | undefined>((current) => {
@@ -156,13 +172,12 @@ export function createConnectionStore({
       }),
 
     close: async (id) => {
-      const closed = await change((current) => {
-        const connections = current.connections.filter((connection) => connection.id !== id);
-        return connections.length === current.connections.length
-          ? { result: false }
-          : { result: true, next: { ...current, connections } };
-      });
-      if (closed) for (const listener of listeners) listener(id);
+      const closed = await change((current) =>
+        current.connections.some((connection) => connection.id === id)
+          ? { result: true, next: without(current, id) }
+          : { result: false }
+      );
+      if (closed) announceEnd(id);
       return closed;
     },
 
