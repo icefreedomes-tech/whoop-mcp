@@ -599,7 +599,8 @@ disclosure; it is not anonymization, does not erase previously shared data, and
 still sends health aggregates to the assistant provider.
 
 All analytical tools use recorded offsets for local-day attribution. A day is the local day you woke up.
-An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
+When the sleep of a cycle is unknown, the day is taken twelve hours after the start of the cycle and is approximate.
+Today follows the offset of the latest cycle, sleep or workout that was read. An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
 
 ## Local Diagnostics
 
@@ -626,8 +627,8 @@ live check. POSIX private permissions are checked; Windows ACL privacy is not ve
 
 All collection tools, `week_start` of `get_weekly_summary` and `start` of `get_calendar`, `get_daily_metrics` and
 `get_sleep_debt` accept natural language date expressions (case-insensitive). `compare_periods` takes ISO 8601 dates only.
-Collection tools read the days below as UTC days, analytical tools as local days, by the offset of your latest WHOOP
-record.
+Collection tools read the days below as UTC days, analytical tools as local days, by the offset of your latest
+WHOOP record.
 
 | Expression | Example Result |
 |------------|----------------|

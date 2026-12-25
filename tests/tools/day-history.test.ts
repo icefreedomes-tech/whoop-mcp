@@ -220,6 +220,47 @@ describe("today", () => {
     expect(daysInRange(loaded)).toHaveLength(7);
   });
 
+  describe("in a journey", () => {
+    // 23:30 UTC on the 15th is the 16th in Madrid, where the open cycle began.
+    const LATE = new Date("2026-04-15T23:30:00.000Z");
+    const NEW_YORK = "-04:00";
+
+    it("follows a sleep recorded after the cycle began", async () => {
+      const world = regularWorld();
+      world.sleeps[0]!.timezone_offset = NEW_YORK;
+
+      expect((await history(world, { now: LATE })).today).toBe("2026-04-15");
+    });
+
+    it("follows a workout recorded after both", async () => {
+      const world = regularWorld();
+      const workout = structuredClone(world.workouts[0]!);
+      Object.assign(workout, {
+        id: "00000000-0000-4000-8000-000000009001",
+        start: "2026-04-15T18:00:00.000Z",
+        end: "2026-04-15T19:00:00.000Z",
+        timezone_offset: NEW_YORK,
+      });
+      world.workouts.unshift(workout);
+
+      expect((await history(world, { now: LATE })).today).toBe("2026-04-15");
+    });
+
+    it("does not return to the offset of an older sleep once a new cycle began", async () => {
+      const world = regularWorld();
+      world.sleeps[0]!.timezone_offset = NEW_YORK;
+      world.cycles[0]!.end = "2026-04-15T21:00:00.000Z";
+      world.cycles.unshift({
+        ...world.cycles[0]!,
+        id: 6_000,
+        start: "2026-04-15T21:00:00.000Z",
+        end: null,
+      });
+
+      expect((await history(world, { now: LATE })).today).toBe("2026-04-16");
+    });
+  });
+
   it("is a UTC day while an account has no records", async () => {
     expect((await history(emptyWorld())).today).toBe("2026-04-15");
   });

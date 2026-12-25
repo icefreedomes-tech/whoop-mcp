@@ -16,7 +16,7 @@ import {
   warningsOf,
 } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
-import { daysSince, lastDays, loadDayHistory, onePerDate } from "./day-history.js";
+import { DAY_RULE, daysSince, lastDays, loadDayHistory, onePerDate } from "./day-history.js";
 import { dayValuesSchema, round, settledValue, type DayValues } from "./day-values.js";
 import { mean, standardDeviation } from "./stats-utils.js";
 
@@ -216,7 +216,8 @@ export async function getDailyMetrics(
         "The returned row count is the observed count, not the number of requested calendar days.",
         "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
         "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
-        "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent).",
+        "Source counts include baseline and boundary padding.",
+        DAY_RULE,
       ],
     },
   };

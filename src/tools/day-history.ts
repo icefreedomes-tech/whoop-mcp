@@ -38,7 +38,7 @@ import {
   type DataQuality,
   type SourceQuality,
 } from "./analytics-utils.js";
-import { joinByCycle, type CycleDay, type WorkoutRecord } from "./daily-rows.js";
+import { joinByCycle, type CycleDay, type WhoopRecords, type WorkoutRecord } from "./daily-rows.js";
 import {
   completeSource,
   dayValues,
@@ -126,14 +126,27 @@ function readingPeriod({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date):
   };
 }
 
-/** Offset of the latest record: where the person was last seen. */
-function latestOffset(records: Array<{ start: string; timezone_offset: string }>): string {
-  const latest = records.reduce<(typeof records)[number] | undefined>(
-    (found, record) =>
-      found && Date.parse(found.start) >= Date.parse(record.start) ? found : record,
-    undefined
-  );
-  return latest?.timezone_offset ?? "Z";
+/**
+ * Offset of what WHOOP recorded last: where the person was last seen. A cycle
+ * counts from its start, a sleep or a workout from its end, so a cycle begun
+ * before a flight does not outweigh a night or a workout after it. UTC when
+ * nothing was recorded.
+ */
+export function latestOffset({
+  cycles,
+  sleeps,
+  workouts,
+}: Pick<WhoopRecords, "cycles" | "sleeps" | "workouts">): string {
+  const seen = [
+    ...cycles.map((record) => ({ at: Date.parse(record.start), offset: record.timezone_offset })),
+    ...[...sleeps, ...workouts].map((record) => ({
+      at: Date.parse(record.end),
+      offset: record.timezone_offset,
+    })),
+  ];
+  const [first, ...rest] = seen;
+  if (!first) return "Z";
+  return rest.reduce((latest, record) => (record.at > latest.at ? record : latest), first).offset;
 }
 
 /**
@@ -169,8 +182,6 @@ export async function loadDayHistory(
   if (failed("cycle") && failed("sleep")) throw cycle.error;
   if (request.essential && failed(request.essential)) throw loaded[request.essential].error;
 
-  const offset = latestOffset(cycle.records.length ? cycle.records : sleep.records);
-  const localNow = localTime(now.toISOString(), offset);
   const complete = {
     sleep: completeSource(sleep.quality),
     workout: completeSource(workout.quality),
@@ -181,6 +192,7 @@ export async function loadDayHistory(
     recoveries: recovery.records,
     workouts: workout.records,
   };
+  const localNow = localTime(now.toISOString(), latestOffset(records));
   for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
   return {
     now,
@@ -262,8 +274,12 @@ export function regressionOf(points: DayPoint[]): LinearRegressionResult {
 // Evidence
 // ---------------------------------------------------------------------------
 
+/** How days are dated, for the notes of every tool built on them. */
+export const DAY_RULE =
+  "Days are local days, named by the day of waking up; recorded offsets define them, and the latest record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, so that date is approximate.";
+
 const LIMITATIONS = [
-  "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+  DAY_RULE,
   "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
   "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
   "Records fetched include the days around the period; records used and exclusions do not.",
