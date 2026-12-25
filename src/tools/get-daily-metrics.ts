@@ -16,7 +16,14 @@ import {
   warningsOf,
 } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
-import { DAY_RULE, daysSince, lastDays, loadDayHistory, onePerDate } from "./day-history.js";
+import {
+  DAY_RULE,
+  daysSince,
+  lastDays,
+  loadDayHistory,
+  onePerDate,
+  OWN_STATISTICS,
+} from "./day-history.js";
 import { dayValuesSchema, round, settledValue, type DayValues } from "./day-values.js";
 import { mean, standardDeviation } from "./stats-utils.js";
 
@@ -218,6 +225,7 @@ export async function getDailyMetrics(
         "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
         "Source counts include baseline and boundary padding.",
         DAY_RULE,
+        OWN_STATISTICS,
       ],
     },
   };

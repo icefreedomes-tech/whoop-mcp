@@ -281,10 +281,16 @@ export function regressionOf(points: DayPoint[]): LinearRegressionResult {
 
 /** How days are dated, for the notes of every tool built on them. */
 export const DAY_RULE =
-  "Days are local days, named by the day of waking up; recorded offsets define them, and the latest record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, so that date is approximate.";
+  "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the latest record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, so that date is approximate.";
+
+/** What is ours and what is WHOOP's, for the notes of every tool that computes. */
+export const OWN_STATISTICS =
+  "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.";
 
 const LIMITATIONS = [
   DAY_RULE,
+  OWN_STATISTICS,
+  "WHOOP strain is not a linear scale: strains must not be added up, and a percentage between two of them is not one of effort.",
   "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
   "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
   "Records fetched include the days around the period; records used and exclusions do not.",

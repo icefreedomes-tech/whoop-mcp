@@ -429,15 +429,34 @@ recovery. Both take an integer cycle `id`, which may be negative. `get_activity_
 historical v1 activity ID, a positive integer, to its v2 UUID without returning the activity itself.
 All are read-only and use the existing server authorization. They are unavailable in aggregate mode.
 
+### WHOOP's figures and this server's own
+
+The tools below, and the prompts that use them, mix two kinds of figures.
+
+| From WHOOP, unchanged | Computed by this server |
+|-----------------------|-------------------------|
+| Recovery, HRV, resting heart rate, SpO2, skin temperature | The local date of a day, and which day is today |
+| Sleep stages, sleep need and debt, performance, efficiency, consistency | Hours asleep (light + slow wave + REM) and the sum of nightly deficits |
+| Strain, energy and steps of a cycle; strain and energy of a workout | Averages, highest and lowest values, workout counts and energy totals |
+| The state of each score: scored, pending or unscorable | 30-day norms, baselines, percentiles, trends and the 5% threshold of a change |
+
+WHOOP describes a physiological cycle, from one sleep to the next, and gives it no calendar date. Naming it by the local
+day you woke up is this server's choice, and so are the norms: they are not WHOOP's Health Monitor.
+
+Strain is [not on a linear scale](https://developer.whoop.com/docs/whoop-101/): going from 16 to 17 takes more than from
+4 to 5. Strains are therefore never added up here. The load of a day is the strain WHOOP gives its cycle.
+
 ### `get_weekly_summary`
 
-Get a summarized health report for a given week: average recovery, HRV, RHR, sleep duration and quality, workout count and strain, plus recovery trend direction.
+Get a summarized health report for a given week: average recovery, HRV, RHR, sleep duration and quality, workout count with average and highest strain, plus recovery trend direction.
 
 A week is seven local days, each named by the day you woke up, and `week_start` and `week_end` are dates.
 `average_duration_hours` is time asleep, with `average_time_in_bed_hours` beside it. The strain of the day
 that is not over is left out. An average without data is null; a workout count is null when the workouts could
-not be read, and 0 only when there were none. Workout totals add up the `scored_count` workouts that have a score:
-they are null while none has, and `totals_complete` is false while any is missing. `measured_days` says on how many
+not be read, and 0 only when there were none. `average_strain`, `max_strain` and `total_calories_kj` rest on the
+`scored_count` workouts that have a score: they are null while none has, and `totals_complete` is false while any is
+missing. Strains are not added up; the load of a day is `average_daily_strain` and `max_daily_strain`, taken from the
+WHOOP cycle. `measured_days` says on how many
 days each average rests. `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
@@ -455,7 +474,8 @@ Compare health metrics between two time periods: average recovery, time asleep a
 A period is a range of local days, up to 90, both bounds included. A bound given as a time counts for its date as
 written, and an end at exactly midnight closes the day before. A change within 5% reads as `unchanged`. An average
 without data is null, and then there is no `change_pct` or `direction`; from zero to something there is a direction
-but no percentage. The strain of the day that is not over is left out. `period_a_measured_days` and
+but no percentage. The strain of the day that is not over is left out, and `change_pct` of strain compares scores, not
+effort. `period_a_measured_days` and
 `period_b_measured_days` say on how many days each average rests, and `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
