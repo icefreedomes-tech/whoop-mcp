@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_weekly_summary` orders recoveries by date before fitting the trend, as `get_trend` already does. A week of rising recovery read as declining, and a falling one as improving.
 - Null SpO2, respiratory rate and sleep performance, efficiency or consistency are accepted as missing measurements. One null failed the whole collection, dropped the record from `get_today`, `get_daily_metrics` and `get_baselines`, and counted as zero in the `get_weekly_summary` averages.
 - A connector refresh token is consumed only after the whole request is validated. One request with a wrong scope or resource used up a valid token, and the client had to be authorized again.
+- The connector answers an expired, reused or foreign refresh token and a bad authorization code with 400 `invalid_grant`, a scope outside the grant with `invalid_scope` and another resource with `invalid_target`. All of them were 500 `server_error`, so an agent could not tell that it had to sign in again.
 - Preserve scored recovery records when WHOOP sends null skin temperature. Accept signed v2 cycle IDs in all direct cycle lookups.
 - Keep recent open cycles visible across midnight without changing wake dates or counting rows twice; correct the personal norm notation.
 - Show the validated OAuth callback destination and application type on the consent page, without changing token or grant validation.

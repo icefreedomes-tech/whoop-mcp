@@ -29,6 +29,11 @@ import {
   mcpAuthRouter,
 } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js";
+import {
+  InvalidGrantError,
+  InvalidScopeError,
+  InvalidTargetError,
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type {
   OAuthClientInformationFull,
@@ -137,6 +142,11 @@ export interface OAuthConnectorOptions {
 // OAuthConnectorProvider
 // ---------------------------------------------------------------------------
 
+/**
+ * Grant failures throw the SDK's OAuth error classes. The SDK answers 400 with
+ * their code, and a plain Error with 500 `server_error`, from which a client
+ * cannot tell that it has to sign in again.
+ */
 export class OAuthConnectorProvider implements OAuthServerProvider {
   private readonly _clientsStore: ConnectorClientsStore;
   private readonly _resourceUrl: URL | undefined;
@@ -233,12 +243,13 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
         ...(params.resource && { resource: params.resource.toString() }),
       };
     const scopes = params.scopes?.length ? params.scopes : this._scopes;
-    if (scopes.some((scope) => !this._scopes.includes(scope))) throw new Error("Unsupported scope");
+    if (scopes.some((scope) => !this._scopes.includes(scope)))
+      throw new InvalidScopeError("Unsupported scope");
     if (
       !this._resourceUrl ||
       (params.resource && params.resource.href !== this._resourceUrl.href)
     ) {
-      throw new Error("Incorrect resource indicator");
+      throw new InvalidTargetError("Incorrect resource indicator");
     }
     return { scopes, resource: this._resourceUrl.href };
   }
@@ -253,7 +264,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   ): Promise<string> {
     const record = this._authCodes.peek(authorizationCode);
     if (!record) {
-      throw new Error("Invalid or expired authorization code");
+      throw new InvalidGrantError("Invalid or expired authorization code");
     }
     return record.codeChallenge;
   }
@@ -271,20 +282,20 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     const record = this._authCodes.consume(authorizationCode);
     if (!record) {
-      throw new Error("Invalid, expired, or already-consumed authorization code");
+      throw new InvalidGrantError("Invalid, expired, or already-consumed authorization code");
     }
 
     // redirect_uri must exactly match what was used in /authorize AND must be
     // in our allowlist
     if (redirectUri !== undefined && redirectUri !== record.redirectUri) {
-      throw new Error("redirect_uri does not match the value used during /authorize");
+      throw new InvalidGrantError("redirect_uri does not match the value used during /authorize");
     }
     // Code must belong to the requesting client
     if (record.clientId !== client.client_id) {
-      throw new Error("Authorization code was issued to a different client");
+      throw new InvalidGrantError("Authorization code was issued to a different client");
     }
     if (!this.allowsRedirect(client.client_id, record.redirectUri)) {
-      throw new Error("redirect_uri not in allowlist");
+      throw new InvalidGrantError("redirect_uri not in allowlist");
     }
 
     if (
@@ -292,7 +303,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       _resource &&
       _resource.href !== record.resource
     ) {
-      throw new Error("resource indicator does not match the original grant");
+      throw new InvalidTargetError("resource indicator does not match the original grant");
     }
     return this._issueTokens(client.client_id, record.scopes, record.resource);
   }
@@ -306,23 +317,25 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     scopes?: string[],
     resource?: URL
   ): Promise<OAuthTokens> {
-    const verified = await verifyToken(refreshToken, this._jwtSecret);
+    const verified = await verifyToken(refreshToken, this._jwtSecret).catch(() => {
+      throw new InvalidGrantError("Refresh token is invalid or expired");
+    });
 
     if (verified.type !== "refresh") {
-      throw new Error("Token is not a refresh token");
+      throw new InvalidGrantError("Token is not a refresh token");
     }
     if (verified.clientId !== client.client_id) {
-      throw new Error("Refresh token was issued to a different client");
+      throw new InvalidGrantError("Refresh token was issued to a different client");
     }
 
     // Reuse detection: refresh tokens MUST carry a jti and MUST NOT be replayed.
     // Per OAuth 2.1 §4.14 / RFC 6819 §5.2.2, a replayed refresh token signals
     // potential token theft.
     if (!verified.jti) {
-      throw new Error("Refresh token missing jti — cannot enforce rotation");
+      throw new InvalidGrantError("Refresh token has no id, so its rotation cannot be enforced");
     }
     if (this._usedJtis.has(verified.jti)) {
-      throw new Error("Refresh token has already been used (replay detected)");
+      throw new InvalidGrantError("Refresh token has already been used (replay detected)");
     }
 
     // If scopes are requested, they must be a subset of the original grant
@@ -331,7 +344,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (scopes && scopes.length > 0) {
       for (const s of scopes) {
         if (!grantedScopes.includes(s)) {
-          throw new Error(`Requested scope not in original grant: ${s}`);
+          throw new InvalidScopeError("Requested scope is not in original grant");
         }
       }
       newScopes = scopes;
@@ -340,7 +353,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     // Resource indicator MUST match the original grant exactly (RFC 8707 §2.2).
     // Caller-supplied resource cannot upgrade or alter the binding.
     if (resource !== undefined && resource.toString() !== verified.resource) {
-      throw new Error("resource indicator does not match the original grant");
+      throw new InvalidTargetError("resource indicator does not match the original grant");
     }
 
     // Consume the token only once the whole request is valid, so a malformed
