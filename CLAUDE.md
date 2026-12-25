@@ -113,6 +113,7 @@ export async function getRecoveryCollection(
 - **Mock the WHOOP API:** Never hit the real API in tests. Use `vi.fn()` to mock `fetch`.
 - **Test hierarchy:** unit > integration > e2e (use the lowest level that captures the behavior)
 - **Coverage target:** >80% on `src/auth/` and `src/api/`, >70% overall
+- **Golden responses:** `tests/golden-responses.test.ts` compares the exact answer of every tool, asked of invented accounts, with `tests/golden/`. A restructuring must leave these files untouched. After a deliberate change of an answer run `npx vitest run tests/golden-responses.test.ts -u` and review the diff file by file; add a call there for every new tool
 - **Run `npm test` after every change**
 
 ## WHOOP API Reference

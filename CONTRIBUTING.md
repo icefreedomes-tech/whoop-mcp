@@ -68,6 +68,7 @@ npm run lint      # No lint warnings
 - **Prove-It pattern** for bugs — write a failing test first, then fix
 - **Mock the WHOOP API** — never hit the real API in tests. Use `vi.fn()` for fetch.
 - **Test hierarchy:** unit > integration > e2e (use the lowest level that captures the behavior)
+- **Golden responses:** `tests/golden-responses.test.ts` compares the exact answer of every tool, asked of invented accounts, with `tests/golden/`. A restructuring must leave these files untouched. After a deliberate change of an answer run `npx vitest run tests/golden-responses.test.ts -u` and review the diff file by file; add a call there for every new tool
 - **Coverage target:** >80% on `src/auth/` and `src/api/`, >70% overall
 
 ## Boundaries
