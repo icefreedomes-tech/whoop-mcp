@@ -355,13 +355,9 @@ export async function getToday(
     workout.quality
   );
   if (recoveryNow?.score?.user_calibrating) recovery.quality.status = "calibrating";
-  // A recovery rests on its sleep: while that one has no score, neither is shown.
-  const unsettledNight = today?.sleep !== undefined && !scoreOf(night);
-  if (unsettledNight && scoreOf(recoveryNow))
-    Object.assign(recovery.quality, { status: sleep.quality.status, records_used: 0 });
 
   const sections = {
-    recovery: unsettledNight ? null : recoverySection(recoveryNow),
+    recovery: recoverySection(recoveryNow),
     sleep: sleepSection(night),
     strain: strainSection(cycleNow, workoutNow),
   };

@@ -146,7 +146,7 @@ describe("getToday", () => {
       })
     );
     expect(result.strain?.day_strain).toBe(8.4);
-    expect(result.recovery).toBeNull();
+    expect(result.sleep).toBeNull();
     expect(result.data_quality.sources.sleep?.status).toBe("pending");
   });
 
@@ -170,7 +170,8 @@ describe("getToday", () => {
       })
     );
     expect(result.sleep).toBeNull();
-    expect(result.recovery).toBeNull();
+    // It names the other part of the same night.
+    expect(result.recovery?.score).toBe(72);
     expect(result.data_quality.sources.sleep?.status).toBe("invalid");
   });
 
@@ -323,7 +324,7 @@ describe("getToday", () => {
     expect(result.data_quality.sources.recovery?.exclusions.invalid).toBe(1);
   });
 
-  it("does not expose recovery while the matching primary sleep is pending", async () => {
+  it("shows a recovery that WHOOP scored before its sleep", async () => {
     const client = createMockClient({
       "/v2/recovery": { records: [mockRecovery] },
       "/v2/activity/sleep": { records: [{ ...mockSleep, score_state: "PENDING_SCORE" }] },
@@ -331,12 +332,15 @@ describe("getToday", () => {
       "/v2/activity/workout": { records: [] },
     });
     const result = await getToday(client);
-    expect(result.recovery).toBeNull();
+    expect(result.recovery?.score).toBe(72);
     expect(result.sleep).toBeNull();
     expect(result.data_quality.sources.recovery).toMatchObject({
-      status: "pending",
-      records_used: 0,
+      status: "available",
+      records_used: 1,
     });
+    expect(result.summary).toBe(
+      "Recovery 72% (green), strain 8.4. sleep: pending, workout: missing"
+    );
   });
 
   it("does not take a recovery for today's because older sleeps were not read", async () => {
