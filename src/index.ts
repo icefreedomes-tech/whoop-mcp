@@ -287,6 +287,7 @@ export async function main(): Promise<void> {
       port,
       host,
       allowedOrigins,
+      publicUrl: oauthHandler && publicUrl,
       trustProxy,
       healthCheck,
       oauthHandler,

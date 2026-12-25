@@ -12,7 +12,7 @@ import { safeTokenCompare, type BearerVerdict } from "./bearer-auth.js";
 export { safeTokenCompare } from "./bearer-auth.js";
 import { CallRefusedError, createCallQueue } from "./call-queue.js";
 import { createMcpSessions, type SessionOptions } from "./mcp-sessions.js";
-import { createOriginWatch } from "./origin-watch.js";
+import { createOriginCheck } from "./origins.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Logger } from "../logging/logger.js";
 
@@ -41,8 +41,10 @@ export interface HttpServerOptions extends SessionOptions {
   maxCallWaitMs?: number;
   /** Standing GET streams, one for each connected client (default: 20). */
   maxStreams?: number;
-  /** Allowed CORS origins (default: deny all) */
+  /** Web origins that may call from a browser (CORS). The default is none. */
   allowedOrigins?: string[];
+  /** Where this server is reached from outside; its own origin may call /mcp. */
+  publicUrl?: string;
   /** Whether to trust proxy headers (default: false) */
   trustProxy?: boolean;
   /**
@@ -246,6 +248,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     maxCallWaitMs = 30_000,
     maxStreams = 20,
     allowedOrigins = [],
+    publicUrl,
     trustProxy = false,
     healthCheck,
     oauthHandler,
@@ -363,7 +366,10 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   }
 
   const sessions = createMcpSessions(createMcpServer, options);
-  const noteOrigin = createOriginWatch(allowedOrigins, logger);
+  const acceptsOrigin = createOriginCheck(
+    publicUrl ? [...allowedOrigins, new URL(publicUrl).origin] : allowedOrigins,
+    logger
+  );
 
   function sendUnauthorized(res: ServerResponse): void {
     if (options.resourceMetadataUrl) {
@@ -437,6 +443,11 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
 
     // Route: /mcp (all methods)
     if (pathname === "/mcp") {
+      if (!acceptsOrigin(req.headers.origin)) {
+        sendJson(res, 403, { error: "Forbidden", message: "This Origin is not accepted." });
+        return;
+      }
+
       // Auth check
       const token = extractBearerToken(req);
       const holder = await holderOf(token);
@@ -444,8 +455,6 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
         sendUnauthorized(res);
         return;
       }
-
-      noteOrigin(req.headers.origin);
 
       // Clients such as claude.ai report a rejected request as a failed tool
       // call, and the response body is gone by the time anyone investigates.

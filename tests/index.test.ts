@@ -612,6 +612,9 @@ describe("main() entry point", () => {
       const { main } = await importMain();
       await main();
 
+      expect(mockCreateHttpServer.mock.calls[0]?.[0]).toMatchObject({
+        publicUrl: "https://whoop.example",
+      });
       expect(mockOpenConnectionFile.mock.calls[0]?.[0]).toBe(
         join(homedir(), ".whoop-mcp", "connections.json")
       );

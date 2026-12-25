@@ -222,30 +222,50 @@ describe("a request that is under way when its connection ends", () => {
 });
 
 describe("the Origin of a request", () => {
-  // Anthropic warns that strict checks turn its own requests away, and does not
-  // say what they carry. So look first, and refuse once it is known.
-  it("is noted once for each origin that is not on the list, and refused nowhere", async () => {
-    const { logger, send } = await serve();
-    const from = (origin: string): Promise<number> =>
-      statusOf(send("claude:1", "initialize", undefined, { origin }));
-    expect(await from("https://a.example")).toBe(200);
-    expect(await from("https://a.example")).toBe(200);
-    expect(await from("https://b.example")).toBe(200);
-    await statusOf(send("claude:1", "initialize"));
+  const listed = { allowedOrigins: ["https://mine.example"], publicUrl: "https://whoop.example" };
+  const from = async (origin?: string, token = "claude:1"): Promise<number> => {
+    const { send } = await serve(listed);
+    const status = await statusOf(
+      send(token, "initialize", undefined, origin === undefined ? {} : { origin })
+    );
+    await running?.close();
+    running = undefined;
+    return status;
+  };
 
-    const noted = logger.warn.mock.calls.filter(([message]) => /origin/.test(String(message)));
-    expect(noted.map(([, extra]) => (extra as { origin: string }).origin)).toEqual([
+  it.each([
+    undefined,
+    "https://mine.example",
+    "https://whoop.example",
+    "https://claude.ai",
+    "https://claude.com",
+    "https://chatgpt.com",
+  ])("may be %s", async (origin) => {
+    expect(await from(origin)).toBe(200);
+  });
+
+  it.each([
+    "https://evil.example",
+    "null",
+    "",
+    "http://claude.ai",
+    "https://claude.ai.evil.example",
+    "https://sub.claude.ai",
+    "https://claude.ai:8443",
+    "http://localhost:3000",
+  ])("may not be %s, whatever the token", async (origin) => {
+    expect(await from(origin)).toBe(403);
+    expect(await from(origin, "")).toBe(403);
+  });
+
+  it("is reported once when it is refused, so that a client can be told apart", async () => {
+    const { logger, send } = await serve();
+    for (const origin of ["https://a.example", "https://a.example", "https://b.example"])
+      await statusOf(send("claude:1", "initialize", undefined, { origin }));
+    const reported = logger.warn.mock.calls.filter(([message]) => /origin/.test(String(message)));
+    expect(reported.map(([, extra]) => (extra as { origin: string }).origin)).toEqual([
       "https://a.example",
       "https://b.example",
     ]);
-  });
-
-  it("is not noted for strangers without a token", async () => {
-    const { logger, http } = await serve();
-    const address = http.server.address() as { port: number };
-    await statusOf(
-      fetch(`http://127.0.0.1:${address.port}/mcp`, { headers: { origin: "https://x.example" } })
-    );
-    expect(logger.warn).not.toHaveBeenCalled();
   });
 });
