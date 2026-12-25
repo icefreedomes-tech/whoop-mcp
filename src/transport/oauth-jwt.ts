@@ -34,6 +34,8 @@ export interface TokenClaims {
   resource?: string;
   /** Optional jti for token revocation tracking */
   jti?: string;
+  /** The connection the token belongs to. Older tokens have none. */
+  connection?: string;
 }
 
 export interface SignTokenOptions {
@@ -44,6 +46,7 @@ export interface SignTokenOptions {
   type: TokenType;
   /** Optional jti — required for refresh-token rotation reuse detection */
   jti?: string;
+  connection?: string;
 }
 
 export interface VerifyResult {
@@ -54,6 +57,7 @@ export interface VerifyResult {
   resource?: string;
   expiresAt: number; // seconds since epoch
   jti?: string;
+  connection?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -64,7 +68,7 @@ export interface VerifyResult {
  * Sign a JWT with the given secret key. Returns a compact JWT string.
  */
 export async function signToken(options: SignTokenOptions, secret: Uint8Array): Promise<string> {
-  const { clientId, scopes, resource, ttlSeconds, type, jti } = options;
+  const { clientId, scopes, resource, ttlSeconds, type, jti, connection } = options;
   const now = Math.floor(Date.now() / 1000);
 
   const payload: TokenClaims = {
@@ -74,6 +78,7 @@ export async function signToken(options: SignTokenOptions, secret: Uint8Array): 
   };
   if (resource) payload.resource = resource;
   if (jti) payload.jti = jti;
+  if (connection) payload.connection = connection;
 
   let builder = new SignJWT({ ...payload })
     .setProtectedHeader({ alg: JWT_ALG })
@@ -127,6 +132,9 @@ export async function verifyToken(token: string, secret: Uint8Array): Promise<Ve
   }
   if (typeof payload.jti === "string") {
     result.jti = payload.jti;
+  }
+  if (typeof payload.connection === "string") {
+    result.connection = payload.connection;
   }
 
   return result;

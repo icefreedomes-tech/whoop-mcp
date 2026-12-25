@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Every approved agent has its own connection, kept in `connections.json` beside the WHOOP tokens and apart from them. The owner lists connections at `GET /connections` and ends one with `DELETE /connections/{id}`; an agent ends its own at `/revoke` (RFC 7009). The other agents and the WHOOP authorization are not touched. Tokens issued earlier go on working and get a connection with their next refresh.
 - RFC 8628 device authorization for headless trusted agents: one-time user code, explicit password approval, bounded grants, rate-limited polling, and read-only resource-bound tokens. Existing browser OAuth remains unchanged.
 - Dynamic OAuth client registration for trusted MCP agents, including native loopback and official ChatGPT callbacks. Legacy Claude configuration stays valid, dynamic grants remain resource-bound, and no new WHOOP scopes are requested.
 - Direct read-only WHOOP lookups for cycle sleep, cycle recovery and historical activity ID mapping. Standard mode exposes 20 tools; aggregate mode remains unchanged.
@@ -40,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- A connector refresh token counts once across restarts too. Used tokens were remembered in memory only.
+- An MCP session answers only to the connection that opened it, also after its token was renewed. Any valid token could use any session whose id it knew.
+- An authorization code is used up only by a request that is right in every part. A wrong client or redirect address used to cost the agent its approval.
 - Logs hide tokens, passwords, authorization codes and e-mail addresses wherever they stand: in the message, in nested fields and in error texts. Only a few top-level fields were hidden before.
 - A refreshed WHOOP token is checked before it replaces the stored one. If it cannot be written to the disk, the server goes on with it in memory and repeats the write, never the refresh: WHOOP accepts a refresh token once. A failed write at startup used to start a new authorization.
 - A WHOOP outage no longer starts a new authorization. The server starts with the last known token and refreshes it once WHOOP is back. Only a refusal by WHOOP itself asks for consent; wrong client credentials are named as such.

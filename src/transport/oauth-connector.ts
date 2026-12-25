@@ -37,12 +37,20 @@ import {
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type {
   OAuthClientInformationFull,
+  OAuthTokenRevocationRequest,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 
+import type { Logger } from "../logging/logger.js";
+import {
+  createConnectionStore,
+  type Agent,
+  type ConnectionStore,
+  type RefreshTokenId,
+} from "./connections.js";
+import { mountConnectionsForOwner } from "./connections-owner.js";
 import {
   AuthCodeStore,
-  UsedJtiStore,
   generateAuthCode,
   generateJti,
   isAllowedRedirectUri,
@@ -134,8 +142,33 @@ export interface OAuthConnectorOptions {
   dynamicClients?: boolean;
   dynamicRedirectUris?: string[];
   deviceAuth?: boolean;
-  /** Consumed-jti store for refresh-token rotation reuse detection */
-  usedJtiStore?: UsedJtiStore;
+  /** Who is connected. By default it is forgotten with the process. */
+  connections?: ConnectionStore;
+  logger?: Pick<Logger, "warn">;
+}
+
+/** An agent, with a name by which the owner recognises it in the list of connections. */
+function agentOf(client: OAuthClientInformationFull): Agent {
+  const [redirect] = client.redirect_uris;
+  const host = redirect ? `(${new URL(redirect).hostname})` : "";
+  const name = `${client.client_name ?? ""} ${host}`.trim();
+  return { clientId: client.client_id, name: name || client.client_id };
+}
+
+/** The refresh token to be issued next. */
+function nextRefreshToken(): RefreshTokenId {
+  return {
+    id: generateJti(),
+    expiresAt: Math.floor(Date.now() / 1000) + REFRESH_TOKEN_TTL_SECONDS,
+  };
+}
+
+interface Grant {
+  clientId: string;
+  scopes: string[];
+  resource?: string;
+  connection: string;
+  refresh: RefreshTokenId;
 }
 
 // ---------------------------------------------------------------------------
@@ -152,7 +185,8 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   private readonly _resourceUrl: URL | undefined;
   readonly deviceEnabled: boolean;
   private readonly _authCodes: AuthCodeStore;
-  private readonly _usedJtis: UsedJtiStore;
+  private readonly _connections: ConnectionStore;
+  private readonly _logger: Pick<Logger, "warn"> | undefined;
   private readonly _allowedRedirectUris: string[];
   private readonly _jwtSecret: Uint8Array;
   private readonly _scopes: string[];
@@ -167,7 +201,8 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       !!dynamic && options.deviceAuth !== false && options.scopes.includes("mcp");
     this._clientsStore = new ConnectorClientsStore(options.client, dynamic, this.deviceEnabled);
     this._authCodes = options.authCodeStore ?? new AuthCodeStore();
-    this._usedJtis = options.usedJtiStore ?? new UsedJtiStore();
+    this._connections = options.connections ?? createConnectionStore();
+    this._logger = options.logger;
     this._allowedRedirectUris = options.allowedRedirectUris;
     this._jwtSecret = options.jwtSecret;
     this._scopes = options.scopes;
@@ -270,8 +305,8 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   }
 
   /**
-   * Exchange an authorization code for access + refresh tokens.
-   * Marks the code as consumed (replay protection).
+   * Exchange an authorization code for access + refresh tokens. A code counts
+   * once, and only for a request that is right in every part.
    */
   async exchangeAuthorizationCode(
     client: OAuthClientInformationFull,
@@ -280,7 +315,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     redirectUri?: string,
     _resource?: URL
   ): Promise<OAuthTokens> {
-    const record = this._authCodes.consume(authorizationCode);
+    const record = this._authCodes.peek(authorizationCode);
     if (!record) {
       throw new InvalidGrantError("Invalid, expired, or already-consumed authorization code");
     }
@@ -305,7 +340,9 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     ) {
       throw new InvalidTargetError("resource indicator does not match the original grant");
     }
-    return this._issueTokens(client.client_id, record.scopes, record.resource);
+    // Nothing since `peek` awaits, so two requests cannot both get here.
+    this._authCodes.consume(authorizationCode);
+    return this._connect(client, record.scopes, record.resource);
   }
 
   /**
@@ -334,9 +371,6 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (!verified.jti) {
       throw new InvalidGrantError("Refresh token has no id, so its rotation cannot be enforced");
     }
-    if (this._usedJtis.has(verified.jti)) {
-      throw new InvalidGrantError("Refresh token has already been used (replay detected)");
-    }
 
     // If scopes are requested, they must be a subset of the original grant
     const grantedScopes = verified.scopes;
@@ -356,17 +390,73 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       throw new InvalidTargetError("resource indicator does not match the original grant");
     }
 
-    // Consume the token only once the whole request is valid, so a malformed
-    // one does not cost the client its grant. Nothing between the replay check
-    // and this line awaits, so two requests cannot both pass.
-    this._usedJtis.add(verified.jti, verified.expiresAt);
-    return this._issueTokens(client.client_id, newScopes, verified.resource);
+    // The token is spent only once the whole request is valid, so a malformed
+    // one does not cost the client its connection.
+    const refresh = nextRefreshToken();
+    const used = { id: verified.jti, expiresAt: verified.expiresAt };
+    const connection = await this._renew(agentOf(client), verified.connection, used, refresh);
+    return this._issueTokens({
+      clientId: client.client_id,
+      scopes: newScopes,
+      resource: verified.resource,
+      connection,
+      refresh,
+    });
+  }
+
+  /**
+   * Put the next refresh token in the place of the used one. Resolves to the
+   * connection, a new one if the token is older than connections are.
+   */
+  private async _renew(
+    agent: Agent,
+    connection: string | undefined,
+    used: RefreshTokenId,
+    next: RefreshTokenId
+  ): Promise<string> {
+    if (connection === undefined) {
+      const adopted = await this._connections.adopt(used, agent, next);
+      if (adopted) return adopted;
+    } else {
+      const outcome = await this._connections.renew(connection, used.id, next);
+      if (outcome === "renewed") return connection;
+      if (outcome === "closed") {
+        throw new InvalidGrantError("This connection has ended. Authorize again.");
+      }
+    }
+    // Only refused: the holder of the newer token may be the rightful one, and
+    // a client that sends the same request twice gets here as well.
+    this._logger?.warn("oauth refresh token used again", { agent: agent.name });
+    throw new InvalidGrantError("Refresh token has already been used (replay detected)");
+  }
+
+  /**
+   * End the connection of a token (RFC 7009). An unknown token, or one of
+   * another client, is passed over in silence, as the RFC asks.
+   */
+  async revokeToken(
+    client: OAuthClientInformationFull,
+    { token }: OAuthTokenRevocationRequest
+  ): Promise<void> {
+    const verified = await verifyToken(token, this._jwtSecret).catch(() => undefined);
+    if (!verified || verified.clientId !== client.client_id) return;
+    const connection =
+      verified.connection ??
+      (verified.type === "refresh" && verified.jti
+        ? await this._connections.adopt(
+            { id: verified.jti, expiresAt: verified.expiresAt },
+            agentOf(client),
+            nextRefreshToken()
+          )
+        : undefined);
+    if (connection) await this._connections.close(connection);
   }
 
   /** Only mounted device grant handler calls this after consuming owner-approved code. */
   async issueDeviceTokens(): Promise<OAuthTokens> {
     if (!this.deviceEnabled || !this._resourceUrl) throw new Error("Device authorization disabled");
-    return this._issueTokens(DEVICE_CLIENT_ID, ["mcp"], this._resourceUrl.href);
+    const client = this._clientsStore.getClient(DEVICE_CLIENT_ID)!;
+    return this._connect(client, ["mcp"], this._resourceUrl.href);
   }
 
   /**
@@ -381,12 +471,16 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (!this._clientsStore.getClient(verified.clientId)) {
       throw new Error("OAuth client is no longer registered");
     }
+    if (verified.connection !== undefined && !this._connections.isOpen(verified.connection)) {
+      throw new Error("This connection has ended");
+    }
 
     const info: AuthInfo = {
       token,
       clientId: verified.clientId,
       scopes: verified.scopes,
       expiresAt: verified.expiresAt,
+      ...(verified.connection && { extra: { connection: verified.connection } }),
     };
     if (verified.resource !== undefined) {
       info.resource = new URL(verified.resource);
@@ -400,38 +494,33 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
    */
   stop(): void {
     this._authCodes.stop();
-    this._usedJtis.stop();
   }
 
   // -------------------------------------------------------------------------
   // Private helpers
   // -------------------------------------------------------------------------
 
-  private async _issueTokens(
-    clientId: string,
+  /** Open a connection the owner has just approved. */
+  private async _connect(
+    client: OAuthClientInformationFull,
     scopes: string[],
     resource: string | undefined
   ): Promise<OAuthTokens> {
-    const accessOpts = {
-      clientId,
-      scopes,
-      ttlSeconds: ACCESS_TOKEN_TTL_SECONDS,
-      type: "access" as const,
-      ...(resource !== undefined && { resource }),
-    };
-    // Refresh tokens always get a fresh jti so each one is uniquely revocable
-    const refreshOpts = {
-      clientId,
-      scopes,
-      ttlSeconds: REFRESH_TOKEN_TTL_SECONDS,
-      type: "refresh" as const,
-      jti: generateJti(),
-      ...(resource !== undefined && { resource }),
-    };
+    const refresh = nextRefreshToken();
+    const connection = await this._connections.open(agentOf(client), refresh);
+    return this._issueTokens({ clientId: client.client_id, scopes, resource, connection, refresh });
+  }
 
+  private async _issueTokens({ refresh, ...grant }: Grant): Promise<OAuthTokens> {
     const [accessToken, refreshToken] = await Promise.all([
-      signToken(accessOpts, this._jwtSecret),
-      signToken(refreshOpts, this._jwtSecret),
+      signToken(
+        { ...grant, type: "access", ttlSeconds: ACCESS_TOKEN_TTL_SECONDS },
+        this._jwtSecret
+      ),
+      signToken(
+        { ...grant, type: "refresh", ttlSeconds: REFRESH_TOKEN_TTL_SECONDS, jti: refresh.id },
+        this._jwtSecret
+      ),
     ]);
 
     return {
@@ -439,7 +528,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       token_type: "Bearer",
       expires_in: ACCESS_TOKEN_TTL_SECONDS,
       refresh_token: refreshToken,
-      scope: scopes.join(" "),
+      scope: grant.scopes.join(" "),
     };
   }
 }
@@ -596,6 +685,11 @@ export interface CreateOAuthAppOptions {
   /** Extra exact HTTPS redirects for hosted agents; does not change legacy client. */
   dynamicRedirectUris?: string[];
   deviceAuth?: boolean;
+  /** Who is connected. By default it is forgotten with the process. */
+  connections?: ConnectionStore;
+  /** The server's own token, which lets the owner list and end connections. */
+  ownerToken?: string;
+  logger?: Pick<Logger, "warn">;
 }
 
 export interface CreateOAuthAppResult {
@@ -610,7 +704,9 @@ export interface CreateOAuthAppResult {
  *   GET  /authorize       — password prompt page
  *   POST /authorize       — password verification → SDK authorize handler
  *   POST /token           — SDK token handler (PKCE-verified)
+ *   POST /revoke          — SDK revocation: an agent ends its own connection
  *   POST /register        — SDK dynamic client registration
+ *   /connections          — the owner lists and ends connections
  *   GET  /.well-known/oauth-authorization-server  — metadata
  *
  * Caller is responsible for mounting on an HTTP server and adding /mcp routes.
@@ -625,9 +721,12 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
     ...new Set(options.allowedRedirectUris.map((uri) => new URL(uri).origin)),
   ];
 
+  const connections = options.connections ?? createConnectionStore();
   const provider =
     options.provider ??
     new OAuthConnectorProvider({
+      connections,
+      logger: options.logger,
       client: options.client,
       allowedRedirectUris: options.allowedRedirectUris,
       jwtSecret: options.jwtSecret,
@@ -741,6 +840,8 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       });
     });
   }
+
+  if (options.ownerToken) mountConnectionsForOwner(app, connections, options.ownerToken);
 
   // Apply a separate token rate limit before the SDK router handles /token
   app.post("/token", tokenLimiter);

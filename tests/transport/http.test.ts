@@ -551,6 +551,16 @@ describe("HTTP Server", () => {
   // ---------------------------------------------------------------------------
 
   describe("OAuth handler forwarding", () => {
+    it.each(["/revoke", "/connections", "/connections/some-id"])("forwards %s", async (path) => {
+      const result = await createHttpServer({
+        ...defaultOptions,
+        oauthHandler: (_req, res) => void res.writeHead(200).end("forwarded"),
+      });
+      server = result.server;
+      cleanup = result.close;
+      expect((await request(server, path)).body).toBe("forwarded");
+    });
+
     it("forwards /authorize, /token, /register, /.well-known/* to the configured handler", async () => {
       const seen: string[] = [];
       const oauthHandler = (req: http.IncomingMessage, res: http.ServerResponse): void => {

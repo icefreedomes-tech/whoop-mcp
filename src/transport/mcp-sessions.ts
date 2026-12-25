@@ -16,7 +16,15 @@ export function createMcpSessions(
 ): {
   size: () => number;
   has: (id: string) => boolean;
-  handle: (req: IncomingMessage, res: ServerResponse, body?: unknown) => Promise<void>;
+  /** `holder` is whose token came with the request; a session serves only its own. */
+  handle: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    body?: unknown,
+    holder?: string
+  ) => Promise<void>;
+  /** End the sessions of one holder, with everything that still runs in them. */
+  closeOf: (holder: string) => Promise<void>;
   close: () => Promise<void>;
 } {
   const max = options.maxSessions ?? 128;
@@ -27,6 +35,7 @@ export function createMcpSessions(
   type Session = {
     transport: StreamableHTTPServerTransport;
     server: McpServer;
+    holder: string;
     lastUsed: number;
     active: number;
   };
@@ -46,7 +55,12 @@ export function createMcpSessions(
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
   }
 
-  async function handle(req: IncomingMessage, res: ServerResponse, body?: unknown): Promise<void> {
+  async function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    body?: unknown,
+    holder = ""
+  ): Promise<void> {
     if (closed) {
       error(res, 503, "Server is shutting down.");
       return;
@@ -59,7 +73,8 @@ export function createMcpSessions(
     const id = Array.isArray(rawId) ? rawId[0] : rawId;
     if (id) {
       const session = sessions.get(id);
-      if (!session) {
+      // Nobody learns that a session of someone else exists
+      if (!session || session.holder !== holder) {
         error(res, 404, "Unknown or expired MCP session. Re-initialize.");
         return;
       }
@@ -91,7 +106,7 @@ export function createMcpSessions(
           if (session && !closed) sessions.set(sessionId, session);
         },
       });
-      session = { server, transport, lastUsed: now, active: 1 };
+      session = { server, transport, holder, lastUsed: now, active: 1 };
       transport.onclose = () => {
         if (transport.sessionId) sessions.delete(transport.sessionId);
       };
@@ -112,6 +127,10 @@ export function createMcpSessions(
     size: () => sessions.size,
     has: (id) => sessions.has(id),
     handle,
+    closeOf: async (holder) => {
+      const own = [...sessions.values()].filter((session) => session.holder === holder);
+      await Promise.all(own.map(dispose));
+    },
     close: async () => {
       closed = true;
       await Promise.all([...sessions.values()].map(dispose));

@@ -17,10 +17,12 @@ describe("connector bearer authorization", () => {
     const defaults = { clientId: "test", scopes: ["mcp"], type: "access" as const, ttlSeconds: 60 };
     try {
       expect(await validate("static-token")).toBe(true);
-      expect(await validate(await signToken(defaults, secret))).toBe(true);
+      // Whose token it is: MCP sessions are bound to it. Tokens from before
+      // connections were stored have only their client.
+      expect(await validate(await signToken(defaults, secret))).toBe("client:test");
       expect(
         await validate(await signToken({ ...defaults, resource: resource.href }, secret))
-      ).toBe(true);
+      ).toBe("client:test");
       for (const overrides of [
         { resource: "https://other.example/mcp" },
         { scopes: [] },
@@ -30,6 +32,9 @@ describe("connector bearer authorization", () => {
         expect(await validate(await signToken({ ...defaults, ...overrides }, secret))).toBe(false);
       }
       expect(await validate("invalid.jwt")).toBe(false);
+      const auth = { token: "t", clientId: "test", scopes: ["mcp"], extra: { connection: "c-1" } };
+      const provided = { verifyAccessToken: () => Promise.resolve(auth) };
+      expect(await createBearerValidator("static-token", provided, resource)("t")).toBe("c-1");
     } finally {
       provider.stop();
     }

@@ -6,8 +6,14 @@
  * token refresh, MCP server creation, and stdio transport connection.
  */
 
+import { once } from "node:events";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WhoopNetworkError, WhoopTokenError } from "../src/api/errors.js";
+import { createConnectionStore } from "../src/transport/connections.js";
 
 // ---------------------------------------------------------------------------
 // Mocks - must be declared before importing the module under test
@@ -57,6 +63,13 @@ const mockHttpClose = vi.fn(() => Promise.resolve());
 
 vi.mock("../src/transport/http.js", () => ({
   createHttpServer: (...args: unknown[]) => mockCreateHttpServer(...args),
+}));
+
+const mockOpenConnectionFile = vi.fn();
+
+vi.mock("../src/transport/connections.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/transport/connections.js")>()),
+  openConnectionFile: (...args: unknown[]) => mockOpenConnectionFile(...args),
 }));
 
 // ---------------------------------------------------------------------------
@@ -582,6 +595,45 @@ describe("main() entry point", () => {
         expect.objectContaining({ createMcpServer: expect.any(Function) })
       );
       expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it("keeps connections beside the WHOOP tokens and cuts off the one that ends", async () => {
+      process.env.MCP_TRANSPORT = "http";
+      process.env.MCP_AUTH_TOKEN = "test-bearer-token-32chars-aaaa";
+      process.env.MCP_CONNECTOR_PASSWORD = "a-long-test-password";
+      process.env.PUBLIC_URL = "https://whoop.example";
+      process.env.ALLOWED_REDIRECT_URIS = "https://claude.ai/cb";
+      setupHappyPath();
+      const closeConnection = vi.fn(() => Promise.resolve());
+      mockCreateHttpServer.mockResolvedValue({ close: mockHttpClose, closeConnection });
+      const connections = createConnectionStore();
+      mockOpenConnectionFile.mockResolvedValue(connections);
+
+      const { main } = await importMain();
+      await main();
+
+      expect(mockOpenConnectionFile.mock.calls[0]?.[0]).toBe(
+        join(homedir(), ".whoop-mcp", "connections.json")
+      );
+      const id = await connections.open(
+        { clientId: "c", name: "Claude" },
+        { id: "r1", expiresAt: Date.now() }
+      );
+      await connections.close(id);
+      expect(closeConnection.mock.calls).toEqual([[id]]);
+
+      // The owner's list is open to the server's own token.
+      const { oauthHandler } = mockCreateHttpServer.mock.calls[0]![0] as {
+        oauthHandler: RequestListener;
+      };
+      const server = createServer(oauthHandler).listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const listed = await fetch(`http://127.0.0.1:${port}/connections`, {
+        headers: { authorization: `Bearer ${process.env.MCP_AUTH_TOKEN}` },
+      });
+      expect(await listed.json()).toEqual({ connections: [] });
+      await new Promise((resolve) => server.close(resolve));
     });
 
     it("MCP_TRANSPORT=both starts both stdio AND HTTP", async () => {

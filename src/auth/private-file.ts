@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+/** Where the server keeps its private files. In a container this is the volume. */
+export const DATA_DIRECTORY = join(homedir(), ".whoop-mcp");
 
 /** Make a rename survive a power cut, where the system allows it (Windows does not). */
 async function flushDirectory(directory: string): Promise<void> {

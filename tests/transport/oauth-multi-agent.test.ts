@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
+import { createConnectionStore } from "../../src/transport/connections.js";
 import { createOAuthApp } from "../../src/transport/oauth-connector.js";
 
 const PUBLIC_URL = "https://mcp.example.com";
@@ -13,7 +14,8 @@ const LIVE_LOOPBACK = "http://127.0.0.1:49152/callback/demo";
 
 async function start(
   dynamicClients = true,
-  dynamicRedirectUris: string[] = []
+  dynamicRedirectUris: string[] = [],
+  connections = createConnectionStore()
 ): Promise<{
   base: string;
   provider: ReturnType<typeof createOAuthApp>["provider"];
@@ -23,6 +25,7 @@ async function start(
     connectorPassword: PASSWORD,
     dynamicClients,
     dynamicRedirectUris,
+    connections,
     publicUrl: PUBLIC_URL,
     allowedRedirectUris: [LEGACY_REDIRECT],
     jwtSecret: SECRET,
@@ -74,7 +77,15 @@ describe("Multi-agent OAuth discovery and registration", () => {
   });
 
   it("registers native agent, authorizes ephemeral loopback with PKCE and refreshes after restarting", async () => {
-    const ctx = await start();
+    const volume: { text?: string } = {};
+    const stored = (): ReturnType<typeof createConnectionStore> =>
+      createConnectionStore({
+        text: volume.text,
+        write: async (text) => {
+          volume.text = text;
+        },
+      });
+    const ctx = await start(true, [], stored());
     let refreshToken = "";
     let accessToken = "";
     let clientId = "";
@@ -138,7 +149,7 @@ describe("Multi-agent OAuth discovery and registration", () => {
     } finally {
       await ctx.stop();
     }
-    const restarted = await start();
+    const restarted = await start(true, [], stored());
     try {
       const refreshed = await fetch(`${restarted.base}/token`, {
         method: "POST",

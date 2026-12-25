@@ -1017,6 +1017,35 @@ records expire after ten minutes, are consumed once, and do not survive restart.
 The static Claude and normal DCR/OAuth grants remain unchanged.
 Set `MCP_DEVICE_AUTH=false` to disable this flow and its device-client tokens.
 
+### Seeing and ending connections
+
+Every approval with the connector password opens one connection. It keeps its id
+while its tokens are renewed, and an MCP session answers only to the connection
+that opened it. Connections are kept in `~/.whoop-mcp/connections.json` (mode
+0600), beside the WHOOP tokens and apart from them; the file holds no token, only
+the id of the one refresh token that is still good. A refresh token counts once,
+also across a restart: a second use is refused and logged, and the connection
+stays open.
+
+The owner lists and ends connections with `MCP_AUTH_TOKEN`. An agent's own token
+does not open these addresses:
+
+```bash
+curl -H "Authorization: Bearer $MCP_AUTH_TOKEN" "$PUBLIC_URL/connections"
+curl -X DELETE -H "Authorization: Bearer $MCP_AUTH_TOKEN" "$PUBLIC_URL/connections/<id>"
+```
+
+Ending a connection refuses its tokens and closes its sessions at once. Other
+agents and the WHOOP authorization are not touched. An agent can end its own
+connection at `/revoke` (RFC 7009). An agent that authorizes again gets a new
+connection; the old one stays in the list until you end it or 30 days pass
+without a renewal.
+
+Tokens issued before connections were stored go on working. They get a
+connection with their next refresh, at the latest a day later, and appear in the
+list from then on. Refresh tokens used before that update cannot be recognised as
+used; the last of them expires after 30 days.
+
 ## Development
 
 ### Setup

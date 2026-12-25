@@ -8,7 +8,7 @@
  */
 
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
-import { safeTokenCompare } from "./bearer-auth.js";
+import { safeTokenCompare, type BearerVerdict } from "./bearer-auth.js";
 export { safeTokenCompare } from "./bearer-auth.js";
 import { CallRefusedError, createCallQueue } from "./call-queue.js";
 import { createMcpSessions, type SessionOptions } from "./mcp-sessions.js";
@@ -51,10 +51,8 @@ export interface HttpServerOptions extends SessionOptions {
    */
   healthCheck?: () => Promise<boolean>;
   /**
-   * Optional handler for OAuth-related routes. When provided, requests whose
-   * pathname starts with `/authorize`, `/token`, `/register`, or
-   * `/.well-known/` are forwarded to it (typically an Express app from
-   * `createOAuthApp`). Allows the connector + MCP transport to share a port.
+   * Optional handler for OAuth-related routes (see `isOAuthPath`), typically
+   * an Express app from `createOAuthApp`. Allows the connector + MCP transport to share a port.
    */
   oauthHandler?: (req: IncomingMessage, res: ServerResponse) => void;
   /**
@@ -68,8 +66,11 @@ export interface HttpServerOptions extends SessionOptions {
    * are terminated. Set to 0 to disable.
    */
   sseReauthIntervalMs?: number;
-  /** Complete auth policy for requests and SSE revalidation; defaults to the static token. */
-  validateBearerToken?: (token: string) => boolean | Promise<boolean>;
+  /**
+   * Complete auth policy for requests and SSE revalidation; defaults to the static token.
+   * An MCP session answers only to the connection that opened it.
+   */
+  validateBearerToken?: (token: string) => BearerVerdict | Promise<BearerVerdict>;
   /** OAuth discovery URL advertised when authentication is required. */
   resourceMetadataUrl?: string;
   /**
@@ -83,6 +84,8 @@ export interface HttpServerResult {
   server: Server;
   /** Number of live MCP sessions currently held open */
   sessionCount: () => number;
+  /** End the sessions and streams of a connection that was revoked. */
+  closeConnection: (id: string) => Promise<void>;
   /** Gracefully close the server and drain connections */
   close: () => Promise<void>;
 }
@@ -97,6 +100,27 @@ export interface HealthResponse {
 
 /** After how many seconds a refused client may repeat its call. */
 const BUSY_RETRY_SECONDS = 5;
+
+/** Whose sessions they are when the server's own token opened them. */
+const OWNER = "owner";
+
+const OAUTH_PATHS = new Set([
+  "/authorize",
+  "/token",
+  "/register",
+  "/revoke",
+  "/device_authorization",
+  "/device",
+  "/connections",
+]);
+
+function isOAuthPath(pathname: string): boolean {
+  return (
+    OAUTH_PATHS.has(pathname) ||
+    pathname.startsWith("/connections/") ||
+    pathname.startsWith("/.well-known/")
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Auth helpers
@@ -230,14 +254,16 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     logger,
   } = options;
 
-  async function isAuthorized(token: string | null): Promise<boolean> {
-    if (!token) return false;
+  /** Whose token this is; undefined for one that opens nothing. */
+  async function holderOf(token: string | null): Promise<string | undefined> {
+    if (!token) return undefined;
     try {
-      return validateBearerToken
+      const verdict = validateBearerToken
         ? await validateBearerToken(token)
         : safeTokenCompare(token, authToken);
+      return verdict === true ? OWNER : verdict || undefined;
     } catch {
-      return false;
+      return undefined;
     }
   }
 
@@ -294,8 +320,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   if (sseReauthIntervalMs > 0) {
     sseTimer = setInterval(() => {
       for (const c of sseConnections) {
-        void isAuthorized(c.token).then((valid) => {
-          if (!valid) {
+        void holderOf(c.token).then((holder) => {
+          if (holder === undefined) {
             c.res.end();
             sseConnections.delete(c);
           }
@@ -372,8 +398,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
 
     // Route: /health
     if (pathname === "/health") {
-      const token = extractBearerToken(req);
-      const isAuthed = await isAuthorized(token);
+      const isAuthed = (await holderOf(extractBearerToken(req))) !== undefined;
 
       const health: HealthResponse = { status: "ok" };
       if (isAuthed) {
@@ -393,15 +418,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     }
 
     // OAuth connector routes — forward to mounted handler if configured
-    if (
-      oauthHandler &&
-      (pathname === "/authorize" ||
-        pathname === "/token" ||
-        pathname === "/register" ||
-        pathname === "/device_authorization" ||
-        pathname === "/device" ||
-        pathname.startsWith("/.well-known/"))
-    ) {
+    if (oauthHandler && isOAuthPath(pathname)) {
       oauthHandler(req, res);
       return;
     }
@@ -410,7 +427,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     if (pathname === "/mcp") {
       // Auth check
       const token = extractBearerToken(req);
-      if (!token || !(await isAuthorized(token))) {
+      const holder = await holderOf(token);
+      if (!token || holder === undefined) {
         if (options.resourceMetadataUrl) {
           res.setHeader(
             "WWW-Authenticate",
@@ -466,7 +484,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
 
       // Route to the session named by the header, or open one on initialize
       try {
-        await sessions.handle(req, res, parsedBody);
+        await sessions.handle(req, res, parsedBody, holder);
       } catch {
         // If response hasn't been sent yet
         if (!res.headersSent) {
@@ -508,5 +526,5 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     });
   };
 
-  return { server, sessionCount: sessions.size, close };
+  return { server, sessionCount: sessions.size, closeConnection: sessions.closeOf, close };
 }

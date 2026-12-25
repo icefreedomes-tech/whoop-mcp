@@ -18,6 +18,7 @@
 
 import { authenticate, refreshAccessToken, toOAuthTokens } from "./auth/oauth.js";
 import type { OAuthConfig } from "./auth/oauth.js";
+import { DATA_DIRECTORY } from "./auth/private-file.js";
 import { createTokenKeeper, type TokenKeeper } from "./auth/token-keeper.js";
 import { loadTokens, saveTokens } from "./auth/token-store.js";
 import { isWhoopOutage } from "./api/errors.js";
@@ -26,10 +27,12 @@ import { MemoryCache } from "./cache/memory-cache.js";
 import { createWhoopServer } from "./server.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { connectStdioTransport } from "./transport/stdio.js";
+import type { BearerVerdict } from "./transport/bearer-auth.js";
+import { openConnectionFile, type ConnectionStore } from "./transport/connections.js";
 import { createHttpServer, type HttpServerResult } from "./transport/http.js";
 import { createLogger, type LogLevel, type Logger } from "./logging/logger.js";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { realpathSync } from "node:fs";
 import { privacyModeSchema } from "./privacy.js";
 
@@ -228,7 +231,8 @@ export async function main(): Promise<void> {
           res: import("node:http").ServerResponse
         ) => void)
       | undefined;
-    let validateBearerToken: ((token: string) => Promise<boolean>) | undefined;
+    let validateBearerToken: ((token: string) => Promise<BearerVerdict>) | undefined;
+    let connections: ConnectionStore | undefined;
     let resourceMetadataUrl: string | undefined;
     const connectorPassword = process.env.MCP_CONNECTOR_PASSWORD;
     const publicUrl = process.env.PUBLIC_URL;
@@ -242,7 +246,11 @@ export async function main(): Promise<void> {
       const jwtSecret = jwtSecretEnv
         ? Buffer.from(jwtSecretEnv, "utf-8")
         : await deriveJwtSecret(authToken);
+      connections = await openConnectionFile(join(DATA_DIRECTORY, "connections.json"), logger);
       const oauthApp = createOAuthApp({
+        connections,
+        ownerToken: authToken,
+        logger,
         connectorPassword,
         publicUrl,
         allowedRedirectUris: parseAllowedRedirectUris(allowedRedirectUris),
@@ -287,6 +295,7 @@ export async function main(): Promise<void> {
       logger,
     });
     httpResults.push(httpResult);
+    connections?.onClosed((id) => void httpResult.closeConnection(id));
 
     logger.info("http transport listening", {
       port,

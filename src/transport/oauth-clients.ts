@@ -7,12 +7,15 @@ type NewClient = Omit<OAuthClientInformationFull, "client_id" | "client_id_issue
 
 const PREFIX = "whoop-agent-v1";
 const MAX_ID_LENGTH = 4096;
+const MAX_NAME_LENGTH = 64;
 const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
 const payloadSchema = z.object({
   nonce: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
   redirectUris: z.array(z.string().max(512)).min(1).max(3),
   method: z.enum(["none", "client_secret_post"]),
   issued: z.number().int().positive(),
+  /** What the agent calls itself. Older registrations have none. */
+  name: z.string().max(MAX_NAME_LENGTH).optional(),
 });
 
 type Registration = z.infer<typeof payloadSchema>;
@@ -81,6 +84,7 @@ export class DynamicClientsStore {
     return {
       client_id: clientId,
       client_id_issued_at: entry.issued,
+      ...(entry.name && { client_name: entry.name }),
       redirect_uris: entry.redirectUris,
       token_endpoint_auth_method: entry.method,
       grant_types: ["authorization_code", "refresh_token"],
@@ -100,6 +104,7 @@ export class DynamicClientsStore {
       redirectUris: input.redirect_uris,
       method: input.token_endpoint_auth_method ?? "client_secret_post",
       issued: Math.floor(Date.now() / 1000),
+      name: input.client_name?.slice(0, MAX_NAME_LENGTH),
     });
     if (
       !result.success ||

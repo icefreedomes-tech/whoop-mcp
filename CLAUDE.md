@@ -26,6 +26,9 @@ to disable dynamic registration and device grants. Desktop MCP is not proof of h
 For a callback-free cloud client, RFC 8628 device authorization at /device_authorization
 and /device requires the connector password and a one-time grant. MCP_DEVICE_AUTH=false
 disables only the device client; keep credentials and device codes out of logs.
+Each approval is a connection (`src/transport/connections.ts`), stored in `connections.json` beside
+`tokens.json` and never in it. Its id is a claim of both tokens and the holder of the MCP sessions.
+A change counts only once it is written. Only MCP_AUTH_TOKEN opens `/connections`.
 
 ## Commands
 
@@ -46,9 +49,9 @@ node dist/index.js   # Run MCP server (production)
 
 - `src/index.ts`: startup, authentication and transport selection.
 - `src/server.ts`: 20 tool registrations, five prompts and four resources; privacy policy.
-- `src/auth/`: WHOOP OAuth, token store and local callback.
-- `src/transport/`: stdio, HTTP, MCP sessions, bearer auth, OAuth connector, DCR, device grants and JWT helpers.
-- `src/api/`: client, endpoints, types, record schemas and pagination.
+- `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet), private files and local callback.
+- `src/transport/`: stdio, HTTP, call queue, MCP sessions, bearer auth, OAuth connector, connections, DCR, device grants and JWT helpers.
+- `src/api/`: client, errors, endpoints, types, record schemas and pagination.
 - `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, statistics and output-contract helpers. The rules of a day live in one place: `daily-rows` joins records into days, `day-values` turns a day into figures, `day-history` loads and chooses days. A tool about days asks them and never dates a record itself; its output schema stands in its own file.
 - `src/cache/`, `src/cli/`, `src/logging/`, `src/prompts/`, `src/resources/` and `src/privacy.ts`: support modules.
 - `tests/`: mirrors implementation, plus MCP integration and regression tests.

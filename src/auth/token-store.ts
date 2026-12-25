@@ -8,7 +8,7 @@
 import { readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { writePrivateFile } from "./private-file.js";
+import { DATA_DIRECTORY, writePrivateFile } from "./private-file.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,9 +27,6 @@ export interface OAuthTokens {
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-/** Default token storage directory */
-const DEFAULT_TOKEN_DIR = join(homedir(), ".whoop-mcp");
 
 /** Token filename */
 const TOKEN_FILENAME = "tokens.json";
@@ -69,7 +66,7 @@ export function isTokenExpired(tokens: OAuthTokens): boolean {
 
 /** Resolve the full path to the tokens file */
 function tokenFilePath(tokenDir?: string): string {
-  return join(tokenDir ?? DEFAULT_TOKEN_DIR, TOKEN_FILENAME);
+  return join(tokenDir ?? DATA_DIRECTORY, TOKEN_FILENAME);
 }
 
 /**

@@ -1,0 +1,292 @@
+/** Several agents on one server: each has its own connection, and can lose it alone. */
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createConnectionStore, type ConnectionStore } from "../../src/transport/connections.js";
+import { createOAuthApp } from "../../src/transport/oauth-connector.js";
+import { signToken } from "../../src/transport/oauth-jwt.js";
+
+const PUBLIC_URL = "https://mcp.example.com";
+const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+const CLAUDE = { id: "claude", redirect: CLAUDE_REDIRECT };
+const PASSWORD = "test-connector-password";
+const OWNER = "owner-token";
+const SECRET = randomBytes(32);
+
+interface Tokens {
+  access_token: string;
+  refresh_token: string;
+}
+
+interface Agent {
+  id: string;
+  redirect: string;
+}
+
+interface CodeGrant {
+  code: string;
+  code_verifier: string;
+}
+
+interface TestServer {
+  code: (agent: Agent) => Promise<CodeGrant>;
+  redeem: (agent: Agent, grant: CodeGrant) => Promise<Response>;
+  register: (name: string) => Promise<Agent>;
+  connect: (agent: Agent) => Promise<Tokens>;
+  refresh: (agent: Agent, refreshToken: string) => Promise<Response>;
+  revoke: (agent: Agent, token: string) => Promise<Response>;
+  lets: (accessToken: string) => Promise<boolean>;
+  connectionOf: (accessToken: string) => Promise<unknown>;
+  owner: (path: string, method?: string, token?: string) => Promise<Response>;
+}
+
+/** A server whose disk survives `start(connections)` being called again. */
+async function start(connections: ConnectionStore): Promise<TestServer> {
+  const { app, close, provider } = createOAuthApp({
+    connectorPassword: PASSWORD,
+    publicUrl: PUBLIC_URL,
+    allowedRedirectUris: [CLAUDE_REDIRECT],
+    jwtSecret: SECRET,
+    scopes: ["mcp"],
+    client: { clientId: CLAUDE.id, clientName: "Claude", redirectUris: [CLAUDE_REDIRECT] },
+    connections,
+    ownerToken: OWNER,
+    logger: { warn: vi.fn() },
+  });
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  stops.push(async () => {
+    close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  return client(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, provider);
+}
+
+const stops: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  await Promise.all(stops.splice(0).map((stop) => stop()));
+});
+
+function client(base: string, provider: ReturnType<typeof createOAuthApp>["provider"]): TestServer {
+  const post = (path: string, form: Record<string, string>): Promise<Response> =>
+    fetch(base + path, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
+
+  async function code(agent: Agent): Promise<CodeGrant> {
+    const code_verifier = randomBytes(32).toString("base64url");
+    const approved = await post("/authorize", {
+      client_id: agent.id,
+      redirect_uri: agent.redirect,
+      response_type: "code",
+      code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      connector_password: PASSWORD,
+    });
+    const location = new URL(approved.headers.get("location")!);
+    return { code: location.searchParams.get("code")!, code_verifier };
+  }
+
+  const redeem = (agent: Agent, grant: CodeGrant): Promise<Response> =>
+    post("/token", {
+      grant_type: "authorization_code",
+      client_id: agent.id,
+      redirect_uri: agent.redirect,
+      ...grant,
+    });
+
+  return {
+    code,
+    redeem,
+    async register(name: string): Promise<Agent> {
+      const redirect = "http://127.0.0.1/callback";
+      const answer = await fetch(`${base}/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          redirect_uris: [redirect],
+          client_name: name,
+          token_endpoint_auth_method: "none",
+        }),
+      });
+      return { id: ((await answer.json()) as { client_id: string }).client_id, redirect };
+    },
+    async connect(agent: Agent): Promise<Tokens> {
+      return (await (await redeem(agent, await code(agent))).json()) as Tokens;
+    },
+    refresh: (agent: Agent, refresh_token: string): Promise<Response> =>
+      post("/token", { grant_type: "refresh_token", client_id: agent.id, refresh_token }),
+    revoke: (agent: Agent, token: string): Promise<Response> =>
+      post("/revoke", { client_id: agent.id, token }),
+    async lets(access: string): Promise<boolean> {
+      return provider.verifyAccessToken(access).then(
+        () => true,
+        () => false
+      );
+    },
+    async connectionOf(access: string): Promise<unknown> {
+      return (await provider.verifyAccessToken(access)).extra?.connection;
+    },
+    owner: (path: string, method = "GET", token = OWNER): Promise<Response> =>
+      fetch(base + path, { method, headers: { authorization: `Bearer ${token}` } }),
+  };
+}
+
+describe("refresh tokens", () => {
+  it("work once, also when the server restarts in between", async () => {
+    const written: string[] = [];
+    const write = async (text: string): Promise<void> => void written.push(text);
+    const first = await start(createConnectionStore({ write }));
+    const old = await first.connect(CLAUDE);
+    const next = (await (await first.refresh(CLAUDE, old.refresh_token)).json()) as Tokens;
+
+    const second = await start(createConnectionStore({ text: written.at(-1), write }));
+    const replayed = await second.refresh(CLAUDE, old.refresh_token);
+    expect(replayed.status).toBe(400);
+    expect(await replayed.json()).toMatchObject({ error: "invalid_grant" });
+    // The rightful holder of the newer token is not punished for it.
+    expect(await second.lets(next.access_token)).toBe(true);
+    expect((await second.refresh(CLAUDE, next.refresh_token)).status).toBe(200);
+  });
+
+  it("keep their connection", async () => {
+    const server = await start(createConnectionStore());
+    const old = await server.connect(CLAUDE);
+    const next = (await (await server.refresh(CLAUDE, old.refresh_token)).json()) as Tokens;
+    const connection = await server.connectionOf(old.access_token);
+    expect(connection).toBeTruthy();
+    expect(await server.connectionOf(next.access_token)).toBe(connection);
+  });
+
+  it("stay valid when the exchange could not be stored", async () => {
+    const disk = { full: false };
+    const server = await start(
+      createConnectionStore({
+        write: async () => {
+          if (disk.full) throw new Error("disk full");
+        },
+      })
+    );
+    const tokens = await server.connect(CLAUDE);
+    disk.full = true;
+    const failed = await server.refresh(CLAUDE, tokens.refresh_token);
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toMatchObject({ error: "server_error" });
+    disk.full = false;
+    expect((await server.refresh(CLAUDE, tokens.refresh_token)).status).toBe(200);
+  });
+});
+
+describe("tokens issued before connections were stored", () => {
+  const old = { clientId: CLAUDE.id, scopes: ["mcp"], ttlSeconds: 3600 };
+
+  it("go on working and move to a connection with their next refresh", async () => {
+    const connections = createConnectionStore();
+    const server = await start(connections);
+    expect(await server.lets(await signToken({ ...old, type: "access" }, SECRET))).toBe(true);
+
+    const refresh = await signToken({ ...old, type: "refresh", jti: "before" }, SECRET);
+    const answer = await server.refresh(CLAUDE, refresh);
+    expect(answer.status).toBe(200);
+    const tokens = (await answer.json()) as Tokens;
+    expect(await server.connectionOf(tokens.access_token)).toBe(connections.list()[0]!.id);
+    expect((await server.refresh(CLAUDE, refresh)).status).toBe(400);
+  });
+
+  it("can be revoked", async () => {
+    const server = await start(createConnectionStore());
+    const refresh = await signToken({ ...old, type: "refresh", jti: "before" }, SECRET);
+    expect((await server.revoke(CLAUDE, refresh)).status).toBe(200);
+    expect((await server.refresh(CLAUDE, refresh)).status).toBe(400);
+  });
+});
+
+describe("ending one connection", () => {
+  it.each(["access_token", "refresh_token"] as const)(
+    "is possible for the agent itself, by its %s",
+    async (kind) => {
+      const server = await start(createConnectionStore());
+      const codex = await server.register("Codex");
+      const [mine, other] = [await server.connect(codex), await server.connect(CLAUDE)];
+
+      expect((await server.revoke(codex, mine[kind])).status).toBe(200);
+
+      expect(await server.lets(mine.access_token)).toBe(false);
+      expect((await server.refresh(codex, mine.refresh_token)).status).toBe(400);
+      expect(await server.lets(other.access_token)).toBe(true);
+      expect((await server.refresh(CLAUDE, other.refresh_token)).status).toBe(200);
+    }
+  );
+
+  it("is not possible with a token of another agent", async () => {
+    const server = await start(createConnectionStore());
+    const codex = await server.register("Codex");
+    const { access_token } = await server.connect(CLAUDE);
+    expect((await server.revoke(codex, access_token)).status).toBe(200);
+    expect(await server.lets(access_token)).toBe(true);
+  });
+
+  it("is possible for the owner, who sees them all", async () => {
+    const server = await start(createConnectionStore());
+    const codex = await server.register("Codex");
+    const [mine, other] = [await server.connect(codex), await server.connect(CLAUDE)];
+
+    const listed = await server.owner("/connections");
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("cache-control")).toBe("no-store");
+    const text = await listed.text();
+    expect(text).not.toContain(mine.access_token);
+    const { connections } = JSON.parse(text) as { connections: Array<Record<string, string>> };
+    expect(connections.map(({ name }) => name).sort()).toEqual([
+      "Claude (claude.ai)",
+      "Codex (127.0.0.1)",
+    ]);
+    const { id } = connections.find(({ name }) => name!.startsWith("Codex"))!;
+    expect(id).toBe(await server.connectionOf(mine.access_token));
+
+    expect((await server.owner(`/connections/${id}`, "DELETE")).status).toBe(200);
+    expect((await server.owner(`/connections/${id}`, "DELETE")).status).toBe(404);
+    expect(await server.lets(mine.access_token)).toBe(false);
+    expect(await server.lets(other.access_token)).toBe(true);
+  });
+
+  it("tells the owner when it could not be stored, and changes nothing", async () => {
+    const disk = { full: false };
+    const connections = createConnectionStore({
+      write: () => (disk.full ? Promise.reject(new Error("disk full")) : Promise.resolve()),
+    });
+    const server = await start(connections);
+    const { access_token } = await server.connect(CLAUDE);
+    disk.full = true;
+    const answer = await server.owner(`/connections/${connections.list()[0]!.id}`, "DELETE");
+    expect(answer.status).toBe(500);
+    expect(((await answer.json()) as { message: string }).message).toMatch(/still open/);
+    expect(await server.lets(access_token)).toBe(true);
+  });
+
+  it("is not possible for an agent through the owner's address", async () => {
+    const connections = createConnectionStore();
+    const server = await start(connections);
+    const { access_token } = await server.connect(CLAUDE);
+    const { id } = connections.list()[0]!;
+    for (const token of [access_token, "wrong", ""]) {
+      expect((await server.owner("/connections", "GET", token)).status).toBe(401);
+      expect((await server.owner(`/connections/${id}`, "DELETE", token)).status).toBe(401);
+    }
+    expect(connections.isOpen(id)).toBe(true);
+  });
+});
+
+describe("an authorization code", () => {
+  it("is not used up by a request that is refused", async () => {
+    const server = await start(createConnectionStore());
+    const codex = await server.register("Codex");
+    const grant = await server.code(CLAUDE);
+    expect((await server.redeem({ ...CLAUDE, id: codex.id }, grant)).status).toBe(400);
+    expect(
+      (await server.redeem({ ...CLAUDE, redirect: "https://other.example/cb" }, grant)).status
+    ).toBe(400);
+
+    expect((await server.redeem(CLAUDE, grant)).status).toBe(200);
+    expect((await server.redeem(CLAUDE, grant)).status).toBe(400);
+  });
+});

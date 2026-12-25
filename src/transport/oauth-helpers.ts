@@ -232,70 +232,7 @@ export class AuthCodeStore {
   }
 }
 
-// ---------------------------------------------------------------------------
-// UsedJtiStore — tracks consumed refresh-token jti values for reuse detection
-// (OAuth 2.1 / RFC 6819 §5.2.2)
-// ---------------------------------------------------------------------------
-
 /** Generate a 128-bit random jti suitable for refresh-token rotation tracking. */
 export function generateJti(): string {
   return randomBytes(16).toString("base64url");
-}
-
-interface UsedJtiRecord {
-  /** Epoch milliseconds when the JWT exp passes */
-  expiresAt: number;
-}
-
-/**
- * In-memory store of consumed refresh-token jtis. Entries are retained until
- * the underlying JWT's natural exp passes — after that, the JWT signature
- * check would fail anyway, so we can drop the record without losing
- * reuse-detection coverage.
- */
-export class UsedJtiStore {
-  private readonly used = new Map<string, UsedJtiRecord>();
-  private cleanupTimer: NodeJS.Timeout | null = null;
-
-  constructor(options: { cleanupIntervalMs?: number } = {}) {
-    const interval = options.cleanupIntervalMs ?? AUTH_CODE_CLEANUP_INTERVAL_MS;
-    if (interval > 0) {
-      this.cleanupTimer = setInterval(() => this.cleanup(), interval);
-      this.cleanupTimer.unref();
-    }
-  }
-
-  /** True if this jti has previously been consumed and is still within TTL. */
-  has(jti: string): boolean {
-    const record = this.used.get(jti);
-    if (!record) return false;
-    if (record.expiresAt <= Date.now()) {
-      this.used.delete(jti);
-      return false;
-    }
-    return true;
-  }
-
-  /** Mark a jti as consumed; expiresAt is the JWT's exp (epoch seconds). */
-  add(jti: string, expiresAtSeconds: number): void {
-    this.used.set(jti, { expiresAt: expiresAtSeconds * 1000 });
-  }
-
-  cleanup(): void {
-    const now = Date.now();
-    for (const [jti, record] of this.used.entries()) {
-      if (record.expiresAt <= now) this.used.delete(jti);
-    }
-  }
-
-  stop(): void {
-    if (this.cleanupTimer) {
-      clearInterval(this.cleanupTimer);
-      this.cleanupTimer = null;
-    }
-  }
-
-  size(): number {
-    return this.used.size;
-  }
 }
