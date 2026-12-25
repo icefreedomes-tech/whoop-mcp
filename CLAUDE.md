@@ -49,7 +49,7 @@ node dist/index.js   # Run MCP server (production)
 - `src/auth/`: WHOOP OAuth, token store and local callback.
 - `src/transport/`: stdio, HTTP, MCP sessions, bearer auth, OAuth connector, DCR, device grants and JWT helpers.
 - `src/api/`: client, endpoints, types, record schemas and pagination.
-- `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, daily-row, statistics and output-contract helpers.
+- `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, statistics and output-contract helpers. The rules of a day live in one place: `daily-rows` joins records into days, `day-values` turns a day into figures, `day-history` loads and chooses days. A tool about days asks them and never dates a record itself; its output schema stands in its own file.
 - `src/cache/`, `src/cli/`, `src/logging/`, `src/prompts/`, `src/resources/` and `src/privacy.ts`: support modules.
 - `tests/`: mirrors implementation, plus MCP integration and regression tests.
 

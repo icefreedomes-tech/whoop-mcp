@@ -5,7 +5,8 @@
  * to ISO 8601 start/end pairs. Uses a strict regex allowlist —
  * anything not explicitly supported is rejected.
  *
- * All date math uses UTC to avoid timezone ambiguity.
+ * All date math uses UTC to avoid timezone ambiguity. A tool that counts local
+ * days passes a `now` whose UTC fields show the local clock (see day-history.ts).
  */
 
 // ---------------------------------------------------------------------------

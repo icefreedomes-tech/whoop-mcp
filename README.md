@@ -424,9 +424,9 @@ Get a single physiological cycle by ID. Returns strain, calories, and heart rate
 
 ### Direct cycle and legacy activity lookups
 
-Each takes a positive integer `id`. `get_sleep_for_cycle` reads the sleep linked to a cycle;
-`get_recovery_for_cycle` reads the linked recovery. `get_activity_id_mapping` resolves a
-historical numeric v1 activity ID to its v2 UUID without returning the activity itself.
+`get_sleep_for_cycle` reads the sleep linked to a cycle; `get_recovery_for_cycle` reads the linked
+recovery. Both take an integer cycle `id`, which may be negative. `get_activity_id_mapping` resolves a
+historical v1 activity ID, a positive integer, to its v2 UUID without returning the activity itself.
 All are read-only and use the existing server authorization. They are unavailable in aggregate mode.
 
 ### `get_weekly_summary`
@@ -621,12 +621,15 @@ live check. POSIX private permissions are checked; Windows ACL privacy is not ve
 
 ## Supported Date Expressions
 
-All collection tools and `get_calendar` accept natural language date expressions (case-insensitive):
+All collection tools, `week_start` of `get_weekly_summary` and `start` of `get_calendar`, `get_daily_metrics` and
+`get_sleep_debt` accept natural language date expressions (case-insensitive). `compare_periods` takes ISO 8601 dates only.
+Collection tools read the days below as UTC days. `get_weekly_summary`, `get_calendar` and `get_daily_metrics` read them
+as local days, by the offset of your latest WHOOP record.
 
 | Expression | Example Result |
 |------------|----------------|
-| `"today"` | Today's UTC day boundaries |
-| `"yesterday"` | Yesterday's UTC day boundaries |
+| `"today"` | Today |
+| `"yesterday"` | Yesterday |
 | `"last N days"` (1–365) | N days back from today |
 | `"last N weeks"` (1–52) | N×7 days back from today |
 | `"last N months"` (1–12) | N calendar months back |
@@ -1065,14 +1068,14 @@ See [CHANGELOG.md](CHANGELOG.md) for a full list of changes in each release.
 
 ## Privacy notes for analytical tools
 
-The analytical tools — `get_weekly_summary`, `get_trend`, and
-`compare_periods` — return pre-computed statistical summaries derived from
+The analytical tools, such as `get_weekly_summary`, `get_trend` and
+`compare_periods`, return pre-computed statistical summaries derived from
 your underlying recovery / sleep / cycle / workout records. No new health
 data is exposed beyond what the per-record collection tools already return
 (`get_recovery_collection`, `get_sleep_collection`, etc.), but the
 aggregated form is more concentrated and easier to scan over time. In
 particular, the `anomalies` array returned by `get_trend` flags days that
-deviate from your personal baseline — such days may correlate with
+stand far from the average of the period. Such days may correlate with
 illness, injury, travel, or lifestyle changes.
 
 If you connect this MCP server to a remote AI assistant (rather than a
