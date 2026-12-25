@@ -181,6 +181,22 @@ describe("getTrend", () => {
     expect(getMock.mock.calls[0]?.[0]).toContain("/v2/activity/sleep");
   });
 
+  it("leaves a null sleep performance out of the trend", async () => {
+    const missing = makeSleep("2026-05-26T22:00:00Z", "2026-05-27T06:00:00Z");
+    missing.score!.sleep_performance_percentage = null;
+    getMock.mockResolvedValueOnce(
+      paginated([
+        missing,
+        makeSleep("2026-05-25T22:00:00Z", "2026-05-26T06:00:00Z", 90),
+        makeSleep("2026-05-24T22:00:00Z", "2026-05-25T06:00:00Z", 80),
+      ])
+    );
+
+    const result = await getTrend(client, { metric: "sleep_performance" });
+
+    expect(result.values).toEqual([80, 90]);
+  });
+
   it("maps 'sleep_performance' metric to sleep endpoint and sleep_performance_percentage", async () => {
     const sleeps = [
       makeSleep("2026-05-25T22:00:00Z", "2026-05-26T06:00:00Z", 85),

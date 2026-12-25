@@ -393,6 +393,27 @@ describe("getWeeklySummary", () => {
     expect(result.recovery.trend).toBe(direction);
   });
 
+  it("leaves null sleep percentages out of the averages", async () => {
+    const measured = makeSleep();
+    const missing = makeSleep({
+      score: {
+        ...measured.score!,
+        sleep_performance_percentage: null,
+        sleep_efficiency_percentage: null,
+      },
+    });
+    getMock
+      .mockResolvedValueOnce(paginated([]))
+      .mockResolvedValueOnce(paginated([measured, missing]))
+      .mockResolvedValueOnce(paginated([]))
+      .mockResolvedValueOnce(paginated([]));
+
+    const result = await getWeeklySummary(client, {});
+
+    expect(result.sleep.average_performance_pct).toBe(85);
+    expect(result.sleep.average_efficiency_pct).toBe(88);
+  });
+
   it("filters out unscored records (PENDING_SCORE, UNSCORABLE)", async () => {
     const recoveries = [
       makeRecovery({

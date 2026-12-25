@@ -120,18 +120,32 @@ describe("collection output contracts", () => {
   });
 });
 
-it("retains a scored recovery with missing skin temperature", () => {
-  const valid = recoveryFixture(1);
-  const missing = {
-    ...recoveryFixture(0),
-    score: { ...recoveryFixture(0).score, skin_temp_celsius: null },
-  };
-  const page = { records: [missing, valid], next_token: null };
-  expect(outputSchemas.get_recovery_collection?.parse(page)).toEqual(page);
-  expect(outputSchemas.get_recovery_for_cycle?.parse(missing)).toEqual(missing);
-  expect(
-    outputSchemas.get_recovery_collection?.safeParse({
-      records: [{ ...missing, score: { ...missing.score, skin_temp_celsius: "unknown" } }],
-    }).success
-  ).toBe(false);
+it.each([
+  "respiratory_rate",
+  "sleep_performance_percentage",
+  "sleep_efficiency_percentage",
+  "sleep_consistency_percentage",
+])("retains a scored sleep with null %s", (field) => {
+  const missing = { ...sleepFixture(0), score: { ...sleepFixture(0).score, [field]: null } };
+  const page = { records: [missing, sleepFixture(1)], next_token: null };
+  expect(outputSchemas.get_sleep_collection?.parse(page)).toEqual(page);
+  expect(outputSchemas.get_sleep_by_id?.parse(missing)).toEqual(missing);
 });
+it.each(["skin_temp_celsius", "spo2_percentage"])(
+  "retains a scored recovery with null %s",
+  (field) => {
+    const valid = recoveryFixture(1);
+    const missing = {
+      ...recoveryFixture(0),
+      score: { ...recoveryFixture(0).score, [field]: null },
+    };
+    const page = { records: [missing, valid], next_token: null };
+    expect(outputSchemas.get_recovery_collection?.parse(page)).toEqual(page);
+    expect(outputSchemas.get_recovery_for_cycle?.parse(missing)).toEqual(missing);
+    expect(
+      outputSchemas.get_recovery_collection?.safeParse({
+        records: [{ ...missing, score: { ...missing.score, [field]: "unknown" } }],
+      }).success
+    ).toBe(false);
+  }
+);

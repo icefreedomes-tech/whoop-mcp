@@ -17,6 +17,8 @@ const activity = {
   timezone_offset: offsetSchema,
 };
 
+// Measurements WHOOP may leave out of a scored record are nullish, not optional:
+// the live API sends null, and one rejected field fails the whole collection.
 export const recoveryRecordSchema = z
   .object({
     ...common,
@@ -28,7 +30,7 @@ export const recoveryRecordSchema = z
         recovery_score: percentage,
         resting_heart_rate: nonnegative,
         hrv_rmssd_milli: nonnegative,
-        spo2_percentage: percentage.optional(),
+        spo2_percentage: percentage.nullish(),
         skin_temp_celsius: z.number().finite().nullish(),
       })
       .passthrough()
@@ -64,10 +66,10 @@ export const sleepRecordSchema = z
             need_from_recent_nap_milli: z.number().finite(),
           })
           .passthrough(),
-        respiratory_rate: nonnegative.optional(),
-        sleep_performance_percentage: percentage.optional(),
-        sleep_efficiency_percentage: percentage.optional(),
-        sleep_consistency_percentage: percentage.optional(),
+        respiratory_rate: nonnegative.nullish(),
+        sleep_performance_percentage: percentage.nullish(),
+        sleep_efficiency_percentage: percentage.nullish(),
+        sleep_consistency_percentage: percentage.nullish(),
       })
       .passthrough()
       .nullish(),

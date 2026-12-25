@@ -51,6 +51,17 @@ describe("getBaselines", () => {
     expect(result.data_quality.sources.recovery?.cache_status).toBe("unknown");
     expect(result.disclaimer).toContain("not medical advice");
   });
+  it("keeps a night with a null respiratory rate and skips only that metric", async () => {
+    const sleeps = Array.from({ length: 20 }, (_, index) => sleepFixture(index));
+    sleeps[5]!.score!.respiratory_rate = null;
+    const client = analyticsClient(20, { "/v2/activity/sleep": { records: sleeps } });
+
+    const result = await getBaselines(client, {}, ANALYTICS_NOW);
+
+    expect(result.metrics.sleep_hours?.sample_size).toBe(19);
+    expect(result.metrics.respiratory_rate).toMatchObject({ sample_size: 18, mean: 15 });
+    expect(result.data_quality.sources.sleep?.exclusions.invalid ?? 0).toBe(0);
+  });
   it("returns null bands below 14 historical points", async () => {
     const result = await getBaselines(analyticsClient(14), {}, ANALYTICS_NOW);
     expect(result.metrics.hrv).toBeNull();
