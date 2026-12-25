@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { WhoopNetworkError, WhoopTokenError } from "../src/api/errors.js";
 
 // ---------------------------------------------------------------------------
 // Mocks - must be declared before importing the module under test
@@ -199,7 +200,8 @@ describe("main() entry point", () => {
         expect.objectContaining({
           clientId: "test-client-id",
           clientSecret: "test-client-secret",
-        })
+        }),
+        expect.objectContaining({ load: expect.any(Function), keep: expect.any(Function) })
       );
     });
 
@@ -209,6 +211,51 @@ describe("main() entry point", () => {
 
       const { main } = await importMain();
       await expect(main()).rejects.toThrow("OAuth flow failed");
+    });
+  });
+
+  describe("a WHOOP outage at startup", () => {
+    const stored = {
+      access_token: "last-known-access",
+      refresh_token: "stored-refresh-token",
+      expires_at: 0,
+      token_type: "Bearer",
+    };
+
+    it.each([
+      new WhoopNetworkError(new TypeError("fetch failed")),
+      new WhoopTokenError("Token refresh failed (503)", "unavailable"),
+    ])("starts with the last known token after %s", async (outage) => {
+      setupHappyPath();
+      mockAuthenticate.mockRejectedValue(outage);
+      mockLoadTokens.mockResolvedValue(stored);
+
+      const { main } = await importMain();
+      await main();
+
+      // The first call gets a 401 and refreshes, by then WHOOP may be back.
+      expect(mockCreateWhoopClient).toHaveBeenCalledWith(
+        expect.objectContaining({ accessToken: "last-known-access" })
+      );
+    });
+
+    it("does not start without any token", async () => {
+      setupHappyPath();
+      const outage = new WhoopNetworkError(new TypeError("fetch failed"));
+      mockAuthenticate.mockRejectedValue(outage);
+      mockLoadTokens.mockResolvedValue(null);
+
+      const { main } = await importMain();
+      await expect(main()).rejects.toBe(outage);
+    });
+
+    it("does not start with wrong client credentials", async () => {
+      setupHappyPath();
+      mockAuthenticate.mockRejectedValue(new WhoopTokenError("bad client", "misconfigured"));
+      mockLoadTokens.mockResolvedValue(stored);
+
+      const { main } = await importMain();
+      await expect(main()).rejects.toThrow("bad client");
     });
   });
 
@@ -312,6 +359,70 @@ describe("main() entry point", () => {
         onTokenRefresh: () => Promise<string>;
       };
       await expect(clientOptions.onTokenRefresh()).rejects.toThrow(/no stored tokens/i);
+    });
+
+    it("refreshes with the newest token when the last one could not be stored", async () => {
+      setupHappyPath();
+      const tokens = (name: string): Record<string, unknown> => ({
+        access_token: `access-${name}`,
+        refresh_token: `refresh-${name}`,
+        expires_at: 1_800_000_000_000,
+        token_type: "Bearer",
+      });
+      mockLoadTokens.mockResolvedValue(tokens("stored"));
+      mockToOAuthTokens.mockReturnValueOnce(tokens("second")).mockReturnValueOnce(tokens("third"));
+      mockSaveTokens.mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
+
+      const { main } = await importMain();
+      await main();
+      const { onTokenRefresh } = mockCreateWhoopClient.mock.calls[0][0] as {
+        onTokenRefresh: () => Promise<string>;
+      };
+
+      expect(await onTokenRefresh()).toBe("access-second");
+      expect(await onTokenRefresh()).toBe("access-third");
+      expect(mockRefreshAccessToken.mock.calls.map(([token]) => token as string)).toEqual([
+        "refresh-stored",
+        "refresh-second",
+      ]);
+      expect(mockSaveTokens).toHaveBeenLastCalledWith(tokens("third"));
+    });
+
+    it("stores waiting tokens before the server ends", async () => {
+      setupHappyPath();
+      process.env.MCP_TRANSPORT = "http";
+      process.env.MCP_AUTH_TOKEN = "test-auth-token";
+      const steps: string[] = [];
+      mockCreateHttpServer.mockResolvedValue({
+        close: async () => {
+          steps.push("closed");
+        },
+      });
+      mockLoadTokens.mockResolvedValue({ refresh_token: "stored" });
+      mockToOAuthTokens.mockReturnValue({ access_token: "new", refresh_token: "new" });
+      mockSaveTokens.mockRejectedValueOnce(new Error("disk full")).mockImplementation(async () => {
+        steps.push("stored");
+      });
+      const known = new Set(process.listeners("SIGTERM"));
+
+      const { main } = await importMain();
+      await main();
+      const { onTokenRefresh } = mockCreateWhoopClient.mock.calls[0][0] as {
+        onTokenRefresh: () => Promise<string>;
+      };
+      await onTokenRefresh();
+
+      const ended = new Promise<void>((resolve) => {
+        vi.spyOn(process, "exit").mockImplementation((() => {
+          steps.push("exit");
+          resolve();
+        }) as () => never);
+      });
+      const [shutdown] = process.listeners("SIGTERM").filter((listener) => !known.has(listener));
+      shutdown!("SIGTERM");
+      await ended;
+
+      expect(steps).toEqual(["stored", "closed", "exit"]);
     });
 
     it("clears the shared cache on token refresh", async () => {

@@ -5,8 +5,10 @@
  * → exchange code for tokens → save to token store. Also handles token refresh.
  */
 
+import { z } from "zod";
 import type { OAuthTokens } from "./token-store.js";
 import { loadTokens, saveTokens, isTokenExpired } from "./token-store.js";
+import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
 import { startCallbackServer } from "./callback-server.js";
 import {
   WHOOP_AUTH_URL,
@@ -14,7 +16,7 @@ import {
   WHOOP_REDIRECT_URI,
   WHOOP_REQUIRED_SCOPES,
 } from "../api/endpoints.js";
-import { WhoopNetworkError } from "../api/client.js";
+import { WhoopNetworkError, WhoopTokenError, type TokenFailure } from "../api/errors.js";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -34,14 +36,26 @@ export interface OAuthConfig {
   port?: number;
 }
 
-/** Raw token response from the WHOOP token endpoint */
-export interface TokenResponse {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  token_type: string;
-  scope: string;
-}
+/** What fits into an Authorization header (RFC 6750). */
+const TOKEN_TEXT = /^[\x21-\x7e]+$/;
+
+/** WHOOP's documented lifetime of an access token, in seconds. */
+const ACCESS_TOKEN_SECONDS = 3600;
+
+/**
+ * Token response from the WHOOP token endpoint. The tokens must be usable. An
+ * odd lifetime or type is no reason to turn them down: the refresh token they
+ * replace is already spent, and an access token that ends early gets a 401.
+ */
+const tokenResponseSchema = z.looseObject({
+  access_token: z.string().regex(TOKEN_TEXT),
+  refresh_token: z.union([z.string().regex(TOKEN_TEXT), z.literal("")]).optional(),
+  expires_in: z.number().positive().catch(ACCESS_TOKEN_SECONDS),
+  token_type: z.string().min(1).catch("Bearer"),
+  scope: z.string().optional().catch(undefined),
+});
+
+export type TokenResponse = z.infer<typeof tokenResponseSchema>;
 
 interface PkcePair {
   codeVerifier: string;
@@ -79,8 +93,68 @@ export function buildAuthorizationUrl(
 }
 
 // ---------------------------------------------------------------------------
-// exchangeCodeForTokens
+// Token endpoint
 // ---------------------------------------------------------------------------
+
+/**
+ * How long to wait for the token endpoint. Longer than for data: when WHOOP has
+ * done the refresh and its answer is given up on, the authorization is lost.
+ */
+const TOKEN_TIMEOUT_MS = 60_000;
+
+/** Only an OAuth error of WHOOP itself says that the authorization is no longer good. */
+function failureOf(status: number, code: unknown): TokenFailure {
+  if (status >= 500 || status === 429 || typeof code !== "string") return "unavailable";
+  if (code === "invalid_client") return "misconfigured";
+  return code === "temporarily_unavailable" || code === "server_error" ? "unavailable" : "refused";
+}
+
+/** Ask the token endpoint, and answer with tokens that can be used and stored. */
+async function requestTokens(
+  what: string,
+  grant: Record<string, string>,
+  config: OAuthConfig
+): Promise<TokenResponse> {
+  const body = new URLSearchParams({
+    ...grant,
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+  });
+  let response: Response;
+  try {
+    response = await fetch(WHOOP_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // fetch throws on transport-level failures (DNS, TCP, TLS), distinct from auth failure.
+    throw new WhoopNetworkError(error);
+  }
+
+  // The parser's own message quotes the text, and this text may hold a token.
+  const reply: unknown = await response.json().catch(() => undefined);
+
+  if (!response.ok) {
+    const { error, error_description } = Object(reply) as Record<string, unknown>;
+    const description = typeof error_description === "string" ? error_description : "unknown error";
+    throw new WhoopTokenError(
+      `${what} failed (${response.status}): ${description}`,
+      failureOf(response.status, error)
+    );
+  }
+
+  const tokens = tokenResponseSchema.safeParse(reply);
+  if (!tokens.success) {
+    const fields = [...new Set(tokens.error.issues.map((issue) => issue.path.join(".")))];
+    throw new WhoopTokenError(
+      `${what} failed: WHOOP's reply holds no usable tokens (${fields.join(", ") || "not an object"})`,
+      "unavailable"
+    );
+  }
+  return tokens.data;
+}
 
 /**
  * Exchange an authorization code for tokens.
@@ -93,77 +167,33 @@ export async function exchangeCodeForTokens(
   config: OAuthConfig,
   codeVerifier?: string
 ): Promise<TokenResponse> {
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    code,
-    client_id: config.clientId,
-    client_secret: config.clientSecret,
-    redirect_uri: config.redirectUri ?? WHOOP_REDIRECT_URI,
-  });
-  if (codeVerifier) {
-    body.set("code_verifier", codeVerifier);
-  }
-
-  const response = await fetch(WHOOP_TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-
-  if (!response.ok) {
-    const errorBody = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    const description =
-      typeof errorBody.error_description === "string"
-        ? errorBody.error_description
-        : "unknown error";
-    throw new Error(`Token exchange failed (${response.status}): ${description}`);
-  }
-
-  return (await response.json()) as TokenResponse;
+  return requestTokens(
+    "Token exchange",
+    {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: config.redirectUri ?? WHOOP_REDIRECT_URI,
+      ...(codeVerifier && { code_verifier: codeVerifier }),
+    },
+    config
+  );
 }
-
-// ---------------------------------------------------------------------------
-// refreshAccessToken
-// ---------------------------------------------------------------------------
 
 /**
  * Use the refresh token to obtain a new access token.
  *
- * POSTs to the WHOOP token endpoint with `grant_type=refresh_token`.
+ * WHOOP accepts a refresh token once, so this request is never repeated by
+ * itself. `offline` asks for the next refresh token, as WHOOP documents.
  */
 export async function refreshAccessToken(
   refreshToken: string,
   config: OAuthConfig
 ): Promise<TokenResponse> {
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: config.clientId,
-    client_secret: config.clientSecret,
-  });
-
-  let response: Response;
-  try {
-    response = await fetch(WHOOP_TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-    });
-  } catch (error) {
-    // fetch throws on transport-level failures (DNS, TCP, TLS) — distinct from auth failure.
-    throw new WhoopNetworkError(error);
-  }
-
-  if (!response.ok) {
-    const errorBody = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    const description =
-      typeof errorBody.error_description === "string"
-        ? errorBody.error_description
-        : "unknown error";
-    throw new Error(`Token refresh failed (${response.status}): ${description}`);
-  }
-
-  return (await response.json()) as TokenResponse;
+  return requestTokens(
+    "Token refresh",
+    { grant_type: "refresh_token", refresh_token: refreshToken, scope: "offline" },
+    config
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -242,9 +272,18 @@ export function openBrowser(url: string): void {
  *
  * - If valid (non-expired) tokens exist on disk → returns `access_token`
  * - If tokens exist but are expired → refreshes and returns new `access_token`
- * - If no tokens or refresh fails → starts full OAuth flow
+ * - If there are none, or WHOOP refuses them → starts full OAuth flow
+ *
+ * Any other failure is thrown: a new consent does not end an outage, and on a
+ * server nobody is there to give one.
  */
-export async function authenticate(config: OAuthConfig): Promise<string> {
+export async function authenticate(
+  config: OAuthConfig,
+  keeper: TokenKeeper = createTokenKeeper({
+    load: () => loadTokens(config.tokenDir),
+    save: (tokens) => saveTokens(tokens, config.tokenDir),
+  })
+): Promise<string> {
   // Validate required credentials
   if (!config.clientId) {
     throw new Error("Missing WHOOP_CLIENT_ID. Set it in your environment variables.");
@@ -253,46 +292,35 @@ export async function authenticate(config: OAuthConfig): Promise<string> {
     throw new Error("Missing WHOOP_CLIENT_SECRET. Set it in your environment variables.");
   }
 
-  // 1. Check for existing tokens
-  const existing = await loadTokens(config.tokenDir);
-
-  if (existing) {
-    // 2a. If valid, return immediately
-    if (!isTokenExpired(existing)) {
-      console.error("Using cached WHOOP tokens (not expired).");
-      return existing.access_token;
-    }
-
-    // 2b. If expired, try to refresh
-    console.error("Cached tokens expired, attempting refresh...");
-    try {
-      const refreshed = await refreshAccessToken(existing.refresh_token, config);
-      const tokens = toOAuthTokens(refreshed, existing.refresh_token);
-      await saveTokens(tokens, config.tokenDir);
-      console.error("Token refresh successful.");
-      return tokens.access_token;
-    } catch (error: unknown) {
-      // Network failures shouldn't force the user through a fresh OAuth flow — let the caller retry.
-      if (error instanceof WhoopNetworkError) {
-        throw error;
-      }
-      // Log the refresh failure so it's diagnosable, then fall through to full OAuth flow
-      const message = error instanceof Error ? error.message : "unknown error";
-      console.error(`Token refresh failed, starting full OAuth flow: ${message}`);
-    }
-  } else {
+  const existing = await keeper.load();
+  if (!existing) {
     console.error("No cached tokens found, starting OAuth flow...");
+    return performOAuthFlow(config, keeper);
+  }
+  if (!isTokenExpired(existing)) {
+    console.error("Using cached WHOOP tokens (not expired).");
+    return existing.access_token;
   }
 
-  // 3. Full OAuth flow
-  return performOAuthFlow(config);
+  console.error("Cached tokens expired, attempting refresh...");
+  try {
+    const refreshed = await refreshAccessToken(existing.refresh_token, config);
+    const tokens = toOAuthTokens(refreshed, existing.refresh_token);
+    await keeper.keep(tokens);
+    console.error("Token refresh successful.");
+    return tokens.access_token;
+  } catch (error: unknown) {
+    if (!(error instanceof WhoopTokenError) || error.kind !== "refused") throw error;
+    console.error(`Token refresh failed, starting full OAuth flow: ${error.message}`);
+    return performOAuthFlow(config, keeper);
+  }
 }
 
 /**
  * Run the full OAuth Authorization Code flow:
  * start callback server → open browser → wait for code → exchange → save.
  */
-async function performOAuthFlow(config: OAuthConfig): Promise<string> {
+async function performOAuthFlow(config: OAuthConfig, keeper: TokenKeeper): Promise<string> {
   const state = randomBytes(16).toString("hex");
   const pkce = generatePkcePair();
   const port = config.port ?? 3000;
@@ -317,7 +345,7 @@ async function performOAuthFlow(config: OAuthConfig): Promise<string> {
   // Exchange the code for tokens
   const tokenResponse = await exchangeCodeForTokens(code, config, pkce.codeVerifier);
   const tokens = toOAuthTokens(tokenResponse);
-  await saveTokens(tokens, config.tokenDir);
+  await keeper.keep(tokens);
 
   return tokens.access_token;
 }

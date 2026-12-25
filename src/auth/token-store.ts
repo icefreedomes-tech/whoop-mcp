@@ -5,10 +5,10 @@
  * Pure I/O module — no dependencies on API client or OAuth flow.
  */
 
-import { mkdir, writeFile, readFile, unlink, rename } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { writePrivateFile } from "./private-file.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -79,20 +79,7 @@ function tokenFilePath(tokenDir?: string): string {
  * then atomically replaces the token file without changing the storage format.
  */
 export async function saveTokens(tokens: OAuthTokens, tokenDir?: string): Promise<void> {
-  const dir = tokenDir ?? DEFAULT_TOKEN_DIR;
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const target = tokenFilePath(tokenDir);
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, JSON.stringify(tokens, null, 2), {
-      encoding: "utf-8",
-      mode: 0o600,
-      flag: "wx",
-    });
-    await rename(temporary, target);
-  } finally {
-    await unlink(temporary).catch(() => {});
-  }
+  await writePrivateFile(tokenFilePath(tokenDir), JSON.stringify(tokens, null, 2));
 }
 
 /**

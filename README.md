@@ -758,7 +758,8 @@ Pre-built conversation starters that guide you into useful health queries:
 1. **First run:** A browser window opens for you to authorize with WHOOP
 2. **Token caching:** Access and refresh tokens are saved to `~/.whoop-mcp/tokens.json`
 3. **Auto-refresh:** When the access token expires, it's automatically refreshed using the stored refresh token
-4. **Re-authentication:** If the refresh token expires, you'll be prompted to authorize again
+4. **Outages:** While WHOOP is down, the server starts and answers with the reason; it never asks for a new authorization because of an outage
+5. **Re-authentication:** Only if WHOOP refuses the refresh token, you'll be prompted to authorize again
 
 Token files are stored with `0600` permissions (user-only read/write).
 
@@ -770,7 +771,8 @@ Your WHOOP credentials aren't set. Add them to your Claude Desktop config or set
 
 ### "Network error: Unable to reach the WHOOP API"
 
-Check your internet connection. The WHOOP API must be reachable at `https://api.prod.whoop.com`.
+WHOOP may be down or slow: try again in a few minutes. When it stays that way, check the connection
+of the machine the server runs on; the WHOOP API must be reachable at `https://api.prod.whoop.com`.
 
 ### "WHOOP API returned 429"
 

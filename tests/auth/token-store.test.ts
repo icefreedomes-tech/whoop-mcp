@@ -174,6 +174,23 @@ describe("saveTokens", () => {
     writeSpy.mockRestore();
   });
 
+  // Without it a power cut after the rename can leave an empty file behind.
+  it("has the content on the disk before it replaces the file", async () => {
+    const writeSpy = vi.spyOn(fs, "writeFile");
+    const renameSpy = vi.spyOn(fs, "rename");
+    await saveTokens(sampleTokens, tempDir);
+    expect(writeSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ flush: true })
+    );
+    expect(writeSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      renameSpy.mock.invocationCallOrder[0]!
+    );
+    writeSpy.mockRestore();
+    renameSpy.mockRestore();
+  });
+
   it("preserves the old token if replacing the file fails", async () => {
     await saveTokens(sampleTokens, tempDir);
     const renameSpy = vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("disk unavailable"));

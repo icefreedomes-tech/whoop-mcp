@@ -23,6 +23,7 @@ import {
   WHOOP_TOKEN_URL,
 } from "../../src/api/endpoints.js";
 import { WhoopNetworkError } from "../../src/api/client.js";
+import { WhoopTokenError } from "../../src/api/errors.js";
 
 // ---------------------------------------------------------------------------
 // Shared test fixtures
@@ -255,6 +256,11 @@ describe("exchangeCodeForTokens", () => {
 // refreshAccessToken
 // ---------------------------------------------------------------------------
 
+/** What WHOOP's token endpoint answers. */
+function reply(body: unknown, status = 200): Partial<Response> {
+  return { ok: status < 300, status, json: () => Promise.resolve(body) };
+}
+
 describe("refreshAccessToken", () => {
   let mockFetch: ReturnType<typeof vi.fn>;
 
@@ -367,6 +373,91 @@ describe("refreshAccessToken", () => {
     });
 
     await expect(refreshAccessToken("error-refresh", TEST_CONFIG)).rejects.toThrow(/unknown error/);
+  });
+
+  // WHOOP's documentation sends it with every refresh, so that the reply holds
+  // a new refresh token as well.
+  it("asks for offline access again", async () => {
+    mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    await refreshAccessToken("refresh-token", TEST_CONFIG);
+    const [, options] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(new URLSearchParams(options.body as string).get("scope")).toBe("offline");
+  });
+
+  it("does not wait for WHOOP for ever", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    await refreshAccessToken("refresh-token", TEST_CONFIG);
+    const [, options] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(timeout).toHaveBeenCalledWith(60_000);
+    expect(options.signal).toBe(timeout.mock.results[0]!.value);
+  });
+
+  it.each([
+    ["no access token", { ...MOCK_TOKEN_RESPONSE, access_token: undefined }],
+    ["an empty access token", { ...MOCK_TOKEN_RESPONSE, access_token: "" }],
+    ["an access token no header can carry", { ...MOCK_TOKEN_RESPONSE, access_token: "se\ncret" }],
+    ["a refresh token that is no text", { ...MOCK_TOKEN_RESPONSE, refresh_token: 424242 }],
+    ["an error with status 200", { error: "server_error" }],
+    ["a list", [MOCK_TOKEN_RESPONSE]],
+    ["nothing", null],
+  ])("does not take %s for tokens", async (_name, body) => {
+    mockFetch.mockResolvedValueOnce(reply(body));
+    const error = await refreshAccessToken("refresh-token", TEST_CONFIG).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WhoopTokenError);
+    expect((error as WhoopTokenError).kind).toBe("unavailable");
+    expect(String(error)).not.toMatch(/cret|424242|token-123|token-456/);
+  });
+
+  it("does not repeat a reply that is not JSON, since it may hold a token", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.reject(new SyntaxError('Unexpected token, "secret-1" is not valid JSON')),
+    });
+    const error = await refreshAccessToken("refresh-token", TEST_CONFIG).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WhoopTokenError);
+    expect(String(error)).not.toContain("secret-1");
+  });
+
+  // The old refresh token is spent by now. Turning good tokens down over their
+  // lifetime would throw the whole authorization away; a 401 will tell.
+  it.each([undefined, "soon", -5, null])(
+    "keeps good tokens whose lifetime reads %s",
+    async (expires_in) => {
+      mockFetch.mockResolvedValueOnce(reply({ ...MOCK_TOKEN_RESPONSE, expires_in }));
+      const result = await refreshAccessToken("refresh-token", TEST_CONFIG);
+      expect(result.access_token).toBe("access-token-123");
+      expect(result.expires_in).toBe(3600);
+    }
+  );
+
+  it("accepts a reply without a new refresh token", async () => {
+    mockFetch.mockResolvedValueOnce(reply({ access_token: "a", expires_in: 60 }));
+    const result = await refreshAccessToken("refresh-token", TEST_CONFIG);
+    expect(toOAuthTokens(result, "refresh-token")).toMatchObject({
+      access_token: "a",
+      refresh_token: "refresh-token",
+      token_type: "Bearer",
+    });
+  });
+
+  it.each([
+    [400, { error: "invalid_grant" }, "refused"],
+    [401, { error: "invalid_grant" }, "refused"],
+    [400, { error: "invalid_request" }, "refused"],
+    [401, { error: "invalid_client" }, "misconfigured"],
+    [400, { error: "temporarily_unavailable" }, "unavailable"],
+    [403, "<html>blocked</html>", "unavailable"],
+    [429, { error: "rate_limited" }, "unavailable"],
+    [500, { error: "invalid_grant" }, "unavailable"],
+    [503, null, "unavailable"],
+  ])("tells what a %i with %j means", async (status, body, kind) => {
+    mockFetch.mockResolvedValueOnce(reply(body, status));
+    await expect(refreshAccessToken("refresh-token", TEST_CONFIG)).rejects.toMatchObject({
+      name: "WhoopTokenError",
+      kind,
+    });
   });
 
   it("wraps fetch transport failures in WhoopNetworkError", async () => {
@@ -795,6 +886,32 @@ describe("authenticate", () => {
     await expect(authenticate(TEST_CONFIG)).rejects.toBeInstanceOf(WhoopNetworkError);
     expect(mockStartCallbackServer).not.toHaveBeenCalled();
     expect(mockSaveTokens).not.toHaveBeenCalled();
+  });
+
+  // A new consent cannot be given on a server, and it would not help either.
+  it.each([
+    ["WHOOP is down", reply({ error: "server_error" }, 503)],
+    ["the reply is unusable", reply({ access_token: "" })],
+    ["the client credentials are wrong", reply({ error: "invalid_client" }, 401)],
+  ])("does not ask for a new consent when %s", async (_name, answer) => {
+    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockIsTokenExpired.mockReturnValueOnce(true);
+    mockFetch.mockResolvedValueOnce(answer);
+
+    await expect(authenticate(TEST_CONFIG)).rejects.toBeInstanceOf(WhoopTokenError);
+    expect(mockStartCallbackServer).not.toHaveBeenCalled();
+    expect(mockSaveTokens).not.toHaveBeenCalled();
+  });
+
+  it("goes on with refreshed tokens that could not be stored", async () => {
+    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockIsTokenExpired.mockReturnValueOnce(true);
+    mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    mockSaveTokens.mockRejectedValueOnce(new Error("disk full"));
+
+    expect(await authenticate(TEST_CONFIG)).toBe("access-token-123");
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(mockStartCallbackServer).not.toHaveBeenCalled();
   });
 
   it("starts full OAuth flow when refresh fails with non-network error (e.g., invalid_grant)", async () => {

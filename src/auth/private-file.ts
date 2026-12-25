@@ -1,0 +1,35 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+
+/** Make a rename survive a power cut, where the system allows it (Windows does not). */
+async function flushDirectory(directory: string): Promise<void> {
+  try {
+    const handle = await open(directory, "r");
+    await handle.sync().finally(() => handle.close());
+  } catch {
+    // The file itself is already complete on the disk.
+  }
+}
+
+/**
+ * Replace a file only its owner may read (0600, in a 0700 directory) in one
+ * step: whoever opens it, at any moment, finds the old content or the new.
+ */
+export async function writePrivateFile(target: string, content: string): Promise<void> {
+  const directory = dirname(target);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, content, {
+      encoding: "utf-8",
+      mode: 0o600,
+      flag: "wx",
+      flush: true,
+    });
+    await rename(temporary, target);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+  await flushDirectory(directory);
+}

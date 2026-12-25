@@ -415,13 +415,13 @@ describe("createWhoopClient", () => {
       expect(await outcome).toBeInstanceOf(WhoopApiError);
     });
 
-    it("does NOT retry on non-429 errors", async () => {
+    it("does NOT retry a request WHOOP rejects", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
-        status: 500,
-        statusText: "Internal Server Error",
-        json: () => Promise.resolve({ error: "server_error" }),
-        text: () => Promise.resolve("server error"),
+        status: 404,
+        statusText: "Not Found",
+        json: () => Promise.resolve({ error: "not_found" }),
+        text: () => Promise.resolve("not found"),
       } as unknown as Response);
       const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
 
@@ -467,6 +467,18 @@ describe("createWhoopClient", () => {
     });
   });
 
+  describe("get (an answer that breaks off)", () => {
+    it("is told apart from a fault of this server", async () => {
+      const cut = new TypeError("terminated");
+      mockFetch.mockResolvedValue({ ok: true, status: 200, json: () => Promise.reject(cut) });
+      const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
+
+      const error = await client.get("/v2/recovery").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(WhoopNetworkError);
+      expect((error as WhoopNetworkError).cause).toBe(cut);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Task 4d + Task 8a: Network errors
   // -------------------------------------------------------------------------
@@ -484,7 +496,7 @@ describe("createWhoopClient", () => {
       const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
 
       await expect(client.get("/v2/recovery")).rejects.toThrow(
-        "Network error: Unable to reach the WHOOP API. Check your internet connection."
+        "Network error: Unable to reach the WHOOP API. WHOOP may be down or slow; try again in a few minutes."
       );
     });
 
@@ -699,6 +711,20 @@ describe("createWhoopClient", () => {
         expect((error as WhoopAuthError).message).toContain("refresh token");
         expect((error as WhoopAuthError).cause).toBe(refreshError);
       }
+    });
+
+    it("does not ask for a new authorization while WHOOP is down", async () => {
+      mockFetch.mockResolvedValueOnce(mock401Response());
+      const client = createWhoopClient({
+        accessToken: TEST_TOKEN,
+        baseUrl: TEST_BASE_URL,
+        onTokenRefresh: () => Promise.reject(new WhoopNetworkError(new Error("timeout"))),
+      });
+
+      const error = await client.get("/v2/recovery").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(WhoopAuthError);
+      expect((error as Error).message).toContain("Try again in a few minutes");
+      expect((error as Error).message).not.toMatch(/re-?authenticat/i);
     });
 
     it("WhoopAuthError has name 'WhoopAuthError'", async () => {

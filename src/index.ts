@@ -18,7 +18,9 @@
 
 import { authenticate, refreshAccessToken, toOAuthTokens } from "./auth/oauth.js";
 import type { OAuthConfig } from "./auth/oauth.js";
+import { createTokenKeeper, type TokenKeeper } from "./auth/token-keeper.js";
 import { loadTokens, saveTokens } from "./auth/token-store.js";
+import { isWhoopOutage } from "./api/errors.js";
 import { createWhoopClient } from "./api/client.js";
 import { MemoryCache } from "./cache/memory-cache.js";
 import { createWhoopServer } from "./server.js";
@@ -101,6 +103,35 @@ function parseAllowedOrigins(): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// WHOOP access
+// ---------------------------------------------------------------------------
+
+/**
+ * The access token to start with. While WHOOP is down that is the last known
+ * one, even if it has expired: the server then answers its clients with the
+ * reason, and the first call after the outage refreshes the token.
+ */
+async function firstAccessToken(
+  config: OAuthConfig,
+  keeper: TokenKeeper,
+  logger: Logger
+): Promise<string> {
+  try {
+    const accessToken = await authenticate(config, keeper);
+    console.error("Authentication successful.");
+    logger.info("whoop authentication complete");
+    return accessToken;
+  } catch (error: unknown) {
+    const last = isWhoopOutage(error) ? await keeper.load() : null;
+    if (!last) throw error;
+    logger.warn("whoop is not available, starting with the last known token", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return last.access_token;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -124,9 +155,12 @@ export async function main(): Promise<void> {
 
   // 3. Authenticate with WHOOP — uses cached tokens, refreshes, or runs full flow
   console.error("Authenticating with WHOOP...");
-  const accessToken = await authenticate(oauthConfig);
-  console.error("Authentication successful.");
-  logger.info("whoop authentication complete");
+  const keeper = createTokenKeeper({
+    load: () => loadTokens(),
+    save: (tokens) => saveTokens(tokens),
+    logger,
+  });
+  const accessToken = await firstAccessToken(oauthConfig, keeper, logger);
 
   // 4. Create the WHOOP API client with automatic token refresh.
   // A single process-wide cache is shared by the client (opt-in per request)
@@ -134,7 +168,7 @@ export async function main(): Promise<void> {
   const cache = new MemoryCache();
 
   const onTokenRefresh = async (): Promise<string> => {
-    const tokens = await loadTokens();
+    const tokens = await keeper.load();
     if (!tokens) {
       throw new Error(
         "Token refresh failed: no stored tokens found. Re-authentication may be required."
@@ -143,7 +177,7 @@ export async function main(): Promise<void> {
 
     const refreshed = await refreshAccessToken(tokens.refresh_token, oauthConfig);
     const newTokens = toOAuthTokens(refreshed, tokens.refresh_token);
-    await saveTokens(newTokens);
+    await keeper.keep(newTokens);
 
     cache.clear();
     logger.info("whoop token refreshed");
@@ -266,6 +300,8 @@ export async function main(): Promise<void> {
   if (httpResults.length > 0) {
     const shutdown = async (): Promise<void> => {
       logger.info("shutting down");
+      // First of all, since the platform may not wait for the rest
+      await keeper.flush();
       if (oauthCloseFn) {
         try {
           oauthCloseFn();
@@ -282,6 +318,8 @@ export async function main(): Promise<void> {
           });
         }
       }
+      // Requests that were still running may have refreshed the tokens
+      await keeper.flush();
       process.exit(0);
     };
     process.once("SIGTERM", () => void shutdown());

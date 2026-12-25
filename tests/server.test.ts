@@ -701,6 +701,22 @@ describe("createWhoopServer (error handling)", () => {
     }
   });
 
+  it("does not send anyone to reconnect while WHOOP is down", async () => {
+    const outage = new WhoopAuthError(new WhoopNetworkError(new TypeError("fetch failed")));
+    const { client: errClient, cleanup } = await createErrorServer(outage);
+
+    try {
+      const result = await errClient.callTool({ name: "get_profile", arguments: {} });
+
+      expect(result.isError).toBe(true);
+      const [{ text }] = result.content as Array<{ text: string }>;
+      expect(text).toContain("Try again in a few minutes");
+      expect(text).not.toMatch(/setup|reconnect/);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("returns isError with auth message for WhoopAuthError", async () => {
     const authError = new WhoopAuthError(new Error("token expired"));
     const { client: errClient, cleanup } = await createErrorServer(authError);

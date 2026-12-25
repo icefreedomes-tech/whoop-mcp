@@ -7,6 +7,8 @@
  */
 
 import { WHOOP_API_BASE_URL } from "./endpoints.js";
+import { WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
+export { WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
 import type { Logger } from "../logging/logger.js";
 import { MemoryCache, DEFAULT_TTL_MS } from "../cache/memory-cache.js";
 
@@ -49,45 +51,6 @@ export interface WhoopGetOptions {
 export interface WhoopClient {
   /** Send a GET request and parse the JSON response as T */
   get<T>(path: string, options?: WhoopGetOptions): Promise<T>;
-}
-
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
-/** Error thrown when the WHOOP API returns a non-2xx response */
-export class WhoopApiError extends Error {
-  public override readonly name = "WhoopApiError";
-
-  constructor(
-    public readonly statusCode: number,
-    public readonly statusText: string,
-    public readonly body: unknown
-  ) {
-    super(`WHOOP API error: ${statusCode} ${statusText}`);
-  }
-}
-
-/** Error thrown when a network-level failure prevents reaching the WHOOP API */
-export class WhoopNetworkError extends Error {
-  public override readonly name = "WhoopNetworkError";
-
-  constructor(cause: unknown) {
-    super("Network error: Unable to reach the WHOOP API. Check your internet connection.", {
-      cause,
-    });
-  }
-}
-
-/** Error thrown when token refresh fails during automatic 401 recovery */
-export class WhoopAuthError extends Error {
-  public override readonly name = "WhoopAuthError";
-
-  constructor(cause: unknown) {
-    super("Authentication error: Failed to refresh token. Re-authentication may be required.", {
-      cause,
-    });
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -278,13 +241,18 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
       const response = await doFetch(url, currentToken);
 
       if (response.ok) {
-        return (await response.json()) as T;
+        try {
+          return (await response.json()) as T;
+        } catch (error: unknown) {
+          // Cut off on its way, or a page of some gateway instead of data.
+          throw new WhoopNetworkError(error);
+        }
       }
 
       const body = await parseErrorBody(response);
       const apiError = new WhoopApiError(response.status, response.statusText, body);
 
-      // Only retry on 429 rate limit
+      // 429: wait as long as WHOOP says
       if (response.status === 429 && attempt < MAX_RETRIES) {
         const resetMs = parseWhoopRateReset(response);
         if (resetMs !== null && resetMs > MAX_RETRY_AFTER_MS) {
