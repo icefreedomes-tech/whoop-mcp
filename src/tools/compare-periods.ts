@@ -1,26 +1,62 @@
 /**
  * Tool: compare_periods
  *
- * Compares health metrics between two time periods — shows improvement
- * or regression in recovery, sleep, and strain.
- *
- * Fetches recovery, sleep, cycle for both periods (serialized pagination).
- * Normalizes per-day when periods have different lengths.
- * Uses ±5% threshold for "unchanged" determination.
+ * Average recovery, sleep and strain of two ranges of local days, and what
+ * changed from the first to the second. The days are those get_daily_metrics
+ * shows, so periods of different length compare day for day.
  */
 
+import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { fetchAllPages } from "../api/pagination.js";
-import { ENDPOINT_RECOVERY, ENDPOINT_SLEEP, ENDPOINT_CYCLE } from "../api/endpoints.js";
-import type { Recovery, Sleep, Cycle } from "../api/types.js";
-import { resolveDateExpression, validateDateRange, InvalidDateExpression } from "./date-utils.js";
-import { mean } from "./stats-utils.js";
+import { addDays, dataQualitySchema, daysFrom } from "./analytics-utils.js";
+import { InvalidDateExpression, resolveDateExpression, validateDateRange } from "./date-utils.js";
+import {
+  averageOf,
+  daysInRange,
+  jointEvidence,
+  loadDayHistory,
+  type DayHistory,
+  type DayRange,
+} from "./day-history.js";
+import type { DayMetric } from "./day-values.js";
 
 // ---------------------------------------------------------------------------
-// Types
+// Contract
 // ---------------------------------------------------------------------------
 
-/** Input parameters for compare_periods */
+/** Null when no day of the period has the measurement. */
+const value = z.number().finite().nullable();
+const period = z.object({ start: z.string(), end: z.string(), days: z.number().int() });
+const health = z.enum(["improved", "declined", "unchanged"]).nullable();
+
+const changeSchema = z.object({
+  period_a_avg: value,
+  period_b_avg: value,
+  /** Null when an average is missing, or when the first is zero and the second is not. */
+  change_pct: value,
+  direction: health,
+});
+
+export const comparisonOutputSchema = z.object({
+  period_a: period,
+  period_b: period,
+  recovery: changeSchema,
+  sleep: z.object({
+    period_a_avg_hours: value,
+    period_b_avg_hours: value,
+    change_pct: value,
+    direction: health,
+  }),
+  strain: changeSchema.extend({
+    direction: z.enum(["increased", "decreased", "unchanged"]).nullable(),
+  }),
+  warnings: z.array(z.string()).optional(),
+  data_quality: dataQualitySchema,
+});
+
+export type PeriodComparison = z.infer<typeof comparisonOutputSchema>;
+
+/** Bounds as ISO 8601 dates or date-times, both days included. */
 export interface ComparePeriodsParams {
   period_a_start: string;
   period_a_end: string;
@@ -28,217 +64,112 @@ export interface ComparePeriodsParams {
   period_b_end: string;
 }
 
-/** Direction for recovery and sleep (higher = better) */
-export type HealthDirection = "improved" | "declined" | "unchanged";
-
-/** Direction for strain (neutral — just tracks change) */
-export type StrainDirection = "increased" | "decreased" | "unchanged";
-
-/** Output shape for compare_periods */
-export interface PeriodComparison {
-  period_a: { start: string; end: string; days: number };
-  period_b: { start: string; end: string; days: number };
-  recovery: {
-    period_a_avg: number;
-    period_b_avg: number;
-    change_pct: number;
-    direction: HealthDirection;
-  };
-  sleep: {
-    period_a_avg_hours: number;
-    period_b_avg_hours: number;
-    change_pct: number;
-    direction: HealthDirection;
-  };
-  strain: {
-    period_a_avg: number;
-    period_b_avg: number;
-    change_pct: number;
-    direction: StrainDirection;
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-/** Maximum allowed period length in days */
 const MAX_PERIOD_DAYS = 90;
 
-/** Threshold for "unchanged" determination (±5%) */
+/** A change of at most this many percent reads as none. */
 const UNCHANGED_THRESHOLD = 5;
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Bounds
 // ---------------------------------------------------------------------------
 
-/** Calculate days between two ISO dates */
-function daysBetween(start: string, end: string): number {
-  const startMs = new Date(start).getTime();
-  const endMs = new Date(end).getTime();
-  return (endMs - startMs) / (1000 * 60 * 60 * 24);
+/**
+ * The days a pair of bounds means. A time counts for its date as written, and
+ * an end at exactly midnight closes the day before.
+ *
+ * @throws InvalidDateExpression if the end precedes the start or the period is too long
+ */
+function daysBetween(startBound: string, endBound: string, now: Date): DayRange {
+  const start = resolveDateExpression(startBound, now).start.slice(0, 10);
+  const until = resolveDateExpression(endBound, now).end;
+  const atMidnight = /T00:00:00(\.0+)?(Z|[+-])/.test(until);
+  const end = addDays(until.slice(0, 10), atMidnight ? -1 : 0);
+  validateDateRange(`${start}T00:00:00.000Z`, `${end}T23:59:59.999Z`, MAX_PERIOD_DAYS);
+  return { start, end };
 }
 
-/** Check if two periods overlap */
-function periodsOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
-  const aStartMs = new Date(aStart).getTime();
-  const aEndMs = new Date(aEnd).getTime();
-  const bStartMs = new Date(bStart).getTime();
-  const bEndMs = new Date(bEnd).getTime();
-  return aStartMs < bEndMs && bStartMs < aEndMs;
+// ---------------------------------------------------------------------------
+// Change
+// ---------------------------------------------------------------------------
+
+type Move = "up" | "down" | "none";
+
+interface Change {
+  a: number | null;
+  b: number | null;
+  percent: number | null;
+  move: Move | null;
 }
 
-/** Build query string with start/end and limit */
-function buildQuery(start: string, end: string): string {
-  const params = new URLSearchParams();
-  params.set("start", start);
-  params.set("end", end);
-  params.set("limit", "25");
-  return `?${params.toString()}`;
+function percentChange(before: number, after: number): number | null {
+  if (before === 0) return after === 0 ? 0 : null;
+  return ((after - before) / Math.abs(before)) * 100;
 }
 
-/** Safely fetch all pages from an endpoint */
-async function fetchRecords<T>(client: WhoopClient, endpoint: string, query: string): Promise<T[]> {
-  const result = await fetchAllPages<T>(client, `${endpoint}${query}`, {
-    maxRecords: 100,
-    maxPages: 10,
-    interPageDelayMs: 0,
-  });
-  return result.records;
+function changeOf(metric: DayMetric, periods: { a: DayHistory; b: DayHistory }): Change {
+  const a = averageOf(daysInRange(periods.a), metric);
+  const b = averageOf(daysInRange(periods.b), metric);
+  if (a === null || b === null) return { a, b, percent: null, move: null };
+  const percent = percentChange(a, b);
+  const small = percent !== null && Math.abs(percent) <= UNCHANGED_THRESHOLD;
+  return { a, b, percent, move: small ? "none" : b > a ? "up" : "down" };
 }
 
-/** Compute sleep duration in hours from start/end */
-function sleepDurationHours(sleep: Sleep): number {
-  const startMs = new Date(sleep.start).getTime();
-  const endMs = new Date(sleep.end).getTime();
-  return (endMs - startMs) / (1000 * 60 * 60);
-}
-
-/** Compute percentage change between two values */
-function percentChange(oldVal: number, newVal: number): number {
-  if (oldVal === 0) {
-    return newVal === 0 ? 0 : 100;
-  }
-  return ((newVal - oldVal) / Math.abs(oldVal)) * 100;
-}
-
-/** Determine health direction (higher = better) */
-function healthDirection(changePct: number): HealthDirection {
-  if (Math.abs(changePct) <= UNCHANGED_THRESHOLD) return "unchanged";
-  return changePct > 0 ? "improved" : "declined";
-}
-
-/** Determine strain direction (neutral tracking) */
-function strainDirection(changePct: number): StrainDirection {
-  if (Math.abs(changePct) <= UNCHANGED_THRESHOLD) return "unchanged";
-  return changePct > 0 ? "increased" : "decreased";
-}
+const HEALTH = { up: "improved", down: "declined", none: "unchanged" } as const;
+/** More strain is neither better nor worse. */
+const LOAD = { up: "increased", down: "decreased", none: "unchanged" } as const;
 
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
 /**
- * Compare health metrics between two time periods.
+ * Compare two periods of up to 90 days.
  *
- * Fetches recovery, sleep, and cycle data for both periods.
- * Returns per-day averages and percentage changes.
- *
- * @throws InvalidDateExpression if periods exceed 90 days or overlap
+ * @throws InvalidDateExpression if a period is invalid or the two overlap
  */
 export async function comparePeriods(
   client: WhoopClient,
-  params: ComparePeriodsParams
+  params: ComparePeriodsParams,
+  now: Date = new Date()
 ): Promise<PeriodComparison> {
-  // WHOOP answers 404 to a bound without an offset. Resolve each bound as the
-  // collection tools do, so a date-only end covers that whole UTC day.
-  const period_a_start = resolveDateExpression(params.period_a_start).start;
-  const period_a_end = resolveDateExpression(params.period_a_end).end;
-  const period_b_start = resolveDateExpression(params.period_b_start).start;
-  const period_b_end = resolveDateExpression(params.period_b_end).end;
-
-  // Validate period lengths (max 90 days each)
-  validateDateRange(period_a_start, period_a_end, MAX_PERIOD_DAYS);
-  validateDateRange(period_b_start, period_b_end, MAX_PERIOD_DAYS);
-
-  // Reject overlapping periods
-  if (periodsOverlap(period_a_start, period_a_end, period_b_start, period_b_end)) {
+  const rangeA = daysBetween(params.period_a_start, params.period_a_end, now);
+  const rangeB = daysBetween(params.period_b_start, params.period_b_end, now);
+  if (rangeA.start <= rangeB.end && rangeB.start <= rangeA.end) {
     throw new InvalidDateExpression(
       "Periods overlap. Provide two non-overlapping time ranges for comparison."
     );
   }
 
-  const queryA = buildQuery(period_a_start, period_a_end);
-  const queryB = buildQuery(period_b_start, period_b_end);
+  const load = (range: DayRange): Promise<DayHistory> =>
+    loadDayHistory(client, { rangeFor: () => range, sources: ["recovery"] }, now);
+  const [a, b] = await Promise.all([load(rangeA), load(rangeB)]);
 
-  // Fetch data for period A (serialized)
-  const recoveryA = await fetchRecords<Recovery>(client, ENDPOINT_RECOVERY, queryA);
-  const sleepA = await fetchRecords<Sleep>(client, ENDPOINT_SLEEP, queryA);
-  const cycleA = await fetchRecords<Cycle>(client, ENDPOINT_CYCLE, queryA);
-
-  // Fetch data for period B (serialized)
-  const recoveryB = await fetchRecords<Recovery>(client, ENDPOINT_RECOVERY, queryB);
-  const sleepB = await fetchRecords<Sleep>(client, ENDPOINT_SLEEP, queryB);
-  const cycleB = await fetchRecords<Cycle>(client, ENDPOINT_CYCLE, queryB);
-
-  // --- Recovery comparison ---
-  const scoredRecoveryA = recoveryA.filter((r) => r.score_state === "SCORED" && r.score);
-  const scoredRecoveryB = recoveryB.filter((r) => r.score_state === "SCORED" && r.score);
-
-  const recoveryAvgA =
-    scoredRecoveryA.length > 0 ? mean(scoredRecoveryA.map((r) => r.score!.recovery_score)) : 0;
-  const recoveryAvgB =
-    scoredRecoveryB.length > 0 ? mean(scoredRecoveryB.map((r) => r.score!.recovery_score)) : 0;
-
-  const recoveryChange = percentChange(recoveryAvgA, recoveryAvgB);
-
-  // --- Sleep comparison (exclude naps, avg duration) ---
-  const scoredSleepA = sleepA.filter((s) => s.score_state === "SCORED" && s.score && !s.nap);
-  const scoredSleepB = sleepB.filter((s) => s.score_state === "SCORED" && s.score && !s.nap);
-
-  const sleepAvgA = scoredSleepA.length > 0 ? mean(scoredSleepA.map(sleepDurationHours)) : 0;
-  const sleepAvgB = scoredSleepB.length > 0 ? mean(scoredSleepB.map(sleepDurationHours)) : 0;
-
-  const sleepChange = percentChange(sleepAvgA, sleepAvgB);
-
-  // --- Strain comparison ---
-  const scoredCycleA = cycleA.filter((c) => c.score_state === "SCORED" && c.score);
-  const scoredCycleB = cycleB.filter((c) => c.score_state === "SCORED" && c.score);
-
-  const strainAvgA = scoredCycleA.length > 0 ? mean(scoredCycleA.map((c) => c.score!.strain)) : 0;
-  const strainAvgB = scoredCycleB.length > 0 ? mean(scoredCycleB.map((c) => c.score!.strain)) : 0;
-
-  const strainChange = percentChange(strainAvgA, strainAvgB);
-
-  // --- Build result ---
+  const lengthOf = ({ start, end }: DayRange): number => daysFrom(start, end) + 1;
+  const recovery = changeOf("recovery_score", { a, b });
+  const sleep = changeOf("asleep_hours", { a, b });
+  const strain = changeOf("day_strain", { a, b });
   return {
-    period_a: {
-      start: period_a_start,
-      end: period_a_end,
-      days: daysBetween(period_a_start, period_a_end),
-    },
-    period_b: {
-      start: period_b_start,
-      end: period_b_end,
-      days: daysBetween(period_b_start, period_b_end),
-    },
+    period_a: { ...rangeA, days: lengthOf(rangeA) },
+    period_b: { ...rangeB, days: lengthOf(rangeB) },
     recovery: {
-      period_a_avg: recoveryAvgA,
-      period_b_avg: recoveryAvgB,
-      change_pct: recoveryChange,
-      direction: healthDirection(recoveryChange),
+      period_a_avg: recovery.a,
+      period_b_avg: recovery.b,
+      change_pct: recovery.percent,
+      direction: recovery.move && HEALTH[recovery.move],
     },
     sleep: {
-      period_a_avg_hours: sleepAvgA,
-      period_b_avg_hours: sleepAvgB,
-      change_pct: sleepChange,
-      direction: healthDirection(sleepChange),
+      period_a_avg_hours: sleep.a,
+      period_b_avg_hours: sleep.b,
+      change_pct: sleep.percent,
+      direction: sleep.move && HEALTH[sleep.move],
     },
     strain: {
-      period_a_avg: strainAvgA,
-      period_b_avg: strainAvgB,
-      change_pct: strainChange,
-      direction: strainDirection(strainChange),
+      period_a_avg: strain.a,
+      period_b_avg: strain.b,
+      change_pct: strain.percent,
+      direction: strain.move && LOAD[strain.move],
     },
+    ...jointEvidence({ period_a: a, period_b: b }, "compare-periods-2"),
   };
 }

@@ -275,11 +275,8 @@ function tally(quality: SourceQuality | undefined, records: Array<Scored | undef
   finishQuality(quality, used);
 }
 
-/** What an answer rests on: the same block in every tool built on days. */
-export function evidence(
-  history: DayHistory,
-  methodVersion: string
-): { warnings?: string[]; data_quality: DataQuality } {
+/** Quality of each source, counting only the records of the days in range. */
+function assessedSources(history: DayHistory): Partial<Record<DaySource, SourceQuality>> {
   const sources = structuredClone(history.sources);
   const chosen = daysInRange(history);
   const inRange = history.days.filter((day) => within(history.range, day.date));
@@ -301,16 +298,55 @@ export function evidence(
     chosen.map((day) => day.recovery)
   );
   tally(sources.workout, workoutsInRange(history));
+  return sources;
+}
 
+interface Evidence {
+  warnings?: string[];
+  data_quality: DataQuality;
+}
+
+/** What an answer rests on: the same block in every tool built on days. */
+export function evidence(history: DayHistory, methodVersion: string): Evidence {
+  const sources = assessedSources(history);
   return {
     ...warningsOf(sources),
     data_quality: {
       evaluated_at: history.now.toISOString(),
       requested_period: history.range,
-      observed_period: observedPeriod(chosen.map((day) => day.date)),
+      observed_period: observedPeriod(daysInRange(history).map((day) => day.date)),
       sources,
       method_version: methodVersion,
       limitations: LIMITATIONS,
+    },
+  };
+}
+
+/** The evidence of several histories as one, each source named after its history. */
+export function jointEvidence(
+  histories: Record<string, DayHistory>,
+  methodVersion: string
+): Evidence {
+  const parts = Object.entries(histories).map(
+    ([name, history]) => [name, evidence(history, methodVersion).data_quality] as const
+  );
+  const span = (periods: Array<DayRange | null>): DayRange | null =>
+    observedPeriod(periods.flatMap((period) => (period ? [period.start, period.end] : [])));
+  const sources = Object.fromEntries(
+    parts.flatMap(([name, quality]) =>
+      Object.entries(quality.sources).map(([source, own]) => [`${name}_${source}`, own])
+    )
+  );
+  const [first] = parts;
+  if (!first) throw new RangeError("Joint evidence needs at least one history.");
+  return {
+    ...warningsOf(sources),
+    data_quality: {
+      ...first[1],
+      requested_period:
+        span(parts.map(([, quality]) => quality.requested_period)) ?? first[1].requested_period,
+      observed_period: span(parts.map(([, quality]) => quality.observed_period)),
+      sources,
     },
   };
 }

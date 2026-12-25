@@ -2,29 +2,83 @@
   "period_a": {
     "start": "2026-04-06",
     "end": "2026-04-12",
-    "days": 6.999999988425926
+    "days": 7
   },
   "period_b": {
     "start": "2026-04-13",
     "end": "2026-04-15",
-    "days": 2.999999988425926
+    "days": 3
   },
   "recovery": {
-    "period_a_avg": 60.5,
+    "period_a_avg": 63.714285714285715,
     "period_b_avg": 57.666666666666664,
-    "change_pct": -4.683195592286505,
-    "direction": "unchanged"
+    "change_pct": -9.49177877428999,
+    "direction": "declined"
   },
   "sleep": {
-    "period_a_avg_hours": 7.614583333333333,
-    "period_b_avg_hours": 7.583333333333333,
-    "change_pct": -0.4103967168262654,
+    "period_a_avg_hours": 7.098571428571428,
+    "period_b_avg_hours": 6.94,
+    "change_pct": -2.2338498691889566,
     "direction": "unchanged"
   },
   "strain": {
-    "period_a_avg": 11.009250000000002,
-    "period_b_avg": 8.362233333333334,
-    "change_pct": -24.043569422682445,
-    "direction": "decreased"
+    "period_a_avg": 10.487442857142858,
+    "period_b_avg": 11.3675,
+    "change_pct": 8.391532186111,
+    "direction": "increased"
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-06",
+      "end": "2026-04-15"
+    },
+    "method_version": "compare-periods-2",
+    "sources": {
+      "period_a_cycle": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_sleep": {
+        "status": "available",
+        "records_fetched": 14,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_recovery": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_cycle": {
+        "status": "available",
+        "records_fetched": 5,
+        "records_used": 2,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "period_b_sleep": {
+        "status": "available",
+        "records_fetched": 6,
+        "records_used": 3,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_recovery": {
+        "status": "available",
+        "records_fetched": 5,
+        "records_used": 3,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
   }
 }

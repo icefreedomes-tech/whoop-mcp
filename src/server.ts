@@ -461,12 +461,12 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "compare_periods",
     {
       description:
-        "Compare health metrics between two time periods — shows improvement or regression in recovery, sleep, and strain.",
+        "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. Averages without data are null, not zero, and then there is no change_pct or direction. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
       inputSchema: z.object({
-        period_a_start: isoDateString.describe("ISO 8601 start of the first period."),
-        period_a_end: isoDateString.describe("ISO 8601 end of the first period."),
-        period_b_start: isoDateString.describe("ISO 8601 start of the second period."),
-        period_b_end: isoDateString.describe("ISO 8601 end of the second period."),
+        period_a_start: isoDateString.describe("First day of the first period, YYYY-MM-DD."),
+        period_a_end: isoDateString.describe("Last day of the first period, included."),
+        period_b_start: isoDateString.describe("First day of the second period, YYYY-MM-DD."),
+        period_b_end: isoDateString.describe("Last day of the second period, included."),
       }),
       annotations: { readOnlyHint: true },
     },

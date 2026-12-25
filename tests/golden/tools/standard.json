@@ -2176,29 +2176,29 @@
   },
   {
     "name": "compare_periods",
-    "description": "Compare health metrics between two time periods — shows improvement or regression in recovery, sleep, and strain.",
+    "description": "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. Averages without data are null, not zero, and then there is no change_pct or direction. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "period_a_start": {
           "type": "string",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})?)?$",
-          "description": "ISO 8601 start of the first period."
+          "description": "First day of the first period, YYYY-MM-DD."
         },
         "period_a_end": {
           "type": "string",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})?)?$",
-          "description": "ISO 8601 end of the first period."
+          "description": "Last day of the first period, included."
         },
         "period_b_start": {
           "type": "string",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})?)?$",
-          "description": "ISO 8601 start of the second period."
+          "description": "First day of the second period, YYYY-MM-DD."
         },
         "period_b_end": {
           "type": "string",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})?)?$",
-          "description": "ISO 8601 end of the second period."
+          "description": "Last day of the second period, included."
         }
       },
       "required": [
@@ -2222,7 +2222,9 @@
               "type": "string"
             },
             "days": {
-              "type": "number"
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -2242,7 +2244,9 @@
               "type": "string"
             },
             "days": {
-              "type": "number"
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -2256,20 +2260,36 @@
           "type": "object",
           "properties": {
             "period_a_avg": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "period_b_avg": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "change_pct": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "direction": {
-              "type": "string",
-              "enum": [
-                "improved",
-                "declined",
-                "unchanged"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "improved",
+                    "declined",
+                    "unchanged"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -2285,20 +2305,36 @@
           "type": "object",
           "properties": {
             "period_a_avg_hours": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "period_b_avg_hours": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "change_pct": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "direction": {
-              "type": "string",
-              "enum": [
-                "improved",
-                "declined",
-                "unchanged"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "improved",
+                    "declined",
+                    "unchanged"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -2314,20 +2350,36 @@
           "type": "object",
           "properties": {
             "period_a_avg": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "period_b_avg": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "change_pct": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "direction": {
-              "type": "string",
-              "enum": [
-                "increased",
-                "decreased",
-                "unchanged"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "increased",
+                    "decreased",
+                    "unchanged"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -2338,6 +2390,156 @@
             "direction"
           ],
           "additionalProperties": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data_quality": {
+          "type": "object",
+          "properties": {
+            "evaluated_at": {
+              "type": "string"
+            },
+            "requested_period": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string"
+                },
+                "end": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            },
+            "observed_period": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    },
+                    "end": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sources": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "available",
+                      "pending",
+                      "missing",
+                      "stale",
+                      "unscored",
+                      "calibrating",
+                      "invalid",
+                      "fetch_failed"
+                    ]
+                  },
+                  "fetched_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source_updated_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "cache_status": {
+                    "type": "string",
+                    "enum": [
+                      "hit",
+                      "miss",
+                      "unknown"
+                    ]
+                  },
+                  "records_fetched": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "records_used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "exclusions": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "status",
+                  "fetched_at",
+                  "source_updated_at",
+                  "cache_status",
+                  "records_fetched",
+                  "records_used",
+                  "exclusions",
+                  "truncated"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "method_version": {
+              "type": "string"
+            },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "evaluated_at",
+            "requested_period",
+            "observed_period",
+            "sources",
+            "method_version",
+            "limitations"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -2345,7 +2547,8 @@
         "period_b",
         "recovery",
         "sleep",
-        "strain"
+        "strain",
+        "data_quality"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

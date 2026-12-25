@@ -448,16 +448,22 @@ not be read, and 0 only when there were none. `warnings` names each source that 
 
 ### `compare_periods`
 
-Compare health metrics between two time periods — shows improvement or regression in recovery, sleep, and strain.
+Compare health metrics between two time periods: average recovery, time asleep and strain of each, and what changed from the first to the second.
+
+A period is a range of local days, up to 90, both bounds included. A bound given as a time counts for its date as
+written, and an end at exactly midnight closes the day before. A change within 5% reads as `unchanged`. An average
+without data is null, and then there is no `change_pct` or `direction`; from zero to something there is a direction
+but no percentage. The strain of the day that is not over is left out. `data_quality` counts the days used in each period,
+and `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `period_a_start` | string | Yes | ISO 8601 start of the first period. |
-| `period_a_end` | string | Yes | ISO 8601 end of the first period. |
-| `period_b_start` | string | Yes | ISO 8601 start of the second period. |
-| `period_b_end` | string | Yes | ISO 8601 end of the second period. |
+| `period_a_start` | string | Yes | First day of the first period, ISO 8601. |
+| `period_a_end` | string | Yes | Last day of the first period. |
+| `period_b_start` | string | Yes | First day of the second period, ISO 8601. |
+| `period_b_end` | string | Yes | Last day of the second period. |
 
 ---
 
@@ -582,8 +588,8 @@ Restart and reconnect after changing the process policy. Aggregate mode minimize
 disclosure; it is not anonymization, does not erase previously shared data, and
 still sends health aggregates to the assistant provider.
 
-`get_today`, `get_daily_metrics`, `get_calendar`, `get_weekly_summary`, `get_baselines` and `get_sleep_debt` use
-recorded offsets for local-day attribution. A day is the local day you woke up.
+`get_today`, `get_daily_metrics`, `get_calendar`, `get_weekly_summary`, `compare_periods`, `get_baselines`
+and `get_sleep_debt` use recorded offsets for local-day attribution. A day is the local day you woke up.
 An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
 
 ## Local Diagnostics

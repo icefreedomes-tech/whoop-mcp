@@ -6,6 +6,7 @@ import {
   workoutRecordSchema,
 } from "../api/record-schemas.js";
 import { dataQualitySchema, periodSchema } from "./analytics-utils.js";
+import { comparisonOutputSchema } from "./compare-periods.js";
 import { baselinesOutputSchema } from "./get-baselines.js";
 import { calendarOutputSchema } from "./get-calendar.js";
 import { weeklySummaryOutputSchema } from "./get-weekly-summary.js";
@@ -24,24 +25,6 @@ const collection = <Schema extends z.ZodType>(
 }> =>
   // WHOOP sends null on the last page, contrary to its docs' omitted field.
   z.object({ records: z.array(record), next_token: z.string().nullish() });
-const comparisonMetric = z.object({
-  period_a_avg: number,
-  period_b_avg: number,
-  change_pct: number,
-  direction: z.enum(["improved", "declined", "unchanged"]),
-});
-const comparison = z.object({
-  period_a: period,
-  period_b: period,
-  recovery: comparisonMetric,
-  sleep: z.object({
-    period_a_avg_hours: number,
-    period_b_avg_hours: number,
-    change_pct: number,
-    direction: z.enum(["improved", "declined", "unchanged"]),
-  }),
-  strain: comparisonMetric.extend({ direction: z.enum(["increased", "decreased", "unchanged"]) }),
-});
 const trend = z.object({
   metric: z.string(),
   period,
@@ -115,7 +98,7 @@ export const outputSchemas: Record<string, z.ZodObject> = {
   get_recovery_for_cycle: recoveryRecordSchema,
   get_activity_id_mapping: z.object({ v2_activity_id: z.uuid() }),
   get_weekly_summary: weeklySummaryOutputSchema,
-  compare_periods: comparison,
+  compare_periods: comparisonOutputSchema,
   get_trend: trend,
   get_today: today,
   get_calendar: calendarOutputSchema,
@@ -155,7 +138,7 @@ export const aggregateOutputSchemas: Record<string, z.ZodObject> = {
     workouts: weeklySummaryOutputSchema.shape.workouts.omit({ sport_breakdown: true }),
     data_quality: aggregateQuality,
   }),
-  compare_periods: comparison,
+  compare_periods: comparisonOutputSchema.extend({ data_quality: aggregateQuality }),
   get_trend: trend.omit({ values: true, anomalies: true }),
   get_baselines: baselinesOutputSchema.extend({
     metrics: z.record(

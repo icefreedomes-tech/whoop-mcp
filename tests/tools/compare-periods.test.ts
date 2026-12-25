@@ -1,383 +1,248 @@
 /**
- * Tests for compare_periods tool.
- *
- * Verifies that compare_periods:
- * - Compares recovery, sleep, strain between two time periods
- * - Correctly computes percentage changes and direction
- * - Normalizes per-day when periods have different lengths
- * - Rejects periods longer than 90 days
- * - Rejects overlapping periods
- * - Handles periods with zero records gracefully
- * - Filters unscored records
- * - Uses ±5% threshold for "unchanged"
+ * compare_periods: averages of two ranges of local days and what changed. The
+ * rules of a day are tested in day-history.test.ts; here are the two periods,
+ * on whole invented accounts whose numbers are listed in golden-worlds.ts.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { WhoopClient } from "../../src/api/client.js";
-import { comparePeriods } from "../../src/tools/compare-periods.js";
-import type { Recovery, Sleep, Cycle, PaginatedResponse } from "../../src/api/types.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { comparePeriods, type PeriodComparison } from "../../src/tools/compare-periods.js";
+import { aggregateOutputSchemas } from "../../src/tools/output-contracts.js";
+import { mean } from "../../src/tools/stats-utils.js";
+import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
+import {
+  dailyNapsWorld,
+  emptyWorld,
+  farEastWorld,
+  GOLDEN_NOW,
+  lateShiftWorld,
+  outageWorld,
+  regularWorld,
+} from "../helpers/golden-worlds.js";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+beforeEach(() => {
+  vi.useFakeTimers({ now: GOLDEN_NOW, toFake: ["Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-function createMockClient(): { client: WhoopClient; getMock: ReturnType<typeof vi.fn> } {
-  const getMock = vi.fn();
-  const client = { get: getMock } as unknown as WhoopClient;
-  return { client, getMock };
+type Bounds = [start: string, end: string];
+
+/** Nights 3 to 9 of the regular account. */
+const LAST_WEEK: Bounds = ["2026-04-06", "2026-04-12"];
+/** Nights 0 to 2; the day of night 0 is not over. */
+const THIS_WEEK: Bounds = ["2026-04-13", "2026-04-15"];
+
+function compare(
+  world: WhoopWorld,
+  a: Bounds = LAST_WEEK,
+  b: Bounds = THIS_WEEK
+): Promise<PeriodComparison> {
+  return comparePeriods(createFakeWhoop(world), {
+    period_a_start: a[0],
+    period_a_end: a[1],
+    period_b_start: b[0],
+    period_b_end: b[1],
+  });
 }
 
-function makeRecovery(score: number): Recovery {
-  return {
-    cycle_id: 1,
-    sleep_id: "s1",
-    user_id: 100,
-    created_at: "2026-05-01T06:00:00.000Z",
-    updated_at: "2026-05-01T06:00:00.000Z",
-    score_state: "SCORED",
-    score: {
-      user_calibrating: false,
-      recovery_score: score,
-      resting_heart_rate: 55,
-      hrv_rmssd_milli: 60,
-      spo2_percentage: 98,
-      skin_temp_celsius: 33.5,
-    },
-  };
+/** The regular account with one value on every day of each week. */
+function withLevels(before: number, after: number): WhoopWorld {
+  const world = regularWorld();
+  world.recoveries.forEach((recovery, night) => {
+    recovery.score!.recovery_score = night < 3 ? after : before;
+  });
+  world.cycles.forEach((cycle, night) => {
+    cycle.score!.strain = (night < 3 ? after : before) / 10;
+  });
+  return world;
 }
 
-function makeSleep(startIso: string, endIso: string): Sleep {
-  return {
-    id: "sleep-1",
-    cycle_id: 1,
-    user_id: 100,
-    created_at: endIso,
-    updated_at: endIso,
-    start: startIso,
-    end: endIso,
-    timezone_offset: "-05:00",
-    nap: false,
-    score_state: "SCORED",
-    score: {
-      stage_summary: {
-        total_in_bed_time_milli: 28800000,
-        total_awake_time_milli: 3600000,
-        total_no_data_time_milli: 0,
-        total_light_sleep_time_milli: 10800000,
-        total_slow_wave_sleep_time_milli: 7200000,
-        total_rem_sleep_time_milli: 7200000,
-        sleep_cycle_count: 4,
-        disturbance_count: 2,
-      },
-      sleep_needed: {
-        baseline_milli: 28800000,
-        need_from_sleep_debt_milli: 0,
-        need_from_recent_strain_milli: 0,
-        need_from_recent_nap_milli: 0,
-      },
-      respiratory_rate: 15,
-      sleep_performance_percentage: 85,
-      sleep_consistency_percentage: 90,
-      sleep_efficiency_percentage: 88,
-    },
-  };
-}
+describe("compare_periods bounds", () => {
+  it("are dates, both included, with a whole number of days", async () => {
+    const { period_a, period_b } = await compare(regularWorld());
 
-function makeCycle(strain: number): Cycle {
-  return {
-    id: 1,
-    user_id: 100,
-    created_at: "2026-05-01T00:00:00.000Z",
-    updated_at: "2026-05-01T23:59:59.000Z",
-    start: "2026-05-01T00:00:00.000Z",
-    end: "2026-05-01T23:59:59.000Z",
-    timezone_offset: "-05:00",
-    score_state: "SCORED",
-    score: {
-      strain,
-      kilojoule: 8500,
-      average_heart_rate: 72,
-      max_heart_rate: 175,
-    },
-  };
-}
-
-function paginated<T>(records: T[]): PaginatedResponse<T> {
-  return { records };
-}
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-describe("comparePeriods", () => {
-  let client: WhoopClient;
-  let getMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    const mock = createMockClient();
-    client = mock.client;
-    getMock = mock.getMock;
+    expect(period_a).toEqual({ start: "2026-04-06", end: "2026-04-12", days: 7 });
+    expect(period_b).toEqual({ start: "2026-04-13", end: "2026-04-15", days: 3 });
   });
 
-  it("correctly computes percentage changes and direction (improved)", async () => {
-    // Period A: recovery avg 60, Period B: recovery avg 80 → +33.3% improved
-    getMock
-      .mockResolvedValueOnce(paginated([makeRecovery(60), makeRecovery(60)])) // period_a recovery
-      .mockResolvedValueOnce(paginated([makeSleep("2026-05-01T22:00:00Z", "2026-05-02T06:00:00Z")])) // period_a sleep
-      .mockResolvedValueOnce(paginated([makeCycle(10)])) // period_a cycle
-      .mockResolvedValueOnce(paginated([makeRecovery(80), makeRecovery(80)])) // period_b recovery
-      .mockResolvedValueOnce(paginated([makeSleep("2026-05-08T22:00:00Z", "2026-05-09T06:00:00Z")])) // period_b sleep
-      .mockResolvedValueOnce(paginated([makeCycle(10)])); // period_b cycle
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    expect(result.recovery.period_a_avg).toBeCloseTo(60, 1);
-    expect(result.recovery.period_b_avg).toBeCloseTo(80, 1);
-    expect(result.recovery.change_pct).toBeCloseTo(33.33, 0);
-    expect(result.recovery.direction).toBe("improved");
+  it.each<[string, Bounds, Bounds]>([
+    [
+      "to the last millisecond",
+      ["2026-04-06T00:00:00.000Z", "2026-04-12T23:59:59.999Z"],
+      ["2026-04-13T00:00:00Z", "2026-04-15T23:59:59Z"],
+    ],
+    [
+      "up to the next midnight",
+      ["2026-04-06T00:00:00+02:00", "2026-04-13T00:00:00+02:00"],
+      ["2026-04-13T00:00:00+02:00", "2026-04-16T00:00:00+02:00"],
+    ],
+  ])("mean the same days when written as times %s", async (_, a, b) => {
+    expect(await compare(regularWorld(), a, b)).toEqual(await compare(regularWorld()));
   });
 
-  it("correctly identifies declined direction", async () => {
-    // Period A: recovery 80, Period B: recovery 60 → -25% declined
-    getMock
-      .mockResolvedValueOnce(paginated([makeRecovery(80)])) // period_a recovery
-      .mockResolvedValueOnce(paginated([])) // period_a sleep
-      .mockResolvedValueOnce(paginated([])) // period_a cycle
-      .mockResolvedValueOnce(paginated([makeRecovery(60)])) // period_b recovery
-      .mockResolvedValueOnce(paginated([])) // period_b sleep
-      .mockResolvedValueOnce(paginated([])); // period_b cycle
+  it("allow 90 days and no more", async () => {
+    const before: Bounds = ["2025-12-01", "2025-12-02"];
 
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
+    const { period_b } = await compare(regularWorld(), before, ["2026-01-15", "2026-04-14"]);
+    expect(period_b.days).toBe(90);
 
-    expect(result.recovery.change_pct).toBeCloseTo(-25, 0);
-    expect(result.recovery.direction).toBe("declined");
-  });
-
-  it("uses ±5% threshold for unchanged", async () => {
-    // Period A: recovery 80, Period B: recovery 82 → +2.5% → unchanged
-    getMock
-      .mockResolvedValueOnce(paginated([makeRecovery(80)])) // period_a recovery
-      .mockResolvedValueOnce(paginated([])) // period_a sleep
-      .mockResolvedValueOnce(paginated([])) // period_a cycle
-      .mockResolvedValueOnce(paginated([makeRecovery(82)])) // period_b recovery
-      .mockResolvedValueOnce(paginated([])) // period_b sleep
-      .mockResolvedValueOnce(paginated([])); // period_b cycle
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    expect(result.recovery.direction).toBe("unchanged");
-  });
-
-  it("rejects periods longer than 90 days", async () => {
-    await expect(
-      comparePeriods(client, {
-        period_a_start: "2026-01-01T00:00:00.000Z",
-        period_a_end: "2026-05-01T00:00:00.000Z", // 120 days
-        period_b_start: "2026-05-02T00:00:00.000Z",
-        period_b_end: "2026-05-08T00:00:00.000Z",
-      })
-    ).rejects.toThrow("90 days");
-  });
-
-  it("rejects overlapping periods", async () => {
-    await expect(
-      comparePeriods(client, {
-        period_a_start: "2026-05-01T00:00:00.000Z",
-        period_a_end: "2026-05-10T23:59:59.999Z",
-        period_b_start: "2026-05-08T00:00:00.000Z", // overlaps with period_a
-        period_b_end: "2026-05-14T23:59:59.999Z",
-      })
-    ).rejects.toThrow("overlap");
-  });
-
-  it("handles periods with zero records gracefully", async () => {
-    getMock.mockResolvedValue(paginated([]));
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    expect(result.recovery.period_a_avg).toBe(0);
-    expect(result.recovery.period_b_avg).toBe(0);
-    expect(result.recovery.change_pct).toBe(0);
-    expect(result.recovery.direction).toBe("unchanged");
-  });
-
-  it("normalizes per-day when periods have different lengths", async () => {
-    // Period A: 7 days, 2 sleeps of 8h each → avg 8h/night
-    // Period B: 14 days, 4 sleeps of 7h each → avg 7h/night
-    const sleepA = [
-      makeSleep("2026-05-01T22:00:00Z", "2026-05-02T06:00:00Z"), // 8h
-      makeSleep("2026-05-02T22:00:00Z", "2026-05-03T06:00:00Z"), // 8h
-    ];
-    const sleepB = [
-      makeSleep("2026-05-08T22:00:00Z", "2026-05-09T05:00:00Z"), // 7h
-      makeSleep("2026-05-09T22:00:00Z", "2026-05-10T05:00:00Z"), // 7h
-      makeSleep("2026-05-10T22:00:00Z", "2026-05-11T05:00:00Z"), // 7h
-      makeSleep("2026-05-11T22:00:00Z", "2026-05-12T05:00:00Z"), // 7h
-    ];
-
-    getMock
-      .mockResolvedValueOnce(paginated([])) // period_a recovery
-      .mockResolvedValueOnce(paginated(sleepA)) // period_a sleep
-      .mockResolvedValueOnce(paginated([])) // period_a cycle
-      .mockResolvedValueOnce(paginated([])) // period_b recovery
-      .mockResolvedValueOnce(paginated(sleepB)) // period_b sleep
-      .mockResolvedValueOnce(paginated([])); // period_b cycle
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-21T23:59:59.999Z",
-    });
-
-    // Avg sleep: period_a=8h, period_b=7h → -12.5% declined
-    expect(result.sleep.period_a_avg_hours).toBeCloseTo(8, 1);
-    expect(result.sleep.period_b_avg_hours).toBeCloseTo(7, 1);
-    expect(result.sleep.direction).toBe("declined");
-  });
-
-  it("filters unscored records", async () => {
-    const recoveries = [
-      makeRecovery(80),
-      { ...makeRecovery(50), score_state: "PENDING_SCORE" as const, score: undefined },
-    ];
-
-    getMock
-      .mockResolvedValueOnce(paginated(recoveries)) // period_a recovery
-      .mockResolvedValueOnce(paginated([])) // period_a sleep
-      .mockResolvedValueOnce(paginated([])) // period_a cycle
-      .mockResolvedValueOnce(paginated([makeRecovery(80)])) // period_b recovery
-      .mockResolvedValueOnce(paginated([])) // period_b sleep
-      .mockResolvedValueOnce(paginated([])); // period_b cycle
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    // Only the scored recovery (80) should count
-    expect(result.recovery.period_a_avg).toBe(80);
-  });
-
-  it("includes period metadata (start, end, days) in output", async () => {
-    getMock.mockResolvedValue(paginated([]));
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    expect(result.period_a.start).toBe("2026-05-01T00:00:00.000Z");
-    expect(result.period_a.end).toBe("2026-05-07T23:59:59.999Z");
-    expect(result.period_a.days).toBeCloseTo(7, 0);
-    expect(result.period_b.start).toBe("2026-05-08T00:00:00.000Z");
-    expect(result.period_b.end).toBe("2026-05-14T23:59:59.999Z");
-    expect(result.period_b.days).toBeCloseTo(7, 0);
-  });
-
-  it("computes strain direction as increased/decreased/unchanged", async () => {
-    getMock
-      .mockResolvedValueOnce(paginated([])) // period_a recovery
-      .mockResolvedValueOnce(paginated([])) // period_a sleep
-      .mockResolvedValueOnce(paginated([makeCycle(10)])) // period_a cycle
-      .mockResolvedValueOnce(paginated([])) // period_b recovery
-      .mockResolvedValueOnce(paginated([])) // period_b sleep
-      .mockResolvedValueOnce(paginated([makeCycle(15)])); // period_b cycle
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    expect(result.strain.period_a_avg).toBe(10);
-    expect(result.strain.period_b_avg).toBe(15);
-    expect(result.strain.change_pct).toBeCloseTo(50, 0);
-    expect(result.strain.direction).toBe("increased");
-  });
-
-  it("makes 6 sequential API calls (3 per period)", async () => {
-    getMock.mockResolvedValue(paginated([]));
-
-    await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
-    });
-
-    expect(getMock).toHaveBeenCalledTimes(6);
-  });
-
-  // Regression: bounds reached WHOOP untouched, and WHOOP answers 404 to any
-  // date without an offset — so the tool failed on the YYYY-MM-DD form its own
-  // input schema advertises.
-  it("resolves date-only bounds to whole UTC days before querying WHOOP", async () => {
-    getMock.mockResolvedValue(paginated([]));
-
-    const result = await comparePeriods(client, {
-      period_a_start: "2026-05-01",
-      period_a_end: "2026-05-07",
-      period_b_start: "2026-05-08",
-      period_b_end: "2026-05-14",
-    });
-
-    const queries = getMock.mock.calls.map(
-      ([path]) => new URLSearchParams(String(path).split("?")[1])
+    await expect(compare(regularWorld(), before, ["2026-01-15", "2026-04-15"])).rejects.toThrow(
+      "91 days exceeds maximum of 90 days"
     );
-    expect(queries).toHaveLength(6);
-    for (const query of queries) {
-      expect(query.get("start")).toMatch(/Z$/);
-      expect(query.get("end")).toMatch(/Z$/);
-    }
-    expect(result.period_a).toMatchObject({
-      start: "2026-05-01T00:00:00.000Z",
-      end: "2026-05-07T23:59:59.999Z",
-    });
-    expect(result.period_a.days).toBeCloseTo(7, 0);
   });
 
-  it("accepts enhanced date expressions", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-05-28T12:00:00.000Z"));
-    getMock.mockResolvedValue(paginated([]));
+  it.each<[string, Bounds, Bounds, string]>([
+    ["overlap", LAST_WEEK, ["2026-04-10", "2026-04-15"], "overlap"],
+    ["share one day", LAST_WEEK, ["2026-04-12", "2026-04-15"], "overlap"],
+    ["end before they start", LAST_WEEK, ["2026-04-15", "2026-04-13"], "before start"],
+  ])("are refused before any request when they %s", async (_, a, b, message) => {
+    const get = vi.fn();
 
-    await comparePeriods(client, {
-      period_a_start: "2026-05-01T00:00:00.000Z",
-      period_a_end: "2026-05-07T23:59:59.999Z",
-      period_b_start: "2026-05-08T00:00:00.000Z",
-      period_b_end: "2026-05-14T23:59:59.999Z",
+    await expect(
+      comparePeriods(
+        { get },
+        { period_a_start: a[0], period_a_end: a[1], period_b_start: b[0], period_b_end: b[1] }
+      )
+    ).rejects.toThrow(message);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("may name the later period first", async () => {
+    const { recovery } = await compare(withLevels(60, 80), THIS_WEEK, LAST_WEEK);
+
+    expect(recovery).toMatchObject({ period_a_avg: 80, period_b_avg: 60, direction: "declined" });
+  });
+});
+
+describe("compare_periods averages", () => {
+  it("rest on the days of each period, not on their neighbours", async () => {
+    const { recovery, strain, data_quality } = await compare(regularWorld());
+
+    expect(recovery.period_a_avg).toBeCloseTo((82 + 55 + 90 + 29 + 67 + 76 + 47) / 7);
+    expect(recovery.period_b_avg).toBeCloseTo((71 + 64 + 38) / 3);
+    expect(strain.period_a_avg).toBeCloseTo(10.4874, 4);
+    expect(data_quality.sources.period_a_sleep?.records_used).toBe(7);
+    expect(data_quality.sources.period_b_sleep?.records_used).toBe(3);
+  });
+
+  it("leave out the strain of the day that is not over", async () => {
+    const { strain, data_quality } = await compare(regularWorld());
+
+    expect(strain.period_b_avg).toBeCloseTo((8.0731 + 14.6619) / 2);
+    expect(data_quality.sources.period_b_cycle?.exclusions.open_cycle).toBe(1);
+  });
+
+  it("count hours asleep, not hours in bed", async () => {
+    const { sleep } = await compare(regularWorld());
+
+    expect(sleep.period_b_avg_hours).toBeCloseTo(mean([7.23, 6.88, 6.71]));
+  });
+
+  it("use every night of 90 days, however many naps lie between", async () => {
+    const { data_quality } = await compare(
+      dailyNapsWorld(),
+      ["2026-01-12", "2026-01-14"],
+      ["2026-01-15", "2026-04-14"]
+    );
+
+    expect(data_quality.sources.period_b_sleep?.records_used).toBe(90);
+  });
+
+  it.each([
+    ["far east", farEastWorld()],
+    ["late shift", lateShiftWorld()],
+  ])("place a night on the local day it ended: %s", async (_, world) => {
+    // Sunday alone against Monday alone: nights 3 and 2, or 2 and 1 after late shifts.
+    const { recovery } = await compare(
+      world,
+      ["2026-04-12", "2026-04-12"],
+      ["2026-04-13", "2026-04-13"]
+    );
+
+    const nightOn = (day: string): number =>
+      world.sleeps.findIndex((sleep) => {
+        const offset = Number(sleep.timezone_offset.slice(0, 3)) * 3_600_000;
+        return new Date(Date.parse(sleep.end) + offset).toISOString().startsWith(day);
+      });
+    const score = (day: string): number | undefined =>
+      world.recoveries[nightOn(day)]?.score?.recovery_score;
+    expect(recovery.period_a_avg).toBe(score("2026-04-12"));
+    expect(recovery.period_b_avg).toBe(score("2026-04-13"));
+  });
+});
+
+describe("compare_periods change", () => {
+  it.each([
+    [60, 80, 33.3333, "improved", "increased"],
+    [80, 60, -25, "declined", "decreased"],
+    [80, 82, 2.5, "unchanged", "unchanged"],
+  ])("from %d to %d is %d%%", async (before, after, change, health, load) => {
+    const { recovery, strain } = await compare(withLevels(before, after));
+
+    expect(recovery.change_pct).toBeCloseTo(change, 4);
+    expect(recovery.direction).toBe(health);
+    expect(strain.change_pct).toBeCloseTo(change, 4);
+    expect(strain.direction).toBe(load);
+  });
+
+  it("has no percentage from zero, only a direction", async () => {
+    const { recovery } = await compare(withLevels(0, 50));
+
+    expect(recovery).toEqual({
+      period_a_avg: 0,
+      period_b_avg: 50,
+      change_pct: null,
+      direction: "improved",
     });
+  });
 
-    // Just verify it doesn't throw — date expressions are validated in date-utils
-    expect(getMock).toHaveBeenCalled();
+  it("from zero to zero is none", async () => {
+    const { strain } = await compare(withLevels(0, 0));
 
-    vi.useRealTimers();
+    expect(strain).toMatchObject({ change_pct: 0, direction: "unchanged" });
+  });
+});
+
+describe("compare_periods without some of the data", () => {
+  it("does not call a period without records a fall to zero", async () => {
+    const { recovery, sleep } = await compare(regularWorld(), ["2025-01-01", "2025-01-07"]);
+
+    expect(recovery).toEqual({
+      period_a_avg: null,
+      period_b_avg: expect.closeTo(57.6667, 4),
+      change_pct: null,
+      direction: null,
+    });
+    expect(sleep).toMatchObject({ period_a_avg_hours: null, change_pct: null, direction: null });
+  });
+
+  it("is all nulls for a new account, without a warning", async () => {
+    const comparison = await compare(emptyWorld());
+
+    const nothing = { period_a_avg: null, period_b_avg: null, change_pct: null, direction: null };
+    expect(comparison).toMatchObject({ recovery: nothing, strain: nothing });
+    expect(comparison.warnings).toBeUndefined();
+  });
+
+  it("compares the rest and names the source that failed, in aggregate mode too", async () => {
+    const comparison = await compare(outageWorld("/v2/activity/sleep"));
+
+    expect(comparison.recovery.period_b_avg).toBeCloseTo(57.6667, 4);
+    expect(comparison.sleep.period_b_avg_hours).toBeNull();
+    expect(comparison.warnings).toEqual([
+      "period_a_sleep: the WHOOP request failed, so its values are missing.",
+      "period_b_sleep: the WHOOP request failed, so its values are missing.",
+    ]);
+    expect(aggregateOutputSchemas.compare_periods?.parse(comparison)).toMatchObject({
+      warnings: comparison.warnings,
+      data_quality: { sources: { period_a_sleep: { status: "fetch_failed" } } },
+    });
+  });
+
+  it("fails with WHOOP's own error when nothing can be dated", async () => {
+    await expect(compare(outageWorld("/v2/activity/sleep", "/v2/cycle"))).rejects.toMatchObject({
+      statusCode: 500,
+    });
   });
 });

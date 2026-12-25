@@ -1,30 +1,112 @@
 {
   "period_a": {
-    "start": "2026-04-06T00:00:00.000Z",
-    "end": "2026-04-12T23:59:59.999Z",
-    "days": 6.999999988425926
+    "start": "2026-04-06",
+    "end": "2026-04-12",
+    "days": 7
   },
   "period_b": {
-    "start": "2026-04-13T00:00:00.000Z",
-    "end": "2026-04-15T23:59:59.999Z",
-    "days": 2.999999988425926
+    "start": "2026-04-13",
+    "end": "2026-04-15",
+    "days": 3
   },
   "recovery": {
-    "period_a_avg": 62.42857142857143,
-    "period_b_avg": 67.5,
-    "change_pct": 8.12356979405034,
-    "direction": "improved"
+    "period_a_avg": 63.714285714285715,
+    "period_b_avg": 57.666666666666664,
+    "change_pct": -9.49177877428999,
+    "direction": "declined"
   },
   "sleep": {
-    "period_a_avg_hours": 7.547619047619047,
-    "period_b_avg_hours": 7.583333333333334,
-    "change_pct": 0.47318611987383896,
+    "period_a_avg_hours": 7.098571428571428,
+    "period_b_avg_hours": 6.94,
+    "change_pct": -2.2338498691889566,
     "direction": "unchanged"
   },
   "strain": {
-    "period_a_avg": 11.009250000000002,
-    "period_b_avg": 8.362233333333334,
-    "change_pct": -24.043569422682445,
-    "direction": "decreased"
+    "period_a_avg": 10.487442857142858,
+    "period_b_avg": 11.3675,
+    "change_pct": 8.391532186111,
+    "direction": "increased"
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-06",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-04-06",
+      "end": "2026-04-15"
+    },
+    "sources": {
+      "period_a_cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-12T03:10:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-11T22:18:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 11,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-11T22:18:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 11,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T02:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 5,
+        "records_used": 2,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "period_b_sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T21:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 4,
+        "records_used": 3,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T21:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 4,
+        "records_used": 3,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "compare-periods-2",
+    "limitations": [
+      "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not."
+    ]
   }
 }
