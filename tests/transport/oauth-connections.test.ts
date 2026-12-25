@@ -178,27 +178,21 @@ describe("refresh tokens", () => {
   });
 });
 
+// They could not be ended: an access token would outlive the connection that
+// replaced it. So they are not taken over, and every agent signs in once.
 describe("tokens issued before connections were stored", () => {
   const old = { clientId: CLAUDE.id, scopes: ["mcp"], ttlSeconds: 3600 };
 
-  it("go on working and move to a connection with their next refresh", async () => {
-    const connections = createConnectionStore();
-    const server = await start(connections);
-    expect(await server.lets(await signToken({ ...old, type: "access" }, SECRET))).toBe(true);
-
-    const refresh = await signToken({ ...old, type: "refresh", jti: "before" }, SECRET);
-    const answer = await server.refresh(CLAUDE, refresh);
-    expect(answer.status).toBe(200);
-    const tokens = (await answer.json()) as Tokens;
-    expect(await server.connectionOf(tokens.access_token)).toBe(connections.list()[0]!.id);
-    expect((await server.refresh(CLAUDE, refresh)).status).toBe(400);
-  });
-
-  it("can be revoked", async () => {
+  it("open nothing any more, and the same agent signs in again", async () => {
     const server = await start(createConnectionStore());
+    const access = await signToken({ ...old, type: "access" }, SECRET);
     const refresh = await signToken({ ...old, type: "refresh", jti: "before" }, SECRET);
-    expect((await server.revoke(CLAUDE, refresh)).status).toBe(200);
-    expect((await server.refresh(CLAUDE, refresh)).status).toBe(400);
+    expect(await server.lets(access)).toBe(false);
+    const answer = await server.refresh(CLAUDE, refresh);
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ error: "invalid_grant" });
+
+    expect(await server.lets((await server.connect(CLAUDE)).access_token)).toBe(true);
   });
 });
 

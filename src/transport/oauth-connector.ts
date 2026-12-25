@@ -368,8 +368,11 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     // Reuse detection: refresh tokens MUST carry a jti and MUST NOT be replayed.
     // Per OAuth 2.1 §4.14 / RFC 6819 §5.2.2, a replayed refresh token signals
     // potential token theft.
-    if (!verified.jti) {
-      throw new InvalidGrantError("Refresh token has no id, so its rotation cannot be enforced");
+    // One without a connection is older than connections are. Nobody could end
+    // it, so its agent signs in once more instead.
+    const { jti, connection } = verified;
+    if (!jti || !connection) {
+      throw new InvalidGrantError("This token belongs to no connection. Authorize again.");
     }
 
     // If scopes are requested, they must be a subset of the original grant
@@ -393,8 +396,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     // The token is spent only once the whole request is valid, so a malformed
     // one does not cost the client its connection.
     const refresh = nextRefreshToken();
-    const used = { id: verified.jti, expiresAt: verified.expiresAt };
-    const connection = await this._renew(agentOf(client), verified.connection, used, refresh);
+    await this._renew(agentOf(client), connection, jti, refresh);
     return this._issueTokens({
       clientId: client.client_id,
       scopes: newScopes,
@@ -404,25 +406,17 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     });
   }
 
-  /**
-   * Put the next refresh token in the place of the used one. Resolves to the
-   * connection, a new one if the token is older than connections are.
-   */
+  /** Put the next refresh token in the place of the used one. */
   private async _renew(
     agent: Agent,
-    connection: string | undefined,
-    used: RefreshTokenId,
+    connection: string,
+    used: string,
     next: RefreshTokenId
-  ): Promise<string> {
-    if (connection === undefined) {
-      const adopted = await this._connections.adopt(used, agent, next);
-      if (adopted) return adopted;
-    } else {
-      const outcome = await this._connections.renew(connection, used.id, next);
-      if (outcome === "renewed") return connection;
-      if (outcome === "closed") {
-        throw new InvalidGrantError("This connection has ended. Authorize again.");
-      }
+  ): Promise<void> {
+    const outcome = await this._connections.renew(connection, used, next);
+    if (outcome === "renewed") return;
+    if (outcome === "closed") {
+      throw new InvalidGrantError("This connection has ended. Authorize again.");
     }
     // RFC 9700, 4.14.2: the whole token family is over, and only this one
     this._logger?.warn("oauth refresh token used again, its connection has ended", {
@@ -441,16 +435,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   ): Promise<void> {
     const verified = await verifyToken(token, this._jwtSecret).catch(() => undefined);
     if (!verified || verified.clientId !== client.client_id) return;
-    const connection =
-      verified.connection ??
-      (verified.type === "refresh" && verified.jti
-        ? await this._connections.adopt(
-            { id: verified.jti, expiresAt: verified.expiresAt },
-            agentOf(client),
-            nextRefreshToken()
-          )
-        : undefined);
-    if (connection) await this._connections.close(connection);
+    if (verified.connection) await this._connections.close(verified.connection);
   }
 
   /** Only mounted device grant handler calls this after consuming owner-approved code. */
@@ -472,7 +457,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (!this._clientsStore.getClient(verified.clientId)) {
       throw new Error("OAuth client is no longer registered");
     }
-    if (verified.connection !== undefined && !this._connections.isOpen(verified.connection)) {
+    if (verified.connection === undefined || !this._connections.isOpen(verified.connection)) {
       throw new Error("This connection has ended");
     }
 
@@ -481,7 +466,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       clientId: verified.clientId,
       scopes: verified.scopes,
       expiresAt: verified.expiresAt,
-      ...(verified.connection && { extra: { connection: verified.connection } }),
+      extra: { connection: verified.connection },
     };
     if (verified.resource !== undefined) {
       info.resource = new URL(verified.resource);

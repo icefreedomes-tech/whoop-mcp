@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createConnectionStore, type ConnectionStore } from "../../src/transport/connections.js";
 import { createOAuthApp } from "../../src/transport/oauth-connector.js";
 import { signToken, type SignTokenOptions } from "../../src/transport/oauth-jwt.js";
 
@@ -18,9 +19,12 @@ const VERIFIER = "v".repeat(43);
 
 let base: string;
 let stop: () => Promise<void>;
+let connections: ConnectionStore;
 
 beforeEach(async () => {
+  connections = createConnectionStore();
   const { app, close } = createOAuthApp({
+    connections,
     connectorPassword: PASSWORD,
     publicUrl: "https://mcp.example.com",
     allowedRedirectUris: [REDIRECT],
@@ -39,7 +43,9 @@ beforeEach(async () => {
 
 afterEach(() => stop());
 
-function token(overrides: Partial<SignTokenOptions> = {}): Promise<string> {
+async function token(overrides: Partial<SignTokenOptions> = {}): Promise<string> {
+  const agent = { clientId: "claude", name: "Claude" };
+  const connection = await connections.open(agent, { id: "one", expiresAt: Date.now() });
   return signToken(
     {
       clientId: "claude",
@@ -47,6 +53,7 @@ function token(overrides: Partial<SignTokenOptions> = {}): Promise<string> {
       ttlSeconds: 600,
       type: "refresh",
       jti: "one",
+      connection,
       ...overrides,
     },
     SECRET
@@ -100,11 +107,7 @@ describe("refresh token grant errors", () => {
   });
 
   it("answers invalid_grant to a token without an id", async () => {
-    const withoutId = await signToken(
-      { clientId: "claude", scopes: ["mcp"], ttlSeconds: 600, type: "refresh" },
-      SECRET
-    );
-    expect(await refresh(withoutId)).toEqual(invalidGrant);
+    expect(await refresh(await token({ jti: undefined }))).toEqual(invalidGrant);
   });
 
   it("answers invalid_grant to text that is not a token", async () => {

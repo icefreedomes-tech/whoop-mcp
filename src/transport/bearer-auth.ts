@@ -28,10 +28,8 @@ export function createBearerValidator(
       const valid =
         auth.scopes.includes("mcp") &&
         (auth.resource === undefined || auth.resource.href === resourceUrl.href);
-      if (!valid) return false;
       const connection = auth.extra?.connection;
-      // Access tokens from before connections were stored know only their client
-      return typeof connection === "string" ? connection : `client:${auth.clientId}`;
+      return valid && typeof connection === "string" ? connection : false;
     } catch {
       return false;
     }

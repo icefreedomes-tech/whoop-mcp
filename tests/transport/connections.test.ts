@@ -80,17 +80,6 @@ describe("connections", () => {
     expect(store.isOpen(id)).toBe(false);
   });
 
-  describe("tokens from before connections were stored", () => {
-    it("become a connection once, also after a restart", async () => {
-      const { store, restart } = onDisk();
-      const id = await store.adopt(token("old"), CLAUDE, token("r1"));
-      expect(store.isOpen(id!)).toBe(true);
-      expect(await store.adopt(token("old"), CLAUDE, token("r2"))).toBeUndefined();
-      expect(await restart().adopt(token("old"), CLAUDE, token("r2"))).toBeUndefined();
-      expect(await restart().renew(id!, "r1", token("r2"))).toBe("renewed");
-    });
-  });
-
   describe("closing", () => {
     it("ends one connection and leaves the others", async () => {
       const { store, restart } = onDisk();
@@ -135,11 +124,9 @@ describe("connections", () => {
   it("forgets what has expired", async () => {
     const { store, disk } = onDisk();
     const old = await store.open(CLAUDE, token("r1", -1));
-    await store.adopt(token("long-gone", -1), CLAUDE, token("r2", -1));
     expect(store.list()).toEqual([]);
     await store.open(CODEX, token("x1"));
     expect(disk.text).not.toContain(old);
-    expect(disk.text).not.toContain("long-gone");
   });
 
   it("does not list a connection that ran out since the last change", async () => {
@@ -185,7 +172,7 @@ describe("the connections file", () => {
   });
 
   // Nobody gets in by it: without its record a connection is closed.
-  it.each(["{", "[]", '{"version":2,"connections":[],"spentTokens":[]}'])(
+  it.each(["{", "[]", '{"version":2,"connections":[]}'])(
     "sets a file aside that reads %s",
     async (content) => {
       await writeFile(path, content);

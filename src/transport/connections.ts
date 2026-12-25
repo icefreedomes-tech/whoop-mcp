@@ -26,19 +26,18 @@ const connectionSchema = z.object({
   refreshId: z.string(),
 });
 
-const refreshTokenSchema = z.object({ id: z.string(), expiresAt: z.number() });
-
 const fileSchema = z.object({
   version: z.literal(1),
   connections: z.array(connectionSchema),
-  /** Used refresh tokens from the time before connections were stored. */
-  spentTokens: z.array(refreshTokenSchema),
 });
 
 type State = z.infer<typeof fileSchema>;
 export type Connection = z.infer<typeof connectionSchema>;
 /** A refresh token as far as it is remembered: its `jti` and `exp`. */
-export type RefreshTokenId = z.infer<typeof refreshTokenSchema>;
+export interface RefreshTokenId {
+  id: string;
+  expiresAt: number;
+}
 export type Agent = Pick<Connection, "clientId" | "name">;
 
 type Renewal = "renewed" | "replayed" | "closed";
@@ -51,8 +50,6 @@ export interface ConnectionStore {
    * ends the connection: two hold it, and nobody can tell which is the thief.
    */
   renew(id: string, used: string, next: RefreshTokenId): Promise<Renewal>;
-  /** Open a connection for a refresh token without one; undefined if it was used before. */
-  adopt(used: RefreshTokenId, agent: Agent, next: RefreshTokenId): Promise<string | undefined>;
   /** End a connection; false if there is none. */
   close(id: string): Promise<boolean>;
   isOpen(id: string): boolean;
@@ -73,7 +70,6 @@ function withoutExpired(state: State): State {
   return {
     ...state,
     connections: state.connections.filter(({ expiresAt }) => expiresAt > now),
-    spentTokens: state.spentTokens.filter(({ expiresAt }) => expiresAt > now),
   };
 }
 
@@ -100,9 +96,7 @@ export function createConnectionStore({
   write,
 }: ConnectionStoreOptions = {}): ConnectionStore {
   let state: State =
-    text === undefined
-      ? { version: 1, connections: [], spentTokens: [] }
-      : fileSchema.parse(JSON.parse(text));
+    text === undefined ? { version: 1, connections: [] } : fileSchema.parse(JSON.parse(text));
   const listeners: Array<(id: string) => void> = [];
   let last: Promise<unknown> = Promise.resolve();
 
@@ -156,20 +150,6 @@ export function createConnectionStore({
       if (outcome === "replayed") announceEnd(id);
       return outcome;
     },
-
-    adopt: (used, agent, next) =>
-      change<string | undefined>((current) => {
-        if (current.spentTokens.some(({ id }) => id === used.id)) return { result: undefined };
-        const connection = newConnection(agent, next);
-        return {
-          result: connection.id,
-          next: {
-            ...current,
-            connections: [...current.connections, connection],
-            spentTokens: [...current.spentTokens, used],
-          },
-        };
-      }),
 
     close: async (id) => {
       const closed = await change((current) =>

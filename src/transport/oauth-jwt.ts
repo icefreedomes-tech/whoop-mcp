@@ -34,7 +34,7 @@ export interface TokenClaims {
   resource?: string;
   /** Optional jti for token revocation tracking */
   jti?: string;
-  /** The connection the token belongs to. Older tokens have none. */
+  /** The connection the token belongs to. Tokens from before there were any have none. */
   connection?: string;
 }
 
