@@ -298,6 +298,21 @@ describe("OAuthConnectorProvider", () => {
       ).rejects.toThrow(/not in original grant/);
     });
 
+    it.each([
+      { problem: "scope", scopes: ["read:workout"], resource: undefined },
+      { problem: "resource", scopes: undefined, resource: new URL("https://other.example/mcp") },
+    ])("keeps the token usable after a request with a wrong $problem", async (bad) => {
+      await expect(
+        provider.exchangeRefreshToken(fullClient, refreshToken, bad.scopes, bad.resource)
+      ).rejects.toThrow();
+
+      const next = await provider.exchangeRefreshToken(fullClient, refreshToken);
+      expect(next.access_token).toBeTruthy();
+      await expect(provider.exchangeRefreshToken(fullClient, refreshToken)).rejects.toThrow(
+        /already been used/
+      );
+    });
+
     it("rejects access token used as refresh token", async () => {
       const made2 = makeProvider();
       const fullClient2 = made2.provider.clientsStore.getClient(made2.client.clientId)!;

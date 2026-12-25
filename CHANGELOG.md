@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A request with an unparsable path such as `GET //` is answered with 400. It ended the server process without authentication, and the first-run OAuth callback server the same way. Any other error while handling a request is answered with 500 and logged.
 - `get_weekly_summary` orders recoveries by date before fitting the trend, as `get_trend` already does. A week of rising recovery read as declining, and a falling one as improving.
+- A connector refresh token is consumed only after the whole request is validated. One request with a wrong scope or resource used up a valid token, and the client had to be authorized again.
 - Preserve scored recovery records when WHOOP sends null skin temperature. Accept signed v2 cycle IDs in all direct cycle lookups.
 - Keep recent open cycles visible across midnight without changing wake dates or counting rows twice; correct the personal norm notation.
 - Show the validated OAuth callback destination and application type on the consent page, without changing token or grant validation.

@@ -324,7 +324,6 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (this._usedJtis.has(verified.jti)) {
       throw new Error("Refresh token has already been used (replay detected)");
     }
-    this._usedJtis.add(verified.jti, verified.expiresAt);
 
     // If scopes are requested, they must be a subset of the original grant
     const grantedScopes = verified.scopes;
@@ -343,6 +342,11 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (resource !== undefined && resource.toString() !== verified.resource) {
       throw new Error("resource indicator does not match the original grant");
     }
+
+    // Consume the token only once the whole request is valid, so a malformed
+    // one does not cost the client its grant. Nothing between the replay check
+    // and this line awaits, so two requests cannot both pass.
+    this._usedJtis.add(verified.jti, verified.expiresAt);
     return this._issueTokens(client.client_id, newScopes, verified.resource);
   }
 
