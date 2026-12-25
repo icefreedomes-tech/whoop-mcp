@@ -27,6 +27,16 @@
     "average_daily_strain": 10.4705,
     "max_daily_strain": 16.3304
   },
+  "measured_days": {
+    "recovery": 6,
+    "hrv": 6,
+    "rhr": 6,
+    "sleep_duration": 7,
+    "time_in_bed": 7,
+    "sleep_performance": 7,
+    "sleep_efficiency": 7,
+    "strain": 6
+  },
   "warnings": [
     "cycle: 1 record did not match WHOOP's documented format and was left out."
   ],

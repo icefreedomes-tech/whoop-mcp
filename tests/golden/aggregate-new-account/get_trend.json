@@ -6,6 +6,7 @@
     "days": 30
   },
   "status": "insufficient_data",
+  "measured_days": 0,
   "statistics": null,
   "trend": null,
   "data_quality": {

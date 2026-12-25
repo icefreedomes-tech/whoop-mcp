@@ -353,6 +353,12 @@
     "strain": 10.6,
     "steps": 10188.1
   },
+  "measured_days": {
+    "recovery": 31,
+    "sleep_hours": 31,
+    "strain": 30,
+    "steps": 30
+  },
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {

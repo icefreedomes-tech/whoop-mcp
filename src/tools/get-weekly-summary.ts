@@ -15,6 +15,7 @@ import {
   daysInRange,
   evidence,
   loadDayHistory,
+  measuredDays,
   pointsOf,
   regressionOf,
   workoutsInRange,
@@ -30,6 +31,7 @@ import { trendDirection } from "./stats-utils.js";
 
 /** Null when no day of the week has the measurement. */
 const value = z.number().finite().nullable();
+const count = z.number().int();
 
 export const weeklySummaryOutputSchema = z.object({
   week_start: z.string(),
@@ -59,6 +61,17 @@ export const weeklySummaryOutputSchema = z.object({
     sport_breakdown: z.record(z.string(), z.number().int()).nullable(),
   }),
   strain: z.object({ average_daily_strain: value, max_daily_strain: value }),
+  /** On how many days each average rests. */
+  measured_days: z.object({
+    recovery: count,
+    hrv: count,
+    rhr: count,
+    sleep_duration: count,
+    time_in_bed: count,
+    sleep_performance: count,
+    sleep_efficiency: count,
+    strain: count,
+  }),
   warnings: z.array(z.string()).optional(),
   data_quality: dataQualitySchema,
 });
@@ -113,6 +126,19 @@ function summarizeWorkouts(workouts: WorkoutRecord[]): WeeklySummary["workouts"]
   };
 }
 
+function countMeasured(days: HistoryDay[]): WeeklySummary["measured_days"] {
+  return {
+    recovery: measuredDays(days, "recovery_score"),
+    hrv: measuredDays(days, "hrv_rmssd_milli"),
+    rhr: measuredDays(days, "resting_heart_rate"),
+    sleep_duration: measuredDays(days, "asleep_hours"),
+    time_in_bed: measuredDays(days, "time_in_bed_hours"),
+    sleep_performance: measuredDays(days, "sleep_performance_pct"),
+    sleep_efficiency: measuredDays(days, "sleep_efficiency_pct"),
+    strain: measuredDays(days, "day_strain"),
+  };
+}
+
 const UNKNOWN_WORKOUTS: WeeklySummary["workouts"] = {
   count: null,
   scored_count: null,
@@ -159,6 +185,7 @@ export async function getWeeklySummary(
       average_daily_strain: averageOf(days, "day_strain"),
       max_daily_strain: strains.length ? Math.max(...strains) : null,
     },
+    measured_days: countMeasured(days),
     ...evidence(history, "weekly-summary-2"),
   };
 }

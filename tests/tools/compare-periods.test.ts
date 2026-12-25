@@ -191,7 +191,9 @@ describe("compare_periods change", () => {
 
     expect(recovery).toEqual({
       period_a_avg: 0,
+      period_a_measured_days: 7,
       period_b_avg: 50,
+      period_b_measured_days: 3,
       change_pct: null,
       direction: "improved",
     });
@@ -210,7 +212,9 @@ describe("compare_periods without some of the data", () => {
 
     expect(recovery).toEqual({
       period_a_avg: null,
+      period_a_measured_days: 0,
       period_b_avg: expect.closeTo(57.6667, 4),
+      period_b_measured_days: 3,
       change_pct: null,
       direction: null,
     });

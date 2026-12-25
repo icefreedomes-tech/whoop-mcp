@@ -15,6 +15,7 @@ import {
   evidence,
   lastDays,
   loadDayHistory,
+  measuredDays,
   type DayRange,
   type HistoryDay,
 } from "./day-history.js";
@@ -25,6 +26,7 @@ import { round, type DayMetric } from "./day-values.js";
 // ---------------------------------------------------------------------------
 
 const value = z.number().finite().nullable();
+const count = z.number().int();
 
 const calendarDaySchema = z.object({
   date: z.string(),
@@ -42,6 +44,8 @@ export const calendarOutputSchema = z.object({
   period: z.object({ start: z.string(), end: z.string(), days: z.number().int() }),
   days: z.array(calendarDaySchema),
   averages: z.object({ recovery: value, sleep_hours: value, strain: value, steps: value }),
+  /** On how many days each average rests. */
+  measured_days: z.object({ recovery: count, sleep_hours: count, strain: count, steps: count }),
   warnings: z.array(z.string()).optional(),
   data_quality: dataQualitySchema,
 });
@@ -124,6 +128,12 @@ export async function getCalendar(
       sleep_hours: average(recorded, "asleep_hours"),
       strain: average(recorded, "day_strain"),
       steps: average(recorded, "steps"),
+    },
+    measured_days: {
+      recovery: measuredDays(recorded, "recovery_score"),
+      sleep_hours: measuredDays(recorded, "asleep_hours"),
+      strain: measuredDays(recorded, "day_strain"),
+      steps: measuredDays(recorded, "steps"),
     },
     ...evidence(history, "calendar-2"),
   };

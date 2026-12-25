@@ -128,6 +128,28 @@ describe("get_weekly_summary figures", () => {
     expect(data_quality.sources.cycle?.exclusions.second_cycle_same_day).toBe(1);
   });
 
+  it("say on how many days each average rests", async () => {
+    const world = regularWorld();
+    world.sleeps[1]!.score!.sleep_performance_percentage = null;
+
+    const summary = await week(world);
+
+    // Three days so far, the last of them not over.
+    expect(summary.measured_days).toEqual({
+      recovery: 3,
+      hrv: 3,
+      rhr: 3,
+      sleep_duration: 3,
+      time_in_bed: 3,
+      sleep_performance: 2,
+      sleep_efficiency: 3,
+      strain: 2,
+    });
+    expect(aggregateOutputSchemas.get_weekly_summary?.parse(summary)).toMatchObject({
+      measured_days: summary.measured_days,
+    });
+  });
+
   it("leave out percentages WHOOP did not measure", async () => {
     const world = regularWorld();
     world.sleeps[1]!.score!.sleep_performance_percentage = null;

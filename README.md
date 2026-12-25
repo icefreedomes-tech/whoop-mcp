@@ -437,7 +437,8 @@ A week is seven local days, each named by the day you woke up, and `week_start` 
 `average_duration_hours` is time asleep, with `average_time_in_bed_hours` beside it. The strain of the day
 that is not over is left out. An average without data is null; a workout count is null when the workouts could
 not be read, and 0 only when there were none. Workout totals add up the `scored_count` workouts that have a score:
-they are null while none has, and `totals_complete` is false while any is missing. `warnings` names each source that is not whole, in aggregate mode too.
+they are null while none has, and `totals_complete` is false while any is missing. `measured_days` says on how many
+days each average rests. `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
 
@@ -454,8 +455,8 @@ Compare health metrics between two time periods: average recovery, time asleep a
 A period is a range of local days, up to 90, both bounds included. A bound given as a time counts for its date as
 written, and an end at exactly midnight closes the day before. A change within 5% reads as `unchanged`. An average
 without data is null, and then there is no `change_pct` or `direction`; from zero to something there is a direction
-but no percentage. The strain of the day that is not over is left out. `data_quality` counts the days used in each period,
-and `warnings` names each source that is not whole, in aggregate mode too.
+but no percentage. The strain of the day that is not over is left out. `period_a_measured_days` and
+`period_b_measured_days` say on how many days each average rests, and `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
 
@@ -475,7 +476,8 @@ Analyze one health metric over the last local days, today included: direction, v
 Direction is improving or declining for metrics with a better direction, and rising or falling for `strain` and
 `skin_temp`. `slope` is the change per day, with missing days counted. `values` and their `dates` run oldest first;
 `sleep_duration` is hours asleep; `strain` and `steps` of the day that is not over are left out. With fewer than two
-values the answer has `status: "insufficient_data"` and null statistics.
+values the answer has `status: "insufficient_data"` and null statistics. `measured_days` is the number of values, in
+aggregate mode too.
 
 **Parameters:**
 
@@ -560,7 +562,8 @@ Get a day-by-day grid of recovery, sleep, strain and steps, for an overview of a
 **Returns:** One row per local day with recovery score and zone (green/yellow/red), hours asleep, time in bed,
 sleep performance, strain and steps, plus averages. The values are those `get_daily_metrics` gives the same day.
 A day without data has nulls. While `cycle_complete` is false, strain and steps are the totals so far and stay
-out of the averages. On a day with two WHOOP cycles the row shows the one with the longer sleep.
+out of the averages. `measured_days` says on how many days each average rests. On a day with two WHOOP cycles the row
+shows the one with the longer sleep.
 
 ---
 

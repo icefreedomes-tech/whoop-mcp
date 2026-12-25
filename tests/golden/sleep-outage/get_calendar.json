@@ -89,6 +89,12 @@
     "strain": 11.2,
     "steps": 10678
   },
+  "measured_days": {
+    "recovery": 7,
+    "sleep_hours": 0,
+    "strain": 6,
+    "steps": 6
+  },
   "warnings": [
     "sleep: the WHOOP request failed, so its values are missing."
   ],

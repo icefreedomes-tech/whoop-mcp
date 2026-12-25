@@ -15,6 +15,7 @@ import {
   daysInRange,
   jointEvidence,
   loadDayHistory,
+  measuredDays,
   type DayHistory,
   type DayRange,
 } from "./day-history.js";
@@ -26,12 +27,16 @@ import type { DayMetric } from "./day-values.js";
 
 /** Null when no day of the period has the measurement. */
 const value = z.number().finite().nullable();
+/** Days of the period on which the metric was measured, so on how many the average rests. */
+const count = z.number().int();
 const period = z.object({ start: z.string(), end: z.string(), days: z.number().int() });
 const health = z.enum(["improved", "declined", "unchanged"]).nullable();
 
 const changeSchema = z.object({
   period_a_avg: value,
+  period_a_measured_days: count,
   period_b_avg: value,
+  period_b_measured_days: count,
   /** Null when an average is missing, or when the first is zero and the second is not. */
   change_pct: value,
   direction: health,
@@ -43,7 +48,9 @@ export const comparisonOutputSchema = z.object({
   recovery: changeSchema,
   sleep: z.object({
     period_a_avg_hours: value,
+    period_a_measured_days: count,
     period_b_avg_hours: value,
+    period_b_measured_days: count,
     change_pct: value,
     direction: health,
   }),
@@ -97,6 +104,7 @@ type Move = "up" | "down" | "none";
 interface Change {
   a: number | null;
   b: number | null;
+  measured: { period_a_measured_days: number; period_b_measured_days: number };
   percent: number | null;
   move: Move | null;
 }
@@ -107,12 +115,17 @@ function percentChange(before: number, after: number): number | null {
 }
 
 function changeOf(metric: DayMetric, periods: { a: DayHistory; b: DayHistory }): Change {
-  const a = averageOf(daysInRange(periods.a), metric);
-  const b = averageOf(daysInRange(periods.b), metric);
-  if (a === null || b === null) return { a, b, percent: null, move: null };
+  const days = { a: daysInRange(periods.a), b: daysInRange(periods.b) };
+  const a = averageOf(days.a, metric);
+  const b = averageOf(days.b, metric);
+  const measured = {
+    period_a_measured_days: measuredDays(days.a, metric),
+    period_b_measured_days: measuredDays(days.b, metric),
+  };
+  if (a === null || b === null) return { a, b, measured, percent: null, move: null };
   const percent = percentChange(a, b);
   const small = percent !== null && Math.abs(percent) <= UNCHANGED_THRESHOLD;
-  return { a, b, percent, move: small ? "none" : b > a ? "up" : "down" };
+  return { a, b, measured, percent, move: small ? "none" : b > a ? "up" : "down" };
 }
 
 const HEALTH = { up: "improved", down: "declined", none: "unchanged" } as const;
@@ -155,18 +168,21 @@ export async function comparePeriods(
     recovery: {
       period_a_avg: recovery.a,
       period_b_avg: recovery.b,
+      ...recovery.measured,
       change_pct: recovery.percent,
       direction: recovery.move && HEALTH[recovery.move],
     },
     sleep: {
       period_a_avg_hours: sleep.a,
       period_b_avg_hours: sleep.b,
+      ...sleep.measured,
       change_pct: sleep.percent,
       direction: sleep.move && HEALTH[sleep.move],
     },
     strain: {
       period_a_avg: strain.a,
       period_b_avg: strain.b,
+      ...strain.measured,
       change_pct: strain.percent,
       direction: strain.move && LOAD[strain.move],
     },

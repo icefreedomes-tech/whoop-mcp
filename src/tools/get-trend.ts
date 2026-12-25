@@ -32,6 +32,8 @@ export const trendOutputSchema = z.object({
   metric: z.string(),
   period: z.object({ start: z.string(), end: z.string(), days: z.number().int() }),
   status: z.enum(["available", "insufficient_data"]),
+  /** On how many days the metric was measured, so on how many the statistics rest. */
+  measured_days: z.number().int(),
   dates: z.array(z.string()),
   values: z.array(number),
   statistics: z
@@ -190,6 +192,7 @@ export async function getTrend(
   return {
     metric,
     period: { ...history.range, days: daysFrom(history.range.start, history.range.end) + 1 },
+    measured_days: points.length,
     dates: points.map((point) => point.date),
     values: points.map((point) => point.value),
     ...analyze(points, polarity),

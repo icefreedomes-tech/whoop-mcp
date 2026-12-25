@@ -6,6 +6,7 @@
     "days": 30
   },
   "status": "available",
+  "measured_days": 30,
   "statistics": {
     "mean": 63.46666666666667,
     "median": 67,

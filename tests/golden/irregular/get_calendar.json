@@ -122,6 +122,12 @@
     "strain": 10.7,
     "steps": 14004.3
   },
+  "measured_days": {
+    "recovery": 8,
+    "sleep_hours": 9,
+    "strain": 8,
+    "steps": 7
+  },
   "warnings": [
     "cycle: 1 record did not match WHOOP's documented format and was left out."
   ],

@@ -2024,6 +2024,62 @@
           ],
           "additionalProperties": false
         },
+        "measured_days": {
+          "type": "object",
+          "properties": {
+            "recovery": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "hrv": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "rhr": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "sleep_duration": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "time_in_bed": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "sleep_performance": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "sleep_efficiency": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "strain": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "recovery",
+            "hrv",
+            "rhr",
+            "sleep_duration",
+            "time_in_bed",
+            "sleep_performance",
+            "sleep_efficiency",
+            "strain"
+          ],
+          "additionalProperties": false
+        },
         "warnings": {
           "type": "array",
           "items": {
@@ -2182,6 +2238,7 @@
         "sleep",
         "workouts",
         "strain",
+        "measured_days",
         "data_quality"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2285,11 +2342,21 @@
                 "null"
               ]
             },
+            "period_a_measured_days": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
             "period_b_avg": {
               "type": [
                 "number",
                 "null"
               ]
+            },
+            "period_b_measured_days": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             "change_pct": {
               "type": [
@@ -2315,7 +2382,9 @@
           },
           "required": [
             "period_a_avg",
+            "period_a_measured_days",
             "period_b_avg",
+            "period_b_measured_days",
             "change_pct",
             "direction"
           ],
@@ -2330,11 +2399,21 @@
                 "null"
               ]
             },
+            "period_a_measured_days": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
             "period_b_avg_hours": {
               "type": [
                 "number",
                 "null"
               ]
+            },
+            "period_b_measured_days": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             "change_pct": {
               "type": [
@@ -2360,7 +2439,9 @@
           },
           "required": [
             "period_a_avg_hours",
+            "period_a_measured_days",
             "period_b_avg_hours",
+            "period_b_measured_days",
             "change_pct",
             "direction"
           ],
@@ -2375,11 +2456,21 @@
                 "null"
               ]
             },
+            "period_a_measured_days": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
             "period_b_avg": {
               "type": [
                 "number",
                 "null"
               ]
+            },
+            "period_b_measured_days": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             },
             "change_pct": {
               "type": [
@@ -2405,7 +2496,9 @@
           },
           "required": [
             "period_a_avg",
+            "period_a_measured_days",
             "period_b_avg",
+            "period_b_measured_days",
             "change_pct",
             "direction"
           ],
@@ -2648,6 +2741,11 @@
             "available",
             "insufficient_data"
           ]
+        },
+        "measured_days": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "dates": {
           "type": "array",
@@ -2913,6 +3011,7 @@
         "metric",
         "period",
         "status",
+        "measured_days",
         "dates",
         "values",
         "statistics",
@@ -3604,6 +3703,38 @@
           ],
           "additionalProperties": false
         },
+        "measured_days": {
+          "type": "object",
+          "properties": {
+            "recovery": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "sleep_hours": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "strain": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "recovery",
+            "sleep_hours",
+            "strain",
+            "steps"
+          ],
+          "additionalProperties": false
+        },
         "warnings": {
           "type": "array",
           "items": {
@@ -3759,6 +3890,7 @@
         "period",
         "days",
         "averages",
+        "measured_days",
         "data_quality"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",

@@ -260,6 +260,11 @@ export function averageOf(days: HistoryDay[], metric: DayMetric): number | null 
   return points.length ? mean(points.map((point) => point.value)) : null;
 }
 
+/** On how many days a metric was measured, so on how many its average rests. */
+export function measuredDays(days: HistoryDay[], metric: DayMetric): number {
+  return pointsOf(days, metric).length;
+}
+
 /** Change per day and how well a line fits, days without a value left as gaps. */
 export function regressionOf(points: DayPoint[]): LinearRegressionResult {
   const first = points[0];

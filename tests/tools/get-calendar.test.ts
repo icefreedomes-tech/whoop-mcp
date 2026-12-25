@@ -139,7 +139,7 @@ describe("get_calendar values", () => {
   });
 
   it("averages leave out strain and steps of the day that is not over", async () => {
-    const { averages } = await calendar(regularWorld(), { days: 3 });
+    const { averages, measured_days } = await calendar(regularWorld(), { days: 3 });
 
     expect(averages).toEqual({
       recovery: 57.7, // 71, 64, 38
@@ -147,6 +147,7 @@ describe("get_calendar values", () => {
       strain: 11.4, // 8.0731, 14.6619
       steps: 11095.5, // 7288, 14903
     });
+    expect(measured_days).toEqual({ recovery: 3, sleep_hours: 3, strain: 2, steps: 2 });
   });
 
   it("scores that WHOOP has not finished are null while steps already count", async () => {

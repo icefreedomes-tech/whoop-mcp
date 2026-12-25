@@ -26,6 +26,16 @@
     "average_daily_strain": 11.3675,
     "max_daily_strain": 14.6619
   },
+  "measured_days": {
+    "recovery": 3,
+    "hrv": 3,
+    "rhr": 3,
+    "sleep_duration": 3,
+    "time_in_bed": 3,
+    "sleep_performance": 3,
+    "sleep_efficiency": 3,
+    "strain": 2
+  },
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {

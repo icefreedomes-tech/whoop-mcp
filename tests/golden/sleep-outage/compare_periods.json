@@ -11,19 +11,25 @@
   },
   "recovery": {
     "period_a_avg": 63.714285714285715,
+    "period_a_measured_days": 7,
     "period_b_avg": 57.666666666666664,
+    "period_b_measured_days": 3,
     "change_pct": -9.49177877428999,
     "direction": "declined"
   },
   "sleep": {
     "period_a_avg_hours": null,
+    "period_a_measured_days": 0,
     "period_b_avg_hours": null,
+    "period_b_measured_days": 0,
     "change_pct": null,
     "direction": null
   },
   "strain": {
     "period_a_avg": 10.487442857142858,
+    "period_a_measured_days": 7,
     "period_b_avg": 11.3675,
+    "period_b_measured_days": 2,
     "change_pct": 8.391532186111,
     "direction": "increased"
   },

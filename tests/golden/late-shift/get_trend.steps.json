@@ -6,6 +6,7 @@
     "days": 14
   },
   "status": "available",
+  "measured_days": 12,
   "dates": [
     "2026-04-02",
     "2026-04-03",

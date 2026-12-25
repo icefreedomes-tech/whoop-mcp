@@ -117,13 +117,14 @@ describe("get_trend series", () => {
 
 describe("get_trend statistics", () => {
   it("describe the values of the period", async () => {
-    const { status, statistics } = await trend(
+    const { status, statistics, measured_days } = await trend(
       withScores([50, 60, 70, 80, 90, 60, 80]),
       "recovery",
       7
     );
 
     expect(status).toBe("available");
+    expect(measured_days).toBe(7);
     expect(statistics).toEqual({
       mean: 70,
       median: 70,
@@ -237,5 +238,6 @@ describe("get_trend without enough data", () => {
 
     for (const key of ["values", "dates", "anomalies"]) expect(projected).not.toHaveProperty(key);
     expect(projected).toHaveProperty("statistics.mean");
+    expect(projected).toHaveProperty("measured_days", 30);
   });
 });

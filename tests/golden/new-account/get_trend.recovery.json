@@ -6,6 +6,7 @@
     "days": 14
   },
   "status": "insufficient_data",
+  "measured_days": 0,
   "dates": [],
   "values": [],
   "statistics": null,
