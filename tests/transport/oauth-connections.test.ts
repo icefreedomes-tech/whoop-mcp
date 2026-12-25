@@ -30,8 +30,8 @@ interface CodeGrant {
 }
 
 interface TestServer {
-  code: (agent: Agent) => Promise<CodeGrant>;
-  redeem: (agent: Agent, grant: CodeGrant) => Promise<Response>;
+  code: (agent: Agent, resource?: string) => Promise<CodeGrant>;
+  redeem: (agent: Agent, grant: CodeGrant, resource?: string) => Promise<Response>;
   register: (name: string) => Promise<Agent>;
   connect: (agent: Agent) => Promise<Tokens>;
   refresh: (agent: Agent, refreshToken: string) => Promise<Response>;
@@ -72,7 +72,7 @@ function client(base: string, provider: ReturnType<typeof createOAuthApp>["provi
   const post = (path: string, form: Record<string, string>): Promise<Response> =>
     fetch(base + path, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
 
-  async function code(agent: Agent): Promise<CodeGrant> {
+  async function code(agent: Agent, resource?: string): Promise<CodeGrant> {
     const code_verifier = randomBytes(32).toString("base64url");
     const approved = await post("/authorize", {
       client_id: agent.id,
@@ -81,17 +81,21 @@ function client(base: string, provider: ReturnType<typeof createOAuthApp>["provi
       code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
       code_challenge_method: "S256",
       connector_password: PASSWORD,
+      ...(resource && { resource }),
     });
-    const location = new URL(approved.headers.get("location")!);
-    return { code: location.searchParams.get("code")!, code_verifier };
+    const { searchParams } = new URL(approved.headers.get("location")!);
+    const granted = searchParams.get("code");
+    if (!granted) throw new Error(searchParams.get("error") ?? "no code");
+    return { code: granted, code_verifier };
   }
 
-  const redeem = (agent: Agent, grant: CodeGrant): Promise<Response> =>
+  const redeem = (agent: Agent, grant: CodeGrant, resource?: string): Promise<Response> =>
     post("/token", {
       grant_type: "authorization_code",
       client_id: agent.id,
       redirect_uri: agent.redirect,
       ...grant,
+      ...(resource && { resource }),
     });
 
   return {
@@ -282,7 +286,48 @@ describe("an authorization code", () => {
       (await server.redeem({ ...CLAUDE, redirect: "https://other.example/cb" }, grant)).status
     ).toBe(400);
 
+    const wrongResource = await server.redeem(CLAUDE, grant, "https://other.example/mcp");
+    expect(wrongResource.status).toBe(400);
+    expect(await wrongResource.json()).toMatchObject({ error: "invalid_target" });
+
+    expect((await server.redeem(CLAUDE, grant, `${PUBLIC_URL}/mcp`)).status).toBe(200);
+    expect((await server.redeem(CLAUDE, grant)).status).toBe(400);
+  });
+
+  it("is not given out for another resource", async () => {
+    const server = await start(createConnectionStore());
+    await expect(server.code(CLAUDE, "https://other.example/mcp")).rejects.toThrow(
+      "invalid_target"
+    );
+    await expect(server.code(CLAUDE, `${PUBLIC_URL}/mcp`)).resolves.toBeTruthy();
+  });
+
+  it("counts again when its connection could not be stored", async () => {
+    const disk = { full: true };
+    const server = await start(
+      createConnectionStore({
+        write: () => (disk.full ? Promise.reject(new Error("disk full")) : Promise.resolve()),
+      })
+    );
+    const grant = await server.code(CLAUDE);
+    expect((await server.redeem(CLAUDE, grant)).status).toBe(500);
+    disk.full = false;
     expect((await server.redeem(CLAUDE, grant)).status).toBe(200);
     expect((await server.redeem(CLAUDE, grant)).status).toBe(400);
+  });
+
+  it("is taken once while its connection is still being stored", async () => {
+    const written: Array<() => void> = [];
+    const connections = createConnectionStore({
+      write: () => new Promise((resolve) => written.push(resolve)),
+    });
+    const server = await start(connections);
+    const grant = await server.code(CLAUDE);
+    const first = server.redeem(CLAUDE, grant);
+    await vi.waitFor(() => expect(written).toHaveLength(1));
+    expect((await server.redeem(CLAUDE, grant)).status).toBe(400);
+    written[0]!();
+    expect((await first).status).toBe(200);
+    expect(connections.list()).toHaveLength(1);
   });
 });

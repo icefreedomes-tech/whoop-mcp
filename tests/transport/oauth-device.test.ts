@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
+import { createConnectionStore } from "../../src/transport/connections.js";
 import { createOAuthApp } from "../../src/transport/oauth-connector.js";
 
 const BASE = "https://mcp.example.com";
@@ -10,11 +11,11 @@ const CLIENT = "whoop-device";
 const GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const PASSWORD = "synthetic-password-for-test";
 
-async function start(enabled = true): Promise<{ base: string; provider: ReturnType<typeof createOAuthApp>["provider"]; stop: () => Promise<void> }> {
+async function start(enabled = true, connections = createConnectionStore()): Promise<{ base: string; provider: ReturnType<typeof createOAuthApp>["provider"]; stop: () => Promise<void> }> {
   const { app, close, provider } = createOAuthApp({
     connectorPassword: PASSWORD, publicUrl: BASE, allowedRedirectUris: [LEGACY],
     jwtSecret: randomBytes(32), scopes: ["mcp"], client: {clientId:"legacy", redirectUris:[LEGACY]},
-    deviceAuth: enabled,
+    deviceAuth: enabled, connections,
   });
   const server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0,"127.0.0.1",resolve));
@@ -60,6 +61,29 @@ describe("Device authorization (RFC 8628)", () => {
       const refreshed=await post(ctx.base,"/token",{grant_type:"refresh_token",client_id:CLIENT,refresh_token:tokens.refresh_token,resource:BASE+"/mcp"});
       expect(refreshed.status).toBe(200);
     } finally { clock.mockRestore(); await ctx.stop(); }
+  });
+
+  it("keeps the approval when its connection could not be stored", async () => {
+    const disk = { full: true };
+    const connections = createConnectionStore({
+      write: () => (disk.full ? Promise.reject(new Error("disk full")) : Promise.resolve()),
+    });
+    const ctx = await start(true, connections);
+    try {
+      const init = await post(ctx.base, "/device_authorization", { client_id: CLIENT });
+      const { user_code, device_code } = (await init.json()) as Record<string, string>;
+      await post(ctx.base, "/device", { user_code: user_code!, connector_password: PASSWORD });
+      const poll = (): Promise<Response> =>
+        post(ctx.base, "/token", { client_id: CLIENT, grant_type: GRANT, device_code: device_code! });
+
+      expect((await poll()).status).toBe(500);
+      disk.full = false;
+      const answers = await Promise.all([poll(), poll()]);
+      expect(answers.map(({ status }) => status).sort()).toEqual([200, 400]);
+      expect(connections.list()).toHaveLength(1);
+    } finally {
+      await ctx.stop();
+    }
   });
 
   it("rejects unknown client, unexpected scope, wrong resource, and expires unused grants", async () => {

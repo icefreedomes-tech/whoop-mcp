@@ -199,6 +199,12 @@ export class AuthCodeStore {
     return record;
   }
 
+  /** Make a consumed code good again: its exchange came to nothing. */
+  release(code: string): void {
+    const record = this.codes.get(code);
+    if (record) record.consumed = false;
+  }
+
   /**
    * Delete entries that are well past expiry.
    * Keeps recently-consumed entries briefly (within TTL) to detect replay.

@@ -272,21 +272,17 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     clientId: string,
     params: AuthorizationParams
   ): { scopes: string[]; resource?: string } {
+    const resource = (this._resourceUrl ?? params.resource)?.href;
+    if (params.resource && params.resource.href !== resource) {
+      throw new InvalidTargetError("Incorrect resource indicator");
+    }
+    const granted = resource === undefined ? {} : { resource };
     if (!this._clientsStore.isDynamic(clientId))
-      return {
-        scopes: params.scopes ?? this._scopes,
-        ...(params.resource && { resource: params.resource.toString() }),
-      };
+      return { scopes: params.scopes ?? this._scopes, ...granted };
     const scopes = params.scopes?.length ? params.scopes : this._scopes;
     if (scopes.some((scope) => !this._scopes.includes(scope)))
       throw new InvalidScopeError("Unsupported scope");
-    if (
-      !this._resourceUrl ||
-      (params.resource && params.resource.href !== this._resourceUrl.href)
-    ) {
-      throw new InvalidTargetError("Incorrect resource indicator");
-    }
-    return { scopes, resource: this._resourceUrl.href };
+    return { scopes, ...granted };
   }
 
   /**
@@ -313,7 +309,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     authorizationCode: string,
     _codeVerifier?: string,
     redirectUri?: string,
-    _resource?: URL
+    resource?: URL
   ): Promise<OAuthTokens> {
     const record = this._authCodes.peek(authorizationCode);
     if (!record) {
@@ -333,16 +329,18 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       throw new InvalidGrantError("redirect_uri not in allowlist");
     }
 
-    if (
-      this._clientsStore.isDynamic(client.client_id) &&
-      _resource &&
-      _resource.href !== record.resource
-    ) {
+    if (resource && resource.href !== record.resource) {
       throw new InvalidTargetError("resource indicator does not match the original grant");
     }
-    // Nothing since `peek` awaits, so two requests cannot both get here.
+    // Nothing since `peek` awaits, so two requests cannot both get here. The
+    // code is given back when its connection could not be stored.
     this._authCodes.consume(authorizationCode);
-    return this._connect(client, record.scopes, record.resource);
+    try {
+      return await this._connect(client, record.scopes, record.resource);
+    } catch (error: unknown) {
+      this._authCodes.release(authorizationCode);
+      throw error;
+    }
   }
 
   /**

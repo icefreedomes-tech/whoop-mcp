@@ -25,7 +25,7 @@ interface DeviceGrant {
 }
 
 type PollResult =
-  | { status: "approved" }
+  | { status: "approved"; grant: DeviceGrant }
   | { status: "authorization_pending" | "slow_down" | "expired_token" | "invalid_grant" };
 
 function userCode(): string {
@@ -83,7 +83,12 @@ class DeviceGrantStore {
     }
     // Consume synchronously before signing tokens, so parallel polls cannot replay.
     this.pending.delete(deviceCode);
-    return { status: "approved" };
+    return { status: "approved", grant: record };
+  }
+
+  /** Give back a grant whose connection could not be stored. */
+  putBack(grant: DeviceGrant): void {
+    this.pending.set(grant.deviceCode, grant);
   }
 }
 
@@ -240,6 +245,7 @@ export function mountDeviceAuthorization(app: express.Express, options: DeviceOp
       try {
         res.json(await options.issueTokens());
       } catch {
+        store.putBack(result.grant);
         statusError(res, "server_error", 500);
       }
     }
