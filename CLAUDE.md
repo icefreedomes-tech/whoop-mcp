@@ -15,6 +15,15 @@ An MCP (Model Context Protocol) server that wraps the WHOOP REST API, enabling A
 - **Package Manager:** npm
 - **Runtime dependencies:** MCP SDK, Zod, Express, express-rate-limit and jose. Keep the dependency tree minimal.
 
+## MCP OAuth compatibility
+
+The HTTP connector supports DCR (public PKCE and client_secret_post) without changing
+the legacy Claude client. Dynamic registrations are signed, public metadata, and require
+password consent, PKCE and a resource-bound mcp grant. Native loopback ports may vary;
+ChatGPT callbacks are restricted to official paths. Other hosted callbacks belong in
+MCP_DYNAMIC_REDIRECT_URIS, not the static Claude allowlist. Set MCP_DYNAMIC_CLIENTS=false
+to disable dynamic registration. Desktop MCP is not proof of hosted Dot access.
+
 ## Commands
 
 ```bash

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Dynamic OAuth client registration for trusted MCP agents, including native loopback and official ChatGPT callbacks. Legacy Claude configuration stays valid, dynamic grants remain resource-bound, and no new WHOOP scopes are requested.
 - Direct read-only WHOOP lookups for cycle sleep, cycle recovery and historical activity ID mapping. Standard mode exposes 20 tools; aggregate mode remains unchanged.
 - Daily metrics include missing sleep-recording time, individual sleep-need components, cycle completion and per-source quality.
 - Scope and current API coverage documented from the official OpenAPI specification on December 25, 2026.

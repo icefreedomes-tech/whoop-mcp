@@ -798,11 +798,13 @@ Required env vars (HTTP mode):
 | `MCP_TRUST_PROXY`       | no       | `0`          | Set `1` when behind a reverse proxy (Fly/Railway).          |
 | `LOG_LEVEL`             | no       | `info`       | `debug`/`info`/`warn`/`error`.                              |
 | `LOG_FORMAT`            | no       | `json`       | `json` for prod, `pretty` for local dev.                    |
-| `MCP_CONNECTOR_PASSWORD`| no       | —            | If set (≥12 chars), enables the OAuth 2.1 connector for claude.ai web/mobile. Requires `PUBLIC_URL` + `ALLOWED_REDIRECT_URIS`. |
+| `MCP_CONNECTOR_PASSWORD`| no       | —            | If set (≥12 chars), enables the OAuth 2.1 connector for trusted agents. Requires `PUBLIC_URL` + `ALLOWED_REDIRECT_URIS`. |
 | `PUBLIC_URL`            | no       | —            | Public `https://` origin used as OAuth issuer.              |
 | `ALLOWED_REDIRECT_URIS` | no       | —            | Comma-separated exact-match list of OAuth redirect URIs.    |
 | `MCP_JWT_SECRET`        | no       | (HKDF)       | Override JWT signing key. Defaults to HKDF derivation from `MCP_AUTH_TOKEN`. |
 | `MCP_OAUTH_CLIENT_ID`   | no       | `whoop-mcp-connector` | OAuth client identifier advertised by the connector. |
+| `MCP_DYNAMIC_CLIENTS` | no | `true` | Set `false` to disable dynamic client registration and retain the configured static connector. |
+| `MCP_DYNAMIC_REDIRECT_URIS` | no | (none) | Comma-separated exact HTTPS callbacks for additional trusted agents; keeps static Claude allowlist unchanged. |
 | `WHOOP_REDIRECT_URI`    | cloud    | `http://localhost:3000/callback` | Must match the redirect URI in your WHOOP app. In the cloud, `https://<your-domain>/callback`. |
 | `CALLBACK_HOST`         | cloud    | `127.0.0.1`  | Interface for the first-run OAuth callback. Set `0.0.0.0` behind a proxy, or the callback returns 502. |
 | `CALLBACK_TIMEOUT_MS`   | no       | `120000`     | How long first-run authorization waits. Raise it (e.g. `900000`) when you open the URL from deploy logs. |
@@ -875,7 +877,7 @@ The image is a stock OCI artifact and runs anywhere Docker does — Render, Clou
 Run, Kubernetes, Hetzner, etc. The only platform-specific knob is
 `MCP_TRUST_PROXY=1` whenever you sit behind a TLS-terminating proxy.
 
-### Connecting from claude.ai (OAuth 2.1 connector)
+### Connecting agents (OAuth 2.1 connector)
 
 Claude Desktop and Claude Code can use the static `MCP_AUTH_TOKEN` bearer
 directly. The **claude.ai web/mobile** clients expect an OAuth 2.1 connector
@@ -902,6 +904,30 @@ fly secrets set \
 
 In claude.ai → Settings → Connectors → Add custom connector, point it at
 `PUBLIC_URL/mcp` and supply `MCP_CONNECTOR_PASSWORD` when prompted.
+
+### Browser authorization for Codex, ChatGPT and other MCP clients
+
+Use the Streamable HTTP URL `PUBLIC_URL/mcp`. For clients that support OAuth
+Dynamic Client Registration (RFC 7591), do not enter a static bearer token: save the
+URL, initiate authentication, and enter the existing connector password on the
+server's HTTPS consent page. The WHOOP account authorization is separate and
+does not need to be repeated. Codex desktop setup alone does not establish access
+for a hosted ChatGPT Dot; verify the installed cloud plugin independently.
+
+The server advertises DCR with public PKCE clients and confidential
+`client_secret_post` clients. It accepts loopback native callbacks (only the
+port may vary after registration), official ChatGPT callback paths, and other
+HTTPS redirects listed exactly in `MCP_DYNAMIC_REDIRECT_URIS`. Unrecognized
+internet destinations are rejected. Adding a new hosted agent may require its
+exact callback URI in this allowlist; never use a wildcard or share the password
+with the agent. The existing Claude static client is preserved.
+
+Client registration grants no access. Each new OAuth grant requires the existing
+connector password, PKCE S256, the `mcp` scope and the resource binding. Signed
+client registration IDs survive a server restart as long as the signing key
+remains unchanged; confidential client secrets are derived separately. No new
+WHOOP permissions or dependencies are required. Set `MCP_DYNAMIC_CLIENTS=false`
+to disable dynamic clients, including existing dynamic OAuth tokens, and restore static-client-only mode.
 
 ## Development
 

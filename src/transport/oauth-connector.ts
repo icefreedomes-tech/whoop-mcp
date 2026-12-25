@@ -1,16 +1,16 @@
 /**
- * OAuth 2.1 connector provider for claude.ai web/mobile (Task 13c).
+ * OAuth 2.1 connector provider for trusted MCP agents.
  *
  * Implements the SDK's `OAuthServerProvider` interface. The connector lets
  * claude.ai web/mobile clients authenticate to the MCP server via OAuth 2.1
  * + PKCE S256, with a connector password as the user-facing credential.
  *
  * Architecture:
- * - One static OAuth client registered at startup (claude.ai connector).
+ * - Existing static Claude client plus signed registrations for trusted clients.
  * - Authorization codes stored in-memory with 60s TTL, one-time use.
  * - Access/refresh tokens are signed JWTs (HS256, HKDF-derived key).
- * - redirect_uri is validated as exact string match against the allowlist
- *   on BOTH `/authorize` and `/token`.
+ * - Static and hosted redirects match exactly; native loopback ports may vary.
+ *   Authorization codes remain bound to the exact redirect used in the grant.
  */
 
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -22,6 +22,7 @@ import type {
   OAuthServerProvider,
   AuthorizationParams,
 } from "@modelcontextprotocol/sdk/server/auth/provider.js";
+import { DynamicClientsStore } from "./oauth-clients.js";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
@@ -57,10 +58,12 @@ export interface ConnectorClientConfig {
   clientName?: string;
 }
 
-class StaticClientsStore implements OAuthRegisteredClientsStore {
+class ConnectorClientsStore implements OAuthRegisteredClientsStore {
   private readonly client: OAuthClientInformationFull;
+  readonly registerClient?: NonNullable<OAuthRegisteredClientsStore["registerClient"]>;
 
-  constructor(config: ConnectorClientConfig) {
+  constructor(config: ConnectorClientConfig, private readonly dynamic?: DynamicClientsStore) {
+    if (dynamic) this.registerClient = (input) => dynamic.registerClient(input);
     this.client = {
       client_id: config.clientId,
       redirect_uris: config.redirectUris,
@@ -73,7 +76,18 @@ class StaticClientsStore implements OAuthRegisteredClientsStore {
   }
 
   getClient(clientId: string): OAuthClientInformationFull | undefined {
-    return clientId === this.client.client_id ? this.client : undefined;
+    return clientId === this.client.client_id ? this.client : this.dynamic?.getClient(clientId);
+  }
+
+  isDynamic(clientId: string): boolean {
+    return clientId !== this.client.client_id && !!this.dynamic?.getClient(clientId);
+  }
+
+  allowsRedirect(clientId: string, uri: string, configured: string[]): boolean {
+    if (clientId === this.client.client_id) {
+      return isAllowedRedirectUri(uri, configured) && this.client.redirect_uris.includes(uri);
+    }
+    return this.dynamic?.allowsRedirect(clientId, uri) ?? false;
   }
 }
 
@@ -92,6 +106,9 @@ export interface OAuthConnectorOptions {
   scopes: string[];
   /** Auth code store (injectable for tests) */
   authCodeStore?: AuthCodeStore;
+  resourceUrl?: URL;
+  dynamicClients?: boolean;
+  dynamicRedirectUris?: string[];
   /** Consumed-jti store for refresh-token rotation reuse detection */
   usedJtiStore?: UsedJtiStore;
 }
@@ -101,7 +118,8 @@ export interface OAuthConnectorOptions {
 // ---------------------------------------------------------------------------
 
 export class OAuthConnectorProvider implements OAuthServerProvider {
-  private readonly _clientsStore: StaticClientsStore;
+  private readonly _clientsStore: ConnectorClientsStore;
+  private readonly _resourceUrl: URL | undefined;
   private readonly _authCodes: AuthCodeStore;
   private readonly _usedJtis: UsedJtiStore;
   private readonly _allowedRedirectUris: string[];
@@ -109,7 +127,10 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   private readonly _scopes: string[];
 
   constructor(options: OAuthConnectorOptions) {
-    this._clientsStore = new StaticClientsStore(options.client);
+    this._resourceUrl = options.resourceUrl;
+    const dynamic = options.resourceUrl && options.dynamicClients !== false
+      ? new DynamicClientsStore(options.jwtSecret, options.dynamicRedirectUris ?? []) : undefined;
+    this._clientsStore = new ConnectorClientsStore(options.client, dynamic);
     this._authCodes = options.authCodeStore ?? new AuthCodeStore();
     this._usedJtis = options.usedJtiStore ?? new UsedJtiStore();
     this._allowedRedirectUris = options.allowedRedirectUris;
@@ -146,11 +167,12 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     }
 
     // Validate redirect_uri against our allowlist
-    if (!isAllowedRedirectUri(params.redirectUri, this._allowedRedirectUris)) {
+    if (!this.allowsRedirect(_client.client_id, params.redirectUri)) {
       throw new Error(`redirect_uri not in ALLOWED_REDIRECT_URIS: ${params.redirectUri}`);
     }
 
     // Generate a one-time authorization code
+    const grant = this.resolveGrant(_client.client_id, params);
     const code = generateAuthCode();
     this._authCodes.store(code, {
       clientId: _client.client_id,
@@ -158,8 +180,8 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       codeChallengeMethod: "S256",
       redirectUri: params.redirectUri,
       state: params.state ?? "",
-      scopes: params.scopes ?? this._scopes,
-      ...(params.resource !== undefined && { resource: params.resource.toString() }),
+      scopes: grant.scopes,
+      ...(grant.resource !== undefined && { resource: grant.resource }),
     });
 
     // Build redirect URL with code (and state if provided)
@@ -170,6 +192,22 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     }
 
     res.redirect(redirectUrl.toString());
+  }
+
+  allowsRedirect(clientId: string, uri: string): boolean {
+    return this._clientsStore.allowsRedirect(clientId, uri, this._allowedRedirectUris);
+  }
+
+  private resolveGrant(clientId: string, params: AuthorizationParams): { scopes: string[]; resource?: string } {
+    if (!this._clientsStore.isDynamic(clientId)) return {
+      scopes: params.scopes ?? this._scopes, ...(params.resource && { resource: params.resource.toString() }),
+    };
+    const scopes = params.scopes?.length ? params.scopes : this._scopes;
+    if (scopes.some((scope) => !this._scopes.includes(scope))) throw new Error("Unsupported scope");
+    if (!this._resourceUrl || (params.resource && params.resource.href !== this._resourceUrl.href)) {
+      throw new Error("Incorrect resource indicator");
+    }
+    return { scopes, resource: this._resourceUrl.href };
   }
 
   /**
@@ -208,15 +246,17 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     if (redirectUri !== undefined && redirectUri !== record.redirectUri) {
       throw new Error("redirect_uri does not match the value used during /authorize");
     }
-    if (!isAllowedRedirectUri(record.redirectUri, this._allowedRedirectUris)) {
-      throw new Error("redirect_uri not in allowlist");
-    }
-
     // Code must belong to the requesting client
     if (record.clientId !== client.client_id) {
       throw new Error("Authorization code was issued to a different client");
     }
+    if (!this.allowsRedirect(client.client_id, record.redirectUri)) {
+      throw new Error("redirect_uri not in allowlist");
+    }
 
+    if (this._clientsStore.isDynamic(client.client_id) && _resource && _resource.href !== record.resource) {
+      throw new Error("resource indicator does not match the original grant");
+    }
     return this._issueTokens(client.client_id, record.scopes, record.resource);
   }
 
@@ -277,6 +317,9 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
 
     if (verified.type !== "access") {
       throw new Error("Token is not an access token");
+    }
+    if (!this._clientsStore.getClient(verified.clientId)) {
+      throw new Error("OAuth client is no longer registered");
     }
 
     const info: AuthInfo = {
@@ -414,7 +457,7 @@ function renderPasswordPage(params: Record<string, string>, error?: string): str
 <body>
   <div class="card">
     <h1>Authorize WHOOP MCP connection</h1>
-    <p>Enter the connector password to grant this client access to your WHOOP data.</p>
+    <p>Enter the connector password to grant this client read-only access to your WHOOP data. Only approve a connection you initiated.</p>
     ${errorBlock}
     <form method="POST" action="/authorize" autocomplete="off">
       ${hidden}
@@ -463,6 +506,10 @@ export interface CreateOAuthAppOptions {
   trustProxy?: boolean | number | string | string[];
   /** Pre-built provider (for tests) — overrides internal construction */
   provider?: OAuthConnectorProvider;
+  /** Opt out of trusted dynamic registration. */
+  dynamicClients?: boolean;
+  /** Extra exact HTTPS redirects for hosted agents; does not change legacy client. */
+  dynamicRedirectUris?: string[];
 }
 
 export interface CreateOAuthAppResult {
@@ -499,6 +546,9 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       allowedRedirectUris: options.allowedRedirectUris,
       jwtSecret: options.jwtSecret,
       scopes: options.scopes,
+      resourceUrl: new URL("/mcp", publicUrl),
+      ...(options.dynamicRedirectUris !== undefined && { dynamicRedirectUris: options.dynamicRedirectUris }),
+      ...(options.dynamicClients !== undefined && { dynamicClients: options.dynamicClients }),
     });
 
   const app = express();
@@ -525,13 +575,22 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
   });
 
   // GET /authorize — render password prompt with OAuth params as hidden fields
+  // Allow the registered callback origin, including the native request-time port,
+  // in the form redirect CSP. Never trust an unregistered redirect.
+  function originsFor(params: Record<string, unknown>): string[] {
+    const { client_id, redirect_uri } = params;
+    if (typeof client_id !== "string" || typeof redirect_uri !== "string"
+      || !provider.allowsRedirect(client_id, redirect_uri)) return redirectOrigins;
+    return [...new Set([...redirectOrigins, new URL(redirect_uri).origin])];
+  }
+
   app.get("/authorize", authorizeLimiter, (req: Request, res: Response) => {
     const params: Record<string, string> = {};
     for (const k of AUTHORIZE_PARAMS) {
       const v = req.query[k];
       if (typeof v === "string") params[k] = v;
     }
-    applyAuthorizePageHeaders(res, redirectOrigins);
+    applyAuthorizePageHeaders(res, originsFor(params));
     res.status(200).send(renderPasswordPage(params));
   });
 
@@ -550,7 +609,7 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
           const v = body[k];
           if (typeof v === "string") params[k] = v;
         }
-        applyAuthorizePageHeaders(res, redirectOrigins);
+        applyAuthorizePageHeaders(res, originsFor(params));
         res.status(401).send(renderPasswordPage(params, "Incorrect password. Try again."));
         return;
       }
@@ -586,6 +645,7 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       provider,
       issuerUrl: publicUrl,
       resourceServerUrl,
+      scopesSupported: options.scopes,
       authorizationOptions: { rateLimit: false },
       tokenOptions: { rateLimit: false },
     })

@@ -219,6 +219,8 @@ export async function main(): Promise<void> {
           clientName: "WHOOP MCP Connector",
           redirectUris: parseAllowedRedirectUris(allowedRedirectUris),
         },
+        dynamicClients: process.env.MCP_DYNAMIC_CLIENTS !== "false",
+        dynamicRedirectUris: parseAllowedRedirectUris(process.env.MCP_DYNAMIC_REDIRECT_URIS),
         trustProxy: trustProxy ? 1 : false,
       });
       oauthHandler = oauthApp.app as unknown as (
