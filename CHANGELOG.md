@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- `get_recovery_collection` orders the records of a page by the night they belong to, newest first. WHOOP orders them by signed cycle id, so once ids turned negative the oldest night of a page could come first. This takes one more request for the sleeps of that page.
+- `get_today` asks for a recovery by its cycle when the first page does not hold it.
 - Calls sent together no longer fail: five run at a time, twenty more wait for up to 30 seconds, and only then comes a 503 with `Retry-After`. Standing streams have a limit of their own and take no place from calls. A client that hung up while its token was checked kept its place for good.
 - A page cursor that WHOOP hands out twice ends the reading and is reported as truncated, and a record served on two pages is counted once.
 - `get_today`, `get_baselines`, `get_sleep_debt` and `get_daily_metrics` report WHOOP's own error when nothing can be read. A WHOOP outage used to say "Check your internet connection".

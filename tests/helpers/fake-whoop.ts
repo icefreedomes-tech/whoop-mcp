@@ -6,7 +6,8 @@
  * 2026-12-25: collections are sorted newest first, `start` and `end` keep the
  * records that overlap the range, a page holds 10 records unless `limit` says
  * otherwise (25 at most). Observed live: the last page carries
- * `next_token: null`, and a bound without an offset is answered with 404.
+ * `next_token: null`, a bound without an offset is answered with 404, and the
+ * recoveries of one page stand by signed cycle id, not by date.
  */
 
 import { WhoopApiError, type WhoopClient } from "../../src/api/client.js";
@@ -109,8 +110,10 @@ function answer(world: WhoopWorld, path: string, now: Date): unknown {
       return BODY;
     case "/v2/cycle":
       return page(world.cycles, itself, url.searchParams, now);
-    case "/v2/recovery":
-      return page(world.recoveries, sleepOf, url.searchParams, now);
+    case "/v2/recovery": {
+      const { records, next_token } = page(world.recoveries, sleepOf, url.searchParams, now);
+      return { records: records.sort((a, b) => b.cycle_id - a.cycle_id), next_token };
+    }
     case "/v2/activity/sleep":
       return page(world.sleeps, itself, url.searchParams, now);
     case "/v2/activity/workout":

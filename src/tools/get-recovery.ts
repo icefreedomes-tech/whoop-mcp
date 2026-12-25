@@ -2,7 +2,8 @@
  * Tool: get_recovery_collection
  *
  * Fetches paginated recovery scores for a date range.
- * Returns HRV, resting heart rate, SpO2, and skin temp for each day.
+ * Returns HRV, resting heart rate, SpO2, and skin temp for each day,
+ * the newest night of the page first.
  */
 
 import type { WhoopClient } from "../api/client.js";
@@ -10,6 +11,7 @@ import type { RecoveryCollection } from "../api/types.js";
 import { ENDPOINT_RECOVERY } from "../api/endpoints.js";
 import { buildCollectionQuery } from "./collection-utils.js";
 import type { CollectionParams } from "./collection-utils.js";
+import { newestNightFirst } from "./recovery-order.js";
 
 /**
  * Get recovery scores for a date range.
@@ -23,5 +25,7 @@ export async function getRecoveryCollection(
   params: CollectionParams
 ): Promise<RecoveryCollection> {
   const query = buildCollectionQuery(params);
-  return client.get<RecoveryCollection>(`${ENDPOINT_RECOVERY}${query}`);
+  const page = await client.get<RecoveryCollection>(`${ENDPOINT_RECOVERY}${query}`);
+  if (!Array.isArray(page?.records)) return page;
+  return { ...page, records: await newestNightFirst(client, page.records) };
 }

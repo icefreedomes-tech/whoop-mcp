@@ -1,7 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { getRecoveryCollection } from "../../src/tools/get-recovery.js";
 import type { RecoveryCollection } from "../../src/api/types.js";
 import { ENDPOINT_RECOVERY } from "../../src/api/endpoints.js";
+import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
+import { GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
 import { createMockClient } from "../helpers/mock-client.js";
 
 // ---------------------------------------------------------------------------
@@ -143,5 +145,120 @@ describe("getRecoveryCollection", () => {
     await expect(getRecoveryCollection(client, {})).rejects.toThrow(
       "WHOOP API error: 429 Too Many Requests"
     );
+  });
+});
+
+// Seen live on 2026-12-25: cycle ids had turned negative, WHOOP sorted a page of
+// twelve by signed id, and the oldest night came first.
+describe("order of a page of recoveries", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: GOLDEN_NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function spied(world: WhoopWorld): { get: ReturnType<typeof vi.fn>; paths: () => string[] } {
+    const get = vi.fn(createFakeWhoop(world).get);
+    return { get, paths: () => get.mock.calls.map(([path]) => String(path)) };
+  }
+
+  /** Days on which the nights of these recoveries ended. */
+  function wakeTimes(world: WhoopWorld, page: RecoveryCollection): string[] {
+    const ends = new Map(world.sleeps.map((sleep) => [sleep.id, sleep.end]));
+    return page.records.map((record) => ends.get(record.sleep_id)!);
+  }
+
+  const newestFirst = (times: string[]): string[] => [...times].sort().reverse();
+
+  it("follows the nights where the cycle ids change their sign", async () => {
+    const world = regularWorld();
+    const page = await getRecoveryCollection(createFakeWhoop(world), { limit: 12 });
+
+    const times = wakeTimes(world, page);
+    expect(page.records.some((record) => record.cycle_id > 0)).toBe(true);
+    expect(page.records.some((record) => record.cycle_id < 0)).toBe(true);
+    expect(times).toEqual(newestFirst(times));
+    expect(page.next_token).toBe("12");
+  });
+
+  it("reads the sleeps of the page together, and none for a single record", async () => {
+    const page = spied(regularWorld());
+    await getRecoveryCollection({ get: page.get }, { limit: 12 });
+    expect(page.paths().map((path) => path.split("?")[0])).toEqual([
+      "/v2/recovery",
+      "/v2/activity/sleep",
+    ]);
+
+    const single = spied(regularWorld());
+    await getRecoveryCollection({ get: single.get }, { limit: 1 });
+    expect(single.paths()).toHaveLength(1);
+  });
+
+  it("goes by the night, not by when WHOOP wrote or rescored the recovery", async () => {
+    const world = regularWorld();
+    const [latest, , older] = world.recoveries;
+    latest!.created_at = "2026-04-10T08:00:00.000Z";
+    older!.updated_at = "2026-04-15T12:59:00.000Z";
+
+    const page = await getRecoveryCollection(createFakeWhoop(world), { limit: 4 });
+
+    const times = wakeTimes(world, page);
+    expect(times).toEqual(newestFirst(times));
+  });
+
+  it("asks by id for a night that was synced long after it was slept", async () => {
+    const world = regularWorld();
+    const late = world.recoveries.slice(0, 3);
+    for (const record of late) record.created_at = "2026-04-25T08:00:00.000Z";
+    world.recoveries = late;
+    const { get, paths } = spied(world);
+
+    const page = await getRecoveryCollection({ get }, {});
+
+    const times = wakeTimes(world, page);
+    expect(times).toEqual(newestFirst(times));
+    expect(paths().filter((path) => path.startsWith("/v2/activity/sleep/"))).toHaveLength(3);
+  });
+
+  it("puts a recovery without a readable sleep after the dated ones", async () => {
+    const world = regularWorld();
+    const lost = world.recoveries[0]!;
+    const { get } = spied(world);
+    const page = await getRecoveryCollection(
+      {
+        get: async <T>(path: string): Promise<T> => {
+          const answer = (await get(path)) as { records?: Array<{ id?: string }> };
+          if (path.includes(lost.sleep_id)) throw new Error("gone");
+          if (path.startsWith("/v2/activity/sleep?"))
+            answer.records = answer.records?.filter((sleep) => sleep.id !== lost.sleep_id);
+          return answer as T;
+        },
+      },
+      { limit: 12 }
+    );
+
+    expect(page.records).toHaveLength(12);
+    expect(page.records.at(-1)).toEqual(lost);
+    const times = wakeTimes(world, page).slice(0, -1);
+    expect(times).toEqual(newestFirst(times));
+  });
+
+  it("still answers, in WHOOP's order, when the sleeps cannot be read", async () => {
+    const world = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
+    const { get, paths } = spied(world);
+
+    const page = await getRecoveryCollection({ get }, { limit: 12 });
+
+    const ids = page.records.map((record) => record.cycle_id);
+    expect(ids).toEqual([...ids].sort((left, right) => right - left));
+    expect(paths().filter((path) => path.startsWith("/v2/activity/sleep/"))).toEqual([]);
+  });
+
+  it("leaves a page it cannot read to the output contract", async () => {
+    const broken = { records: [{ cycle_id: 1 }, null], next_token: null };
+
+    expect(await getRecoveryCollection(createMockClient(broken), {})).toEqual(broken);
+    expect(await getRecoveryCollection(createMockClient({}), {})).toEqual({});
   });
 });

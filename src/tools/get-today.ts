@@ -7,7 +7,7 @@
  */
 
 import { z } from "zod";
-import type { WhoopClient } from "../api/client.js";
+import { WhoopApiError, type WhoopClient } from "../api/client.js";
 import {
   ENDPOINT_CYCLE,
   ENDPOINT_RECOVERY,
@@ -219,6 +219,59 @@ function chooseNight({ days, today }: RecordedDays): { current?: CycleDay; earli
   return current ? { current } : { earlier: nights[0] };
 }
 
+/** Cycles on show whose recovery was not on the first page. */
+function cyclesWithoutRecovery(recorded: RecordedDays): number[] {
+  const { current, earlier } = chooseNight(recorded);
+  const shown = current ? [current] : [recorded.days[0], earlier];
+  const ids = shown.flatMap((day) => (day && !day.recovery ? [day.cycleId] : []));
+  return [...new Set(ids)];
+}
+
+/**
+ * Ask for the recoveries of these cycles one by one and add them to the source.
+ * WHOOP does not promise the order of a page, so one that is missing there is
+ * not yet missing.
+ */
+async function addRecoveries(
+  client: WhoopClient,
+  { records, quality }: Sources["recovery"],
+  cycleIds: number[]
+): Promise<void> {
+  await Promise.all(
+    cycleIds.map(async (id) => {
+      try {
+        const record = await client.get<unknown>(`${ENDPOINT_CYCLE}/${id}/recovery`, {
+          cache: true,
+          ttlMs: DYNAMIC_TTL_MS,
+        });
+        const recovery = recoveryRecordSchema.safeParse(record);
+        if (recovery.success) {
+          quality.records_fetched++;
+          records.push(recovery.data);
+          // Not counted as excluded: the page may have held the same broken record.
+        } else quality.status = "invalid";
+      } catch (error: unknown) {
+        const none = error instanceof WhoopApiError && error.statusCode === 404;
+        if (!none) quality.status = "fetch_failed";
+      }
+    })
+  );
+}
+
+/** The recorded days, with every recovery that is about to be shown. */
+async function completeDays(
+  client: WhoopClient,
+  sources: Sources,
+  now: Date
+): Promise<RecordedDays> {
+  const recorded = recordedDays(sources, now);
+  if (sources.recovery.error) return recorded;
+  const missing = cyclesWithoutRecovery(recorded);
+  if (!missing.length) return recorded;
+  await addRecoveries(client, sources.recovery, missing);
+  return recordedDays(sources, now);
+}
+
 function latestWorkout(workouts: WorkoutRecord[], now: Date): WorkoutRecord | undefined {
   return workouts
     .filter((record) => hasEnded(record, now))
@@ -249,7 +302,8 @@ function settle<T extends Scorable>(
   passedOver = false
 ): T | undefined {
   if (!chosen) {
-    if (passedOver) quality.status = "stale";
+    // A source that failed or broke its format says so itself.
+    if (passedOver && quality.status === "missing") quality.status = "stale";
     return undefined;
   }
   const [record] = parseRecords([chosen], schema, quality);
@@ -401,7 +455,7 @@ export async function getToday(
   if ([recovery, sleep, cycle].every(({ quality }) => quality.status === "fetch_failed"))
     throw cycle.error;
 
-  const recorded = recordedDays(sources, now);
+  const recorded = await completeDays(client, sources, now);
   const newest = recorded.days[0]?.cycle;
   const open = newest && isCurrentCycle(newest, now) ? newest : undefined;
   const { current, earlier } = chooseNight(recorded);

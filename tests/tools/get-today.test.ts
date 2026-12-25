@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { WhoopClient } from "../../src/api/client.js";
+import { WhoopApiError, type WhoopClient } from "../../src/api/client.js";
 import { getToday } from "../../src/tools/get-today.js";
 import type { Recovery, Sleep, Cycle, Workout } from "../../src/api/types.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
@@ -960,5 +960,138 @@ describe("getToday around midnight", () => {
     expect(result.recovery).toBeNull();
     expect(result.last_recorded_night?.date).toMatch(/^2026-04-(0\d|1[0-3])$/);
     expect(result.last_recorded_night?.recovery).not.toBeNull();
+  });
+});
+
+// The first page is not promised to hold the recovery of the cycle on show.
+describe("get_today and a recovery that is not on the first page", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: GOLDEN_NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const LATEST = "/v2/cycle/-5000/recovery";
+
+  /** An account whose recovery pages leave some cycles out. */
+  function withoutOnPage(
+    world: WhoopWorld,
+    hidden: number[],
+    byCycle?: (path: string) => unknown
+  ): { client: WhoopClient; asked: string[] } {
+    const whoop = createFakeWhoop(world);
+    const asked: string[] = [];
+    const get = async <T>(path: string): Promise<T> => {
+      if (/^\/v2\/cycle\/-?\d+\/recovery$/.test(path)) {
+        asked.push(path);
+        if (byCycle) return byCycle(path) as T;
+      }
+      const answer = await whoop.get<{ records: Recovery[] }>(path);
+      if (path.startsWith("/v2/recovery"))
+        answer.records = answer.records.filter((record) => !hidden.includes(record.cycle_id));
+      return answer as T;
+    };
+    return { client: { get }, asked };
+  }
+
+  it("asks for it by its cycle", async () => {
+    const expected = await getToday(createFakeWhoop(regularWorld()), GOLDEN_NOW);
+    const { client, asked } = withoutOnPage(regularWorld(), [-5000]);
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(asked).toEqual([LATEST]);
+    expect(today).toEqual(expected);
+    expect(today.recovery).not.toBeNull();
+  });
+
+  it("does not ask when the page holds it", async () => {
+    const { client, asked } = withoutOnPage(regularWorld(), []);
+
+    await getToday(client, GOLDEN_NOW);
+
+    expect(asked).toEqual([]);
+  });
+
+  it("takes a 404 as no recovery yet, not as a failure", async () => {
+    const world = regularWorld();
+    world.recoveries = world.recoveries.filter((record) => record.cycle_id !== -5000);
+    const { client, asked } = withoutOnPage(world, []);
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(asked).toEqual([LATEST]);
+    expect(today.recovery).toBeNull();
+    expect(today.data_quality.sources.recovery!.status).toBe("missing");
+  });
+
+  it("says so when asking fails", async () => {
+    const { client } = withoutOnPage(regularWorld(), [-5000], () => {
+      throw new WhoopApiError(500, "Internal Server Error", null);
+    });
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(today.recovery).toBeNull();
+    expect(today.sleep).not.toBeNull();
+    expect(today.data_quality.sources.recovery!.status).toBe("fetch_failed");
+    expect(today.summary).toContain("recovery: fetch_failed");
+  });
+
+  it("says so too when only an earlier recovery is known", async () => {
+    const world = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
+    const { client } = withoutOnPage(world, [-5000], () => {
+      throw new WhoopApiError(500, "Internal Server Error", null);
+    });
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(today.recovery).toBeNull();
+    expect(today.last_recorded_night?.recovery).not.toBeNull();
+    expect(today.data_quality.sources.recovery!.status).toBe("fetch_failed");
+  });
+
+  it("does not show an answer that is not a recovery", async () => {
+    const { client } = withoutOnPage(regularWorld(), [-5000], () => ({ cycle_id: -5000 }));
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(today.recovery).toBeNull();
+    expect(today.data_quality.sources.recovery!.status).toBe("invalid");
+  });
+
+  it("asks for the open cycle too when no sleep could be read", async () => {
+    const world = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
+    const expected = await getToday(createFakeWhoop(world), GOLDEN_NOW);
+    const { client, asked } = withoutOnPage(world, [-5000]);
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(asked).toEqual([LATEST]);
+    expect(today).toEqual(expected);
+    expect(today.recovery).not.toBeNull();
+  });
+
+  it("asks for the last recorded night while none has ended today", async () => {
+    const world = bandOffWorld();
+    const expected = await getToday(createFakeWhoop(world), GOLDEN_NOW);
+    const night = expected.last_recorded_night!;
+    const cycle = world.sleeps.find((sleep) => sleep.end.startsWith(night.date) && !sleep.nap)!;
+    const { client, asked } = withoutOnPage(world, [cycle.cycle_id]);
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(asked).toContain(`/v2/cycle/${cycle.cycle_id}/recovery`);
+    expect(today.last_recorded_night).toEqual(night);
+  });
+
+  it("does not ask one by one while recoveries cannot be read at all", async () => {
+    const { client, asked } = withoutOnPage({ ...regularWorld(), outages: ["/v2/recovery"] }, []);
+
+    const today = await getToday(client, GOLDEN_NOW);
+
+    expect(asked).toEqual([]);
+    expect(today.data_quality.sources.recovery!.status).toBe("fetch_failed");
   });
 });
