@@ -13,6 +13,9 @@ import { buildCollectionQuery } from "./collection-utils.js";
 import type { CollectionParams } from "./collection-utils.js";
 import { newestNightFirst } from "./recovery-order.js";
 
+/** A page of recoveries, with a warning when its order is not complete. */
+export type OrderedRecoveries = RecoveryCollection & { warnings?: string[] };
+
 /**
  * Get recovery scores for a date range.
  *
@@ -23,9 +26,12 @@ import { newestNightFirst } from "./recovery-order.js";
 export async function getRecoveryCollection(
   client: WhoopClient,
   params: CollectionParams
-): Promise<RecoveryCollection> {
+): Promise<OrderedRecoveries> {
   const query = buildCollectionQuery(params);
   const page = await client.get<RecoveryCollection>(`${ENDPOINT_RECOVERY}${query}`);
   if (!Array.isArray(page?.records)) return page;
-  return { ...page, records: await newestNightFirst(client, page.records) };
+  const { records, undated } = await newestNightFirst(client, page.records);
+  if (!undated) return { ...page, records };
+  const warning = `The nights of ${undated} of ${records.length} records are unknown, because their sleeps could not be read. Those records stand last, in WHOOP's own order, which is not by night.`;
+  return { ...page, records, warnings: [warning] };
 }

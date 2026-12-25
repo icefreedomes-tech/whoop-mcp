@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { getRecoveryCollection } from "../../src/tools/get-recovery.js";
-import type { RecoveryCollection } from "../../src/api/types.js";
+import {
+  getRecoveryCollection,
+  type OrderedRecoveries as RecoveryCollection,
+} from "../../src/tools/get-recovery.js";
+import { WhoopApiError } from "../../src/api/errors.js";
 import { ENDPOINT_RECOVERY } from "../../src/api/endpoints.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import { GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
@@ -180,6 +183,7 @@ describe("order of a page of recoveries", () => {
     expect(page.records.some((record) => record.cycle_id < 0)).toBe(true);
     expect(times).toEqual(newestFirst(times));
     expect(page.next_token).toBe("12");
+    expect(page).not.toHaveProperty("warnings");
   });
 
   it("reads the sleeps of the page together, and none for a single record", async () => {
@@ -221,6 +225,57 @@ describe("order of a page of recoveries", () => {
     expect(paths().filter((path) => path.startsWith("/v2/activity/sleep/"))).toHaveLength(3);
   });
 
+  /** A page whose nights all have to be asked for by id; `answer` gives each of them. */
+  async function askedOneByOne(
+    answer: (sleep: { id: string; end: string }) => Promise<unknown>
+  ): Promise<{ page: RecoveryCollection; asked: string[]; most: number }> {
+    const world = regularWorld();
+    world.recoveries = world.recoveries.slice(0, 12);
+    for (const record of world.recoveries) record.created_at = "2026-04-25T08:00:00.000Z";
+    const { get } = createFakeWhoop(world);
+    const asked: string[] = [];
+    let [running, most] = [0, 0];
+    const page = await getRecoveryCollection(
+      {
+        get: async <T>(path: string): Promise<T> => {
+          if (!path.startsWith("/v2/activity/sleep/")) return get<T>(path);
+          asked.push(path);
+          most = Math.max(most, ++running);
+          await new Promise((resolve) => setImmediate(resolve));
+          const sleep = await get<{ id: string; end: string }>(path);
+          return (await answer(sleep).finally(() => running--)) as T;
+        },
+      },
+      { limit: 12 }
+    );
+    return { page, asked, most };
+  }
+
+  it("asks for a few nights at a time, and for each of them", async () => {
+    const { page, asked, most } = await askedOneByOne(async (sleep) => sleep);
+    expect(new Set(asked).size).toBe(12);
+    expect(asked).toHaveLength(12);
+    expect(most).toBe(4);
+    expect(page).not.toHaveProperty("warnings");
+  });
+
+  it("does not go on asking once WHOOP fails", async () => {
+    const { page, asked } = await askedOneByOne(() => Promise.reject(new Error("down")));
+    expect(asked).toHaveLength(4);
+    expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 12 of 12 records/)]);
+  });
+
+  it("goes on after a night that is gone or cannot be read", async () => {
+    let count = 0;
+    const { page, asked } = await askedOneByOne(async (sleep) => {
+      count++;
+      if (count === 1) throw new WhoopApiError(404, "Not Found", null);
+      return count === 2 ? { ...sleep, end: "never" } : sleep;
+    });
+    expect(asked).toHaveLength(12);
+    expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 2 of 12 records/)]);
+  });
+
   it("puts a recovery without a readable sleep after the dated ones", async () => {
     const world = regularWorld();
     const lost = world.recoveries[0]!;
@@ -240,6 +295,7 @@ describe("order of a page of recoveries", () => {
 
     expect(page.records).toHaveLength(12);
     expect(page.records.at(-1)).toEqual(lost);
+    expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 1 of 12 records/)]);
     const times = wakeTimes(world, page).slice(0, -1);
     expect(times).toEqual(newestFirst(times));
   });
@@ -252,6 +308,7 @@ describe("order of a page of recoveries", () => {
 
     const ids = page.records.map((record) => record.cycle_id);
     expect(ids).toEqual([...ids].sort((left, right) => right - left));
+    expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 12 of 12 records/)]);
     expect(paths().filter((path) => path.startsWith("/v2/activity/sleep/"))).toEqual([]);
   });
 

@@ -32,7 +32,9 @@ export const outputSchemas: Record<string, z.ZodObject> = {
   get_body_measurement: z
     .object({ height_meter: number, weight_kilogram: number, max_heart_rate: number })
     .passthrough(),
-  get_recovery_collection: collection(recoveryRecordSchema),
+  get_recovery_collection: collection(recoveryRecordSchema).extend({
+    warnings: z.array(z.string()).optional(),
+  }),
   get_sleep_collection: collection(sleepRecordSchema),
   get_workout_collection: collection(workoutRecordSchema),
   get_cycle_collection: collection(cycleRecordSchema),
