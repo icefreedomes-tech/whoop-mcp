@@ -3,6 +3,7 @@
  * tools together, five answered and four were refused with 503.
  */
 
+import { request } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -199,24 +200,23 @@ describe("many calls at once over HTTP", () => {
     }
   );
 
-  it("closes without waiting for the calls in the line", async () => {
-    const tool = slowTool();
+  it("answers the calls in the line at once when it closes", async () => {
     const { http, url } = await serve({
-      createMcpServer: tool.createMcpServer,
+      createMcpServer: slowTool().createMcpServer,
       maxConnections: 1,
     });
-    const client = await connect(url);
-    const first = client.callTool({ name: "slow" }).catch(() => "closed");
-    await until(() => tool.running() === 1);
+    // A body that never ends holds the only place.
+    const endless = request(url, { method: "POST", headers: AUTH });
+    endless.on("error", () => {});
+    endless.write("{");
+    await new Promise((resolve) => setTimeout(resolve, 50));
     const waiting = fetch(url, { method: "POST", headers: AUTH, body: "{}" });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     open.length = 0;
     const closed = http.close();
     expect((await waiting).status).toBe(503);
-    tool.finish();
-    await client.close();
-    await first;
+    endless.destroy();
     await closed;
   });
 });
