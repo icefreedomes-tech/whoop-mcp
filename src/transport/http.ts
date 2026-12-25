@@ -365,6 +365,16 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   const sessions = createMcpSessions(createMcpServer, options);
   const noteOrigin = createOriginWatch(allowedOrigins, logger);
 
+  function sendUnauthorized(res: ServerResponse): void {
+    if (options.resourceMetadataUrl) {
+      res.setHeader(
+        "WWW-Authenticate",
+        `Bearer resource_metadata="${options.resourceMetadataUrl}"`
+      );
+    }
+    sendJson(res, 401, { error: "Unauthorized" });
+  }
+
   function sessionIdOf(req: IncomingMessage): string | undefined {
     const raw = req.headers["mcp-session-id"];
     if (typeof raw === "string") return raw.length > 0 ? raw : undefined;
@@ -431,13 +441,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
       const token = extractBearerToken(req);
       const holder = await holderOf(token);
       if (!token || holder === undefined) {
-        if (options.resourceMetadataUrl) {
-          res.setHeader(
-            "WWW-Authenticate",
-            `Bearer resource_metadata="${options.resourceMetadataUrl}"`
-          );
-        }
-        sendJson(res, 401, { error: "Unauthorized" });
+        sendUnauthorized(res);
         return;
       }
 
@@ -484,6 +488,12 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
           sendJson(res, 400, { error: "Bad Request", message: "Invalid JSON body" });
           return;
         }
+      }
+
+      // The connection may have ended while the call waited or its body arrived
+      if ((await holderOf(token)) !== holder) {
+        sendUnauthorized(res);
+        return;
       }
 
       // Route to the session named by the header, or open one on initialize

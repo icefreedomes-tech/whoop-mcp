@@ -23,7 +23,10 @@ export function createMcpSessions(
     body?: unknown,
     holder?: string
   ) => Promise<void>;
-  /** End the sessions of one holder, with everything that still runs in them. */
+  /**
+   * End the sessions of one holder, with everything that still runs in them,
+   * and open none for it from now on, not even one that is being set up.
+   */
   closeOf: (holder: string) => Promise<void>;
   close: () => Promise<void>;
 } {
@@ -40,6 +43,8 @@ export function createMcpSessions(
     active: number;
   };
   const sessions = new Map<string, Session>();
+  /** Holders that were closed. Their ids never come back. */
+  const ended = new Set<string>();
   let pending = 0;
   let closed = false;
 
@@ -55,6 +60,12 @@ export function createMcpSessions(
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
   }
 
+  function refuseEnded(res: ServerResponse, holder: string): boolean {
+    if (!ended.has(holder)) return false;
+    error(res, 401, "This connection has ended. Authorize again.");
+    return true;
+  }
+
   async function handle(
     req: IncomingMessage,
     res: ServerResponse,
@@ -65,9 +76,11 @@ export function createMcpSessions(
       error(res, 503, "Server is shutting down.");
       return;
     }
+    if (refuseEnded(res, holder)) return;
     const now = Date.now();
+    // Not awaited: the holder could end before its session is on record
     for (const session of [...sessions.values()]) {
-      if (session.active === 0 && now - session.lastUsed >= idleMs) await dispose(session);
+      if (session.active === 0 && now - session.lastUsed >= idleMs) void dispose(session);
     }
     const rawId = req.headers["mcp-session-id"];
     const id = Array.isArray(rawId) ? rawId[0] : rawId;
@@ -103,7 +116,7 @@ export function createMcpSessions(
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (sessionId) => {
-          if (session && !closed) sessions.set(sessionId, session);
+          if (session && !closed && !ended.has(holder)) sessions.set(sessionId, session);
         },
       });
       session = { server, transport, holder, lastUsed: now, active: 1 };
@@ -111,6 +124,7 @@ export function createMcpSessions(
         if (transport.sessionId) sessions.delete(transport.sessionId);
       };
       await server.connect(transport);
+      if (refuseEnded(res, holder)) return;
       await transport.handleRequest(req, res, body);
     } finally {
       pending--;
@@ -128,6 +142,7 @@ export function createMcpSessions(
     has: (id) => sessions.has(id),
     handle,
     closeOf: async (holder) => {
+      ended.add(holder);
       const own = [...sessions.values()].filter((session) => session.holder === holder);
       await Promise.all(own.map(dispose));
     },
