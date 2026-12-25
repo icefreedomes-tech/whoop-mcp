@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A WHOOP outage no longer starts a new authorization. The server starts with the last known token and refreshes it once WHOOP is back. Only a refusal by WHOOP itself asks for consent; wrong client credentials are named as such.
 - Refreshing asks for `offline` access, as WHOOP documents, and gives up after 60 seconds. The token file is on the disk before it replaces the old one.
 - Errors say what is known: "check your internet connection" is gone, and during an outage nobody is sent to reconnect. An answer that breaks off counts as a network error.
+- A read that WHOOP answers with a 5xx is repeated once, a second later.
 - `get_recovery_collection` orders the records of a page by the night they belong to, newest first. WHOOP orders them by signed cycle id, so once ids turned negative the oldest night of a page could come first. This takes one more request for the sleeps of that page.
 - `get_today` asks for a recovery by its cycle when the first page does not hold it.
 - Calls sent together no longer fail: five run at a time, twenty more wait for up to 30 seconds, and only then comes a 503 with `Retry-After`. Standing streams have a limit of their own and take no place from calls. A client that hung up while its token was checked kept its place for good.

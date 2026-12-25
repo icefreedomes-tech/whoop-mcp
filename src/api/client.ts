@@ -63,6 +63,9 @@ const MAX_RETRIES = 3;
 /** Base delay in milliseconds for exponential backoff (1s, 2s, 4s) */
 const BASE_RETRY_DELAY_MS = 1000;
 
+/** Pause before the one repeat of a read that WHOOP answered with 5xx */
+const SERVER_ERROR_RETRY_MS = 1000;
+
 /** Default request timeout in milliseconds (30 seconds) */
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -130,8 +133,8 @@ export function cacheKey(path: string): string {
  * Create a WHOOP API client.
  *
  * The client prepends the base URL to all paths, injects the Bearer token,
- * parses JSON responses, retries 429 rate limit responses with backoff,
- * and throws typed errors for non-2xx status codes.
+ * parses JSON responses, retries 429 rate limit responses with backoff and
+ * 5xx responses once, and throws typed errors for non-2xx status codes.
  */
 export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
   const baseUrl = options.baseUrl ?? WHOOP_API_BASE_URL;
@@ -236,6 +239,7 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
     const url = `${baseUrl}${path}`;
     let attempt = 0;
     let refreshed = false;
+    let repeated = false;
     for (;;) {
       const currentToken = accessToken;
       const response = await doFetch(url, currentToken);
@@ -251,6 +255,16 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
 
       const body = await parseErrorBody(response);
       const apiError = new WhoopApiError(response.status, response.statusText, body);
+
+      if (response.status >= 500 && !repeated) {
+        repeated = true;
+        logger?.warn(
+          "whoop api failed, reading once more",
+          logExtras({ url, status: response.status })
+        );
+        await delay(SERVER_ERROR_RETRY_MS);
+        continue;
+      }
 
       // 429: wait as long as WHOOP says
       if (response.status === 429 && attempt < MAX_RETRIES) {

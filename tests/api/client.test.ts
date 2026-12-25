@@ -467,6 +467,48 @@ describe("createWhoopClient", () => {
     });
   });
 
+  describe("get (5xx retry)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const failing = {
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      text: () => Promise.resolve(""),
+    };
+
+    it("repeats a read once, a second after WHOOP failed", async () => {
+      mockFetch
+        .mockResolvedValueOnce(failing)
+        .mockResolvedValueOnce(mockJsonResponse({ records: [] }));
+      const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
+
+      const answer = client.get("/v2/recovery");
+      await vi.advanceTimersByTimeAsync(999);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(await answer).toEqual({ records: [] });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("gives up after that one repeat", async () => {
+      mockFetch.mockResolvedValue(failing);
+      const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
+
+      const failure = client.get("/v2/recovery").catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(await failure).toMatchObject({ name: "WhoopApiError", statusCode: 503 });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("get (an answer that breaks off)", () => {
     it("is told apart from a fault of this server", async () => {
       const cut = new TypeError("terminated");
