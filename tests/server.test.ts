@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createWhoopServer } from "../src/server.js";
 import type { WhoopClient } from "../src/api/client.js";
 import { WhoopApiError, WhoopNetworkError, WhoopAuthError } from "../src/api/client.js";
+import { WhoopTokenError } from "../src/api/errors.js";
 import type {
   UserProfile,
   BodyMeasurement,
@@ -712,6 +713,22 @@ describe("createWhoopServer (error handling)", () => {
       const [{ text }] = result.content as Array<{ text: string }>;
       expect(text).toContain("Try again in a few minutes");
       expect(text).not.toMatch(/setup|reconnect/);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("names the settings to check when WHOOP rejects the request itself", async () => {
+    const rejected = new WhoopTokenError("Token refresh failed (400): details", "misconfigured");
+    const { client: errClient, cleanup } = await createErrorServer(new WhoopAuthError(rejected));
+
+    try {
+      const result = await errClient.callTool({ name: "get_profile", arguments: {} });
+
+      expect(result.isError).toBe(true);
+      const [{ text }] = result.content as Array<{ text: string }>;
+      expect(text).toContain("WHOOP_CLIENT_ID");
+      expect(text).not.toContain("details");
     } finally {
       await cleanup();
     }

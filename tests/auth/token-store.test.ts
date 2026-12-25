@@ -337,13 +337,11 @@ describe("loadTokens", () => {
     expect(loaded).toBeNull();
   });
 
-  it("returns null when refresh_token is an empty string", async () => {
-    const { writeFile } = await import("node:fs/promises");
-    const invalid = { access_token: "a", refresh_token: "", expires_at: 123, token_type: "Bearer" };
-    await writeFile(join(tempDir, "tokens.json"), JSON.stringify(invalid), "utf-8");
-
-    const loaded = await loadTokens(tempDir);
-    expect(loaded).toBeNull();
+  // WHOOP gave no new refresh token: the access token still works until it runs out.
+  it("keeps an access token that has no refresh token", async () => {
+    const last = { access_token: "a", refresh_token: "", expires_at: 123, token_type: "Bearer" };
+    await saveTokens(last, tempDir);
+    expect(await loadTokens(tempDir)).toEqual(last);
   });
 });
 

@@ -8,7 +8,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { WhoopClient } from "./api/client.js";
-import { isWhoopOutage, WhoopApiError, WhoopNetworkError, WhoopAuthError } from "./api/errors.js";
+import { WhoopApiError, WhoopNetworkError, WhoopAuthError } from "./api/errors.js";
 import { getProfile } from "./tools/get-profile.js";
 import { getBodyMeasurement } from "./tools/get-body-measurement.js";
 import { getRecoveryCollection } from "./tools/get-recovery.js";
@@ -161,9 +161,9 @@ function errorResponse(error: unknown): {
         ? `WHOOP API returned ${status}: no matching record, or WHOOP rejected the request parameters. Check the IDs and dates rather than retrying.`
         : `WHOOP API returned ${status}. Retry later or verify authorization.`;
   } else if (error instanceof WhoopAuthError) {
-    message = isWhoopOutage(error.cause)
-      ? error.message
-      : "WHOOP authentication failed. Run setup --verify to reconnect.";
+    message = error.needsConsent
+      ? "WHOOP authentication failed. Run setup --verify to reconnect."
+      : error.message;
   } else if (error instanceof WhoopNetworkError) {
     message = error.message;
   } else if (error instanceof InvalidDateExpression) {

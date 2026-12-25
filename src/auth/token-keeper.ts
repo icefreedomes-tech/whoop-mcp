@@ -73,6 +73,11 @@ export function createTokenKeeper({ load, save, logger }: TokenStorage): TokenKe
     load: async () => waiting ?? (await load()),
     keep: (tokens) => {
       waiting = tokens;
+      if (!tokens.refresh_token) {
+        logger?.error("whoop sent no new refresh token, a new authorization is needed", {
+          accessUntil: new Date(tokens.expires_at).toISOString(),
+        });
+      }
       return flush();
     },
     flush,

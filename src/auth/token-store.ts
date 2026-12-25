@@ -17,6 +17,7 @@ import { DATA_DIRECTORY, writePrivateFile } from "./private-file.js";
 /** Stored OAuth token set with absolute expiry time */
 export interface OAuthTokens {
   access_token: string;
+  /** Empty when WHOOP gave no new one; the old one is spent by then. */
   refresh_token: string;
   /** Unix epoch milliseconds — computed at save time: Date.now() + expires_in * 1000 */
   expires_at: number;
@@ -91,7 +92,6 @@ function isValidTokenShape(data: unknown): data is OAuthTokens {
     typeof record.access_token === "string" &&
     record.access_token.length > 0 &&
     typeof record.refresh_token === "string" &&
-    record.refresh_token.length > 0 &&
     typeof record.expires_at === "number" &&
     Number.isFinite(record.expires_at)
   );

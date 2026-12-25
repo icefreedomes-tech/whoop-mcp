@@ -16,7 +16,12 @@ import {
   WHOOP_REDIRECT_URI,
   WHOOP_REQUIRED_SCOPES,
 } from "../api/endpoints.js";
-import { WhoopNetworkError, WhoopTokenError, type TokenFailure } from "../api/errors.js";
+import {
+  REQUEST_REJECTED,
+  WhoopNetworkError,
+  WhoopTokenError,
+  type TokenFailure,
+} from "../api/errors.js";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -102,11 +107,16 @@ export function buildAuthorizationUrl(
  */
 const TOKEN_TIMEOUT_MS = 60_000;
 
-/** Only an OAuth error of WHOOP itself says that the authorization is no longer good. */
+/**
+ * Only `invalid_grant` says that the authorization is no longer good. Another
+ * OAuth error is about the request, and a new sign-in would send the same one.
+ */
 function failureOf(status: number, code: unknown): TokenFailure {
   if (status >= 500 || status === 429 || typeof code !== "string") return "unavailable";
-  if (code === "invalid_client") return "misconfigured";
-  return code === "temporarily_unavailable" || code === "server_error" ? "unavailable" : "refused";
+  if (code === "invalid_grant") return "refused";
+  return code === "temporarily_unavailable" || code === "server_error"
+    ? "unavailable"
+    : "misconfigured";
 }
 
 /** Ask the token endpoint, and answer with tokens that can be used and stored. */
@@ -139,10 +149,9 @@ async function requestTokens(
   if (!response.ok) {
     const { error, error_description } = Object(reply) as Record<string, unknown>;
     const description = typeof error_description === "string" ? error_description : "unknown error";
-    throw new WhoopTokenError(
-      `${what} failed (${response.status}): ${description}`,
-      failureOf(response.status, error)
-    );
+    const kind = failureOf(response.status, error);
+    const advice = kind === "misconfigured" ? `. ${REQUEST_REJECTED}` : "";
+    throw new WhoopTokenError(`${what} failed (${response.status}): ${description}${advice}`, kind);
   }
 
   const tokens = tokenResponseSchema.safeParse(reply);
@@ -189,6 +198,12 @@ export async function refreshAccessToken(
   refreshToken: string,
   config: OAuthConfig
 ): Promise<TokenResponse> {
+  if (!refreshToken) {
+    throw new WhoopTokenError(
+      "WHOOP gave no refresh token with the last access token. A new authorization is needed.",
+      "refused"
+    );
+  }
   return requestTokens(
     "Token refresh",
     { grant_type: "refresh_token", refresh_token: refreshToken, scope: "offline" },
@@ -205,15 +220,14 @@ export async function refreshAccessToken(
  *
  * Computes `expires_at` (absolute epoch ms) from `expires_in` (relative seconds).
  *
- * Per RFC 6749 §6, the authorization server MAY issue a new refresh token on
- * refresh — but is not required to. If the response omits `refresh_token`,
- * pass `existingRefreshToken` to preserve the current one so the token file
- * stays valid on the next load.
+ * WHOOP cancels a refresh token when it is used. A response without a new one
+ * therefore leaves none: the access token works until it runs out, and then a
+ * new authorization is needed.
  */
-export function toOAuthTokens(response: TokenResponse, existingRefreshToken?: string): OAuthTokens {
+export function toOAuthTokens(response: TokenResponse): OAuthTokens {
   return {
     access_token: response.access_token,
-    refresh_token: response.refresh_token || existingRefreshToken || "",
+    refresh_token: response.refresh_token ?? "",
     expires_at: Date.now() + response.expires_in * 1000,
     token_type: response.token_type,
   };
@@ -299,13 +313,16 @@ export async function authenticate(
   }
   if (!isTokenExpired(existing)) {
     console.error("Using cached WHOOP tokens (not expired).");
+    if (!existing.refresh_token) {
+      console.error("They have no refresh token: authorize again before they run out.");
+    }
     return existing.access_token;
   }
 
   console.error("Cached tokens expired, attempting refresh...");
   try {
     const refreshed = await refreshAccessToken(existing.refresh_token, config);
-    const tokens = toOAuthTokens(refreshed, existing.refresh_token);
+    const tokens = toOAuthTokens(refreshed);
     await keeper.keep(tokens);
     console.error("Token refresh successful.");
     return tokens.access_token;

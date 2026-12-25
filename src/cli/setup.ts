@@ -261,7 +261,7 @@ async function defaultFetchProfile(accessToken: string): Promise<unknown> {
       clientId: process.env.WHOOP_CLIENT_ID ?? "",
       clientSecret: process.env.WHOOP_CLIENT_SECRET ?? "",
     });
-    const fresh = toOAuthTokens(refreshed, tokens.refresh_token);
+    const fresh = toOAuthTokens(refreshed);
     await saveTokens(fresh);
     return fresh.access_token;
   };

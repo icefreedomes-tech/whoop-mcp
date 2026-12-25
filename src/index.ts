@@ -179,7 +179,7 @@ export async function main(): Promise<void> {
     }
 
     const refreshed = await refreshAccessToken(tokens.refresh_token, oauthConfig);
-    const newTokens = toOAuthTokens(refreshed, tokens.refresh_token);
+    const newTokens = toOAuthTokens(refreshed);
     await keeper.keep(newTokens);
 
     cache.clear();

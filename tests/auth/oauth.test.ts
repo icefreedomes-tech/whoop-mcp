@@ -432,20 +432,30 @@ describe("refreshAccessToken", () => {
     }
   );
 
-  it("accepts a reply without a new refresh token", async () => {
+  it("accepts a reply without a new refresh token, and does not make one up", async () => {
     mockFetch.mockResolvedValueOnce(reply({ access_token: "a", expires_in: 60 }));
     const result = await refreshAccessToken("refresh-token", TEST_CONFIG);
-    expect(toOAuthTokens(result, "refresh-token")).toMatchObject({
+    expect(toOAuthTokens(result)).toMatchObject({
       access_token: "a",
-      refresh_token: "refresh-token",
+      refresh_token: "",
       token_type: "Bearer",
     });
+  });
+
+  it("does not ask WHOOP without a refresh token: only a new consent helps", async () => {
+    await expect(refreshAccessToken("", TEST_CONFIG)).rejects.toMatchObject({
+      name: "WhoopTokenError",
+      kind: "refused",
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it.each([
     [400, { error: "invalid_grant" }, "refused"],
     [401, { error: "invalid_grant" }, "refused"],
-    [400, { error: "invalid_request" }, "refused"],
+    [400, { error: "invalid_scope" }, "misconfigured"],
+    [400, { error: "invalid_request" }, "misconfigured"],
+    [400, { error: "unauthorized_client" }, "misconfigured"],
     [401, { error: "invalid_client" }, "misconfigured"],
     [400, { error: "temporarily_unavailable" }, "unavailable"],
     [403, "<html>blocked</html>", "unavailable"],
@@ -512,31 +522,7 @@ describe("toOAuthTokens", () => {
     vi.restoreAllMocks();
   });
 
-  it("falls back to existingRefreshToken when response has no refresh_token", () => {
-    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-
-    const responseWithoutRefresh = {
-      ...MOCK_TOKEN_RESPONSE,
-      refresh_token: "",
-    };
-    const result = toOAuthTokens(responseWithoutRefresh, "existing-refresh");
-
-    expect(result.refresh_token).toBe("existing-refresh");
-
-    vi.restoreAllMocks();
-  });
-
-  it("prefers response refresh_token over existingRefreshToken when both present", () => {
-    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-
-    const result = toOAuthTokens(MOCK_TOKEN_RESPONSE, "old-refresh");
-
-    expect(result.refresh_token).toBe("refresh-token-456");
-
-    vi.restoreAllMocks();
-  });
-
-  it("uses empty string when neither response nor existing has a refresh_token", () => {
+  it("uses an empty string when the response has no refresh_token", () => {
     vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
 
     const responseWithoutRefresh = {
@@ -893,6 +879,7 @@ describe("authenticate", () => {
     ["WHOOP is down", reply({ error: "server_error" }, 503)],
     ["the reply is unusable", reply({ access_token: "" })],
     ["the client credentials are wrong", reply({ error: "invalid_client" }, 401)],
+    ["the request is wrong", reply({ error: "invalid_scope" }, 400)],
   ])("does not ask for a new consent when %s", async (_name, answer) => {
     mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(true);
@@ -901,6 +888,35 @@ describe("authenticate", () => {
     await expect(authenticate(TEST_CONFIG)).rejects.toBeInstanceOf(WhoopTokenError);
     expect(mockStartCallbackServer).not.toHaveBeenCalled();
     expect(mockSaveTokens).not.toHaveBeenCalled();
+  });
+
+  // The refresh token that was sent is spent: storing it again would hide the loss.
+  it("stores a new access token without the used refresh token", async () => {
+    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockIsTokenExpired.mockReturnValueOnce(true);
+    mockFetch.mockResolvedValueOnce(reply({ ...MOCK_TOKEN_RESPONSE, refresh_token: undefined }));
+
+    expect(await authenticate(TEST_CONFIG)).toBe("access-token-123");
+    const [stored] = mockSaveTokens.mock.calls[0] as [OAuthTokens];
+    expect(stored).toMatchObject({ access_token: "access-token-123", refresh_token: "" });
+    expect(mockStartCallbackServer).not.toHaveBeenCalled();
+  });
+
+  it("uses an access token without a refresh token until it runs out", async () => {
+    mockLoadTokens.mockResolvedValue({ ...VALID_TOKENS, refresh_token: "" });
+    mockIsTokenExpired.mockReturnValueOnce(false);
+    expect(await authenticate(TEST_CONFIG)).toBe("existing-access-token");
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    mockIsTokenExpired.mockReturnValueOnce(true);
+    mockStartCallbackServer.mockReturnValueOnce({
+      port: 3000,
+      result: Promise.resolve({ code: "new-code", state: "mock-state" }),
+    });
+    mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    expect(await authenticate(TEST_CONFIG)).toBe("access-token-123");
+    const [, { body }] = mockFetch.mock.calls[0] as [string, { body: string }];
+    expect(body).toContain("grant_type=authorization_code");
   });
 
   it("goes on with refreshed tokens that could not be stored", async () => {

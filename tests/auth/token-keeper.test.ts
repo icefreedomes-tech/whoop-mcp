@@ -133,6 +133,16 @@ describe("token keeper", () => {
     expect(state.writes).toHaveLength(2);
   });
 
+  it("says at once when WHOOP gave no new refresh token", async () => {
+    const { keeper, logger, state } = disk(tokens("old"));
+    await keeper.keep({ ...tokens("new"), refresh_token: "" });
+    expect(state.stored).toMatchObject({ access_token: "access-new", refresh_token: "" });
+    expect(logger.error).toHaveBeenCalledOnce();
+    const said = JSON.stringify(logger.error.mock.calls);
+    expect(said).toMatch(/new authorization/);
+    expect(said).not.toMatch(/access-new/);
+  });
+
   it("says what went wrong without the tokens themselves", async () => {
     const { keeper, logger } = disk(tokens("old"), 1);
     await keeper.keep(tokens("new"));
