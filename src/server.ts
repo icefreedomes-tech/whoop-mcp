@@ -562,7 +562,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_baselines",
     {
       description:
-        "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. The latest observation is not part of its own baseline. warnings names any WHOOP source that could not be read in full. Not medical advice.",
+        "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. latest_date dates that value, which can be older than today. warnings names any WHOOP source that could not be read in full. Not medical advice.",
       inputSchema: baselinesInputSchema,
       annotations: { readOnlyHint: true },
     },

@@ -15,6 +15,7 @@
       "p75": 60.0382,
       "p90": 66.80599000000001,
       "latest": 58.4021,
+      "latest_date": "2026-04-15",
       "latest_percentile": 61.666666666666664,
       "constant_baseline": false
     },
@@ -29,6 +30,7 @@
       "p75": 57.25,
       "p90": 61,
       "latest": 51,
+      "latest_date": "2026-04-15",
       "latest_percentile": 31.666666666666668,
       "constant_baseline": false
     },
@@ -43,6 +45,7 @@
       "p75": 16.2598,
       "p90": 16.5527,
       "latest": 15.8203,
+      "latest_date": "2026-04-15",
       "latest_percentile": 25,
       "constant_baseline": false
     },
@@ -57,6 +60,7 @@
       "p75": 7.565,
       "p90": 7.804,
       "latest": 7.23,
+      "latest_date": "2026-04-15",
       "latest_percentile": 63.333333333333336,
       "constant_baseline": false
     },
@@ -71,6 +75,7 @@
       "p75": 80.5,
       "p90": 85.5,
       "latest": 71,
+      "latest_date": "2026-04-15",
       "latest_percentile": 60,
       "constant_baseline": false
     }
@@ -153,7 +158,7 @@
       "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
       "Records fetched include the days around the period; records used and exclusions do not.",
       "Descriptive personal distributions, not population norms or diagnosis.",
-      "Latest observation and current local day are excluded from each baseline."
+      "Each baseline covers the days before today, like the norms of get_daily_metrics. The latest observation can be older than today, see latest_date; it is then one of those days and is compared with the others."
     ]
   },
   "truncated": false,

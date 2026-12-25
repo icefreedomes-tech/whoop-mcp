@@ -46,7 +46,10 @@ const bandSchema = z.object({
   p50: z.number(),
   p75: z.number(),
   p90: z.number(),
+  /** The newest measurement, today's or an earlier one: see its date. */
   latest: z.number().nullable(),
+  latest_date: z.string().nullable(),
+  /** Its place among the other days of the baseline. */
   latest_percentile: z.number().nullable(),
   constant_baseline: z.boolean(),
 });
@@ -84,27 +87,32 @@ const METRICS: Record<Metric, { value: DayMetric; unit: string; calibrated: bool
 
 interface Observations {
   latest: DayPoint | undefined;
-  /** Every day before that of the latest observation, so never today. */
-  history: DayPoint[];
+  /** The days before today, the same as in the norms of get_daily_metrics. */
+  baseline: DayPoint[];
 }
 
 function observationsOf(metric: Metric, history: DayHistory): Observations {
   const { value, calibrated } = METRICS[metric];
   const days = daysInRange(history).filter((day) => !(calibrated && day.values.user_calibrating));
   const points = pointsOf(days, value);
-  return { latest: points.at(-1), history: points.slice(0, -1) };
+  return {
+    latest: points.at(-1),
+    baseline: points.filter((point) => point.date < history.today),
+  };
 }
 
-/** Share of the values below this one, equal values counted half. */
-function midrankPercentile(values: number[], value: number): number {
+/** Share of the values below this one, equal values counted half; null among none. */
+function midrankPercentile(values: number[], value: number): number | null {
+  if (!values.length) return null;
   const below = values.filter((other) => other < value).length;
   const equal = values.filter((other) => other === value).length;
   return (100 * (below + 0.5 * equal)) / values.length;
 }
 
-function bandOf({ latest, history }: Observations): Band | null {
-  if (history.length < MIN_SAMPLES) return null;
-  const values = history.map((point) => point.value);
+function bandOf({ latest, baseline }: Observations): Band | null {
+  if (baseline.length < MIN_SAMPLES) return null;
+  const values = baseline.map((point) => point.value);
+  const others = baseline.filter((point) => point.date !== latest?.date);
   return {
     sample_size: values.length,
     mean: mean(values),
@@ -116,7 +124,13 @@ function bandOf({ latest, history }: Observations): Band | null {
     p75: percentile(values, 75),
     p90: percentile(values, 90),
     latest: latest?.value ?? null,
-    latest_percentile: latest ? midrankPercentile(values, latest.value) : null,
+    latest_date: latest?.date ?? null,
+    latest_percentile: latest
+      ? midrankPercentile(
+          others.map((point) => point.value),
+          latest.value
+        )
+      : null,
     constant_baseline: standardDeviation(values) === 0,
   };
 }
@@ -134,7 +148,7 @@ function baselineEvidence(history: DayHistory, truncated: boolean): ReturnType<t
   const limitations = [
     ...data_quality.limitations,
     "Descriptive personal distributions, not population norms or diagnosis.",
-    "Latest observation and current local day are excluded from each baseline.",
+    "Each baseline covers the days before today, like the norms of get_daily_metrics. The latest observation can be older than today, see latest_date; it is then one of those days and is compared with the others.",
     ...(truncated ? ["Partial history: upstream pagination limit reached."] : []),
   ];
   return { ...rest, data_quality: { ...data_quality, limitations } };
@@ -167,13 +181,13 @@ export async function getBaselines(
   const truncated = Object.values(history.sources).some((quality) => quality.truncated);
   return {
     period: observedPeriod(
-      Object.values(observations).flatMap(({ history: points }) => points.map(({ date }) => date))
+      Object.values(observations).flatMap(({ baseline }) => baseline.map(({ date }) => date))
     ),
     metrics: byMetric((metric) => bandOf(observations[metric])),
     metric_status: byMetric((metric) => ({
       status:
-        observations[metric].history.length >= MIN_SAMPLES ? "available" : "insufficient_data",
-      sample_size: observations[metric].history.length,
+        observations[metric].baseline.length >= MIN_SAMPLES ? "available" : "insufficient_data",
+      sample_size: observations[metric].baseline.length,
       unit: METRICS[metric].unit,
     })),
     truncated,

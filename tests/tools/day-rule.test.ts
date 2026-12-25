@@ -10,11 +10,13 @@ import { getDailyMetrics } from "../../src/tools/get-daily-metrics.js";
 import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
+  bandOffWorld,
   farEastWorld,
   GOLDEN_NOW,
   irregularWorld,
   lateShiftWorld,
   outageWorld,
+  pendingWorld,
   regularWorld,
   secondSleepWorld,
 } from "../helpers/golden-worlds.js";
@@ -96,11 +98,12 @@ describe("get_daily_metrics norms", () => {
 });
 
 describe("get_baselines", () => {
-  it.each(WORLDS)("rest on the days of the get_daily_metrics norms: %s", async (_, world) => {
-    // Both leave the latest observation out: ask for the norm of its day.
-    const { days } = await getDailyMetrics(createFakeWhoop(world()), { days: 3 });
-    const start = days.find((row) => row.asleep_hours !== null)!.date;
-    const { norms } = await getDailyMetrics(createFakeWhoop(world()), { days: 1, start });
+  it.each([
+    ...WORLDS,
+    ["last night not scored yet", pendingWorld],
+    ["band off for six days", bandOffWorld],
+  ] satisfies typeof WORLDS)("rest on the get_daily_metrics norms: %s", async (_, world) => {
+    const { norms } = await getDailyMetrics(createFakeWhoop(world()), { days: 1 });
     const { metrics } = await getBaselines(createFakeWhoop(world()));
 
     for (const [metric, norm] of [
@@ -119,7 +122,29 @@ describe("get_baselines", () => {
     const { metrics, period } = await getBaselines(createFakeWhoop(regularWorld()));
 
     expect(period).toEqual({ start: "2026-03-16", end: "2026-04-14" });
-    expect(metrics.recovery_score).toMatchObject({ sample_size: 30, latest: 71 });
+    expect(metrics.recovery_score).toMatchObject({
+      sample_size: 30,
+      latest: 71,
+      latest_date: "2026-04-15",
+    });
+  });
+
+  it("date an older latest value and do not compare it with itself", async () => {
+    const world = regularWorld();
+    for (const record of [world.sleeps[0]!, world.recoveries[0]!]) {
+      record.score_state = "PENDING_SCORE";
+      delete record.score;
+    }
+    world.recoveries[1]!.score!.hrv_rmssd_milli = 200;
+
+    const { metrics } = await getBaselines(createFakeWhoop(world));
+
+    expect(metrics.hrv).toMatchObject({
+      sample_size: 30,
+      latest: 200,
+      latest_date: "2026-04-14",
+      latest_percentile: 100,
+    });
   });
 
   it("tie recoveries to their sleeps when cycles cannot be read, and say so", async () => {

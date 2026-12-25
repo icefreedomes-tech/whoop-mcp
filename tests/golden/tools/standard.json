@@ -3773,7 +3773,7 @@
   },
   {
     "name": "get_baselines",
-    "description": "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. The latest observation is not part of its own baseline. warnings names any WHOOP source that could not be read in full. Not medical advice.",
+    "description": "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. latest_date dates that value, which can be older than today. warnings names any WHOOP source that could not be read in full. Not medical advice.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3863,6 +3863,12 @@
                       "null"
                     ]
                   },
+                  "latest_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "latest_percentile": {
                     "type": [
                       "number",
@@ -3884,6 +3890,7 @@
                   "p75",
                   "p90",
                   "latest",
+                  "latest_date",
                   "latest_percentile",
                   "constant_baseline"
                 ],

@@ -522,7 +522,9 @@ asleep hours and recovery score. `baseline_days` is an integer from 14 to 180
 sample size and the latest observation's midrank percentile.
 
 A baseline covers the local days before today, the same days and values as `get_daily_metrics`; a day with two WHOOP
-cycles counts once, by the longer sleep. The latest observation is excluded too. Calibrating, unscored and invalid
+cycles counts once, by the longer sleep. So the average rests on the same days as the norm of that table. `latest` is
+the newest observation, dated by `latest_date`: usually today's, which is not part of its own baseline. While today has
+none it is an earlier day of the baseline, and its percentile is taken among the other days. Calibrating, unscored and invalid
 observations are excluded, and so is a recovery that cannot be tied to its night. A metric needs 14 historical points
 after exclusions; otherwise its band is null with an insufficient-data status. Constant distributions are labeled
 explicitly. `warnings` names each source that is not whole, in aggregate mode too.
