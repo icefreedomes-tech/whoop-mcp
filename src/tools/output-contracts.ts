@@ -8,6 +8,7 @@ import {
 import { dataQualitySchema, periodSchema } from "./analytics-utils.js";
 import { baselinesOutputSchema } from "./get-baselines.js";
 import { calendarOutputSchema } from "./get-calendar.js";
+import { weeklySummaryOutputSchema } from "./get-weekly-summary.js";
 import { sleepDebtOutputSchema } from "./get-sleep-debt.js";
 import { dailyMetricsOutputSchema } from "./get-daily-metrics.js";
 
@@ -15,7 +16,6 @@ export { privacyModeSchema, type PrivacyMode } from "../privacy.js";
 const number = z.number().finite();
 const nullable = number.nullable();
 const period = periodSchema.extend({ days: number });
-const direction = z.enum(["improving", "declining", "stable"]);
 const collection = <Schema extends z.ZodType>(
   record: Schema
 ): z.ZodObject<{
@@ -24,31 +24,6 @@ const collection = <Schema extends z.ZodType>(
 }> =>
   // WHOOP sends null on the last page, contrary to its docs' omitted field.
   z.object({ records: z.array(record), next_token: z.string().nullish() });
-const weekly = z.object({
-  week_start: z.string(),
-  week_end: z.string(),
-  recovery: z.object({
-    average_score: number,
-    min_score: number,
-    max_score: number,
-    average_hrv: number,
-    average_rhr: number,
-    trend: direction,
-  }),
-  sleep: z.object({
-    average_duration_hours: number,
-    average_performance_pct: nullable,
-    average_efficiency_pct: nullable,
-  }),
-  workouts: z.object({
-    count: number,
-    total_strain: number,
-    total_calories_kj: number,
-    sport_breakdown: z.record(z.string(), number),
-  }),
-  strain: z.object({ average_daily_strain: number, max_daily_strain: number }),
-  warnings: z.array(z.string()).optional(),
-});
 const comparisonMetric = z.object({
   period_a_avg: number,
   period_b_avg: number,
@@ -139,7 +114,7 @@ export const outputSchemas: Record<string, z.ZodObject> = {
   get_sleep_for_cycle: sleepRecordSchema,
   get_recovery_for_cycle: recoveryRecordSchema,
   get_activity_id_mapping: z.object({ v2_activity_id: z.uuid() }),
-  get_weekly_summary: weekly,
+  get_weekly_summary: weeklySummaryOutputSchema,
   compare_periods: comparison,
   get_trend: trend,
   get_today: today,
@@ -176,9 +151,10 @@ const aggregateQuality = dataQualitySchema
     ),
   });
 export const aggregateOutputSchemas: Record<string, z.ZodObject> = {
-  get_weekly_summary: weekly
-    .omit({ warnings: true })
-    .extend({ workouts: weekly.shape.workouts.omit({ sport_breakdown: true }) }),
+  get_weekly_summary: weeklySummaryOutputSchema.extend({
+    workouts: weeklySummaryOutputSchema.shape.workouts.omit({ sport_breakdown: true }),
+    data_quality: aggregateQuality,
+  }),
   compare_periods: comparison,
   get_trend: trend.omit({ values: true, anomalies: true }),
   get_baselines: baselinesOutputSchema.extend({

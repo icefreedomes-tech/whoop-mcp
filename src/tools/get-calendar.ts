@@ -9,17 +9,16 @@ import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
 import { addDays, dataQualitySchema, daysFrom } from "./analytics-utils.js";
 import {
+  averageOf,
   daysInRange,
   daysSince,
   evidence,
   lastDays,
   loadDayHistory,
-  measured,
   type DayRange,
   type HistoryDay,
 } from "./day-history.js";
-import type { DayMetric } from "./day-values.js";
-import { mean } from "./stats-utils.js";
+import { round, type DayMetric } from "./day-values.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -83,8 +82,8 @@ function calendarDay(date: string, day: HistoryDay | undefined): CalendarDay {
 }
 
 function average(days: HistoryDay[], metric: DayMetric): number | null {
-  const values = measured(days, metric);
-  return values.length ? Math.round(mean(values) * 10) / 10 : null;
+  const exact = averageOf(days, metric);
+  return exact === null ? null : round(exact, 1);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,12 +1,12 @@
 [
   {
     "name": "get_weekly_summary",
-    "description": "Get a summarized health report for a given week — average recovery, HRV, RHR, sleep duration and quality, workout count and strain, plus recovery trend direction.",
+    "description": "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count and strain, plus recovery trend direction. The week is seven local days, each named by the day you woke up. A value without data is null. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "week_start": {
-          "description": "Start of the week to summarize. Accepts ISO 8601 or relative expressions like \"last week\", \"this week\". Defaults to most recent Monday.",
+          "description": "First of the seven days. Accepts ISO 8601 or relative expressions like \"last week\", \"this week\". Defaults to most recent Monday.",
           "type": "string"
         }
       },
@@ -25,26 +25,48 @@
           "type": "object",
           "properties": {
             "average_score": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "min_score": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "max_score": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "average_hrv": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "average_rhr": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "trend": {
-              "type": "string",
-              "enum": [
-                "improving",
-                "declining",
-                "stable"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "improving",
+                    "declining",
+                    "stable"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -62,7 +84,16 @@
           "type": "object",
           "properties": {
             "average_duration_hours": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "average_time_in_bed_hours": {
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "average_performance_pct": {
               "type": [
@@ -79,6 +110,7 @@
           },
           "required": [
             "average_duration_hours",
+            "average_time_in_bed_hours",
             "average_performance_pct",
             "average_efficiency_pct"
           ],
@@ -88,13 +120,28 @@
           "type": "object",
           "properties": {
             "count": {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "total_strain": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "total_calories_kj": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -108,15 +155,101 @@
           "type": "object",
           "properties": {
             "average_daily_strain": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "max_daily_strain": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
             "average_daily_strain",
             "max_daily_strain"
+          ],
+          "additionalProperties": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data_quality": {
+          "type": "object",
+          "properties": {
+            "evaluated_at": {
+              "type": "string"
+            },
+            "requested_period": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string"
+                },
+                "end": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            },
+            "method_version": {
+              "type": "string"
+            },
+            "sources": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  },
+                  "records_fetched": {
+                    "type": "number"
+                  },
+                  "records_used": {
+                    "type": "number"
+                  },
+                  "exclusions": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "number"
+                    }
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "status",
+                  "records_fetched",
+                  "records_used",
+                  "exclusions",
+                  "truncated"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "evaluated_at",
+            "requested_period",
+            "method_version",
+            "sources"
           ],
           "additionalProperties": false
         }
@@ -127,7 +260,8 @@
         "recovery",
         "sleep",
         "workouts",
-        "strain"
+        "strain",
+        "data_quality"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

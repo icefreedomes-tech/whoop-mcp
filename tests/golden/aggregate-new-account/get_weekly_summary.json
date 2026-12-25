@@ -2,15 +2,16 @@
   "week_start": "2026-04-13",
   "week_end": "2026-04-19",
   "recovery": {
-    "average_score": 0,
-    "min_score": 0,
-    "max_score": 0,
-    "average_hrv": 0,
-    "average_rhr": 0,
-    "trend": "stable"
+    "average_score": null,
+    "min_score": null,
+    "max_score": null,
+    "average_hrv": null,
+    "average_rhr": null,
+    "trend": null
   },
   "sleep": {
-    "average_duration_hours": 0,
+    "average_duration_hours": null,
+    "average_time_in_bed_hours": null,
     "average_performance_pct": null,
     "average_efficiency_pct": null
   },
@@ -20,7 +21,45 @@
     "total_calories_kj": 0
   },
   "strain": {
-    "average_daily_strain": 0,
-    "max_daily_strain": 0
+    "average_daily_strain": null,
+    "max_daily_strain": null
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-19"
+    },
+    "method_version": "weekly-summary-2",
+    "sources": {
+      "cycle": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
   }
 }

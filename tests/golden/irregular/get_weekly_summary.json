@@ -1,6 +1,6 @@
 {
-  "week_start": "2026-04-13T00:00:00.000Z",
-  "week_end": "2026-04-19T23:59:59.999Z",
+  "week_start": "2026-04-13",
+  "week_end": "2026-04-19",
   "recovery": {
     "average_score": 67.5,
     "min_score": 64,
@@ -10,7 +10,8 @@
     "trend": "improving"
   },
   "sleep": {
-    "average_duration_hours": 7.583333333333334,
+    "average_duration_hours": 7.055,
+    "average_time_in_bed_hours": 7.585,
     "average_performance_pct": 88,
     "average_efficiency_pct": 94.3125
   },
@@ -21,7 +22,73 @@
     "sport_breakdown": {}
   },
   "strain": {
-    "average_daily_strain": 8.362233333333334,
+    "average_daily_strain": 11.3675,
     "max_daily_strain": 14.6619
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-19"
+    },
+    "observed_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-15"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T10:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 5,
+        "records_used": 2,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 6,
+        "records_used": 2,
+        "exclusions": {
+          "unscored": 1
+        },
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 5,
+        "records_used": 2,
+        "exclusions": {
+          "unscored": 1
+        },
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "weekly-summary-2",
+    "limitations": [
+      "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not."
+    ]
   }
 }

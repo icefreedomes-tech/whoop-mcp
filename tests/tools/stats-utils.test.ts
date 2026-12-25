@@ -107,6 +107,16 @@ describe("standardDeviation", () => {
 // ---------------------------------------------------------------------------
 
 describe("linearRegression", () => {
+  it("measures the slope over given positions, wherever they begin", () => {
+    // One a day, with two days missing in the middle.
+    expect(linearRegression([1, 2, 5, 6], [10, 11, 14, 15])).toEqual({ slope: 1, r2: 1 });
+  });
+
+  it("is the same with positions 0, 1, 2 as without", () => {
+    const values = [63.7, 58.1, 71.4, 66.9, 80.2];
+    expect(linearRegression(values, [0, 1, 2, 3, 4])).toEqual(linearRegression(values));
+  });
+
   it("returns positive slope for monotonically increasing values", () => {
     const result = linearRegression([1, 2, 3, 4, 5]);
     expect(result.slope).toBe(1);

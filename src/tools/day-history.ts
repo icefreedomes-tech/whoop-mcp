@@ -23,6 +23,7 @@ import {
 } from "../api/record-schemas.js";
 import {
   addDays,
+  daysFrom,
   exclude,
   finishQuality,
   HOUR_MS,
@@ -46,6 +47,7 @@ import {
   type DayValues,
 } from "./day-values.js";
 import { resolveDateExpression } from "./date-utils.js";
+import { linearRegression, mean, type LinearRegressionResult } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
 // Ranges
@@ -217,11 +219,36 @@ export function workoutsInRange({ days, workouts, range }: DayHistory): WorkoutR
   );
 }
 
-/** Values of a metric that can be averaged, in the order of the days. */
-export function measured(days: HistoryDay[], metric: DayMetric): number[] {
+/** The value of a metric on one day. */
+export interface DayPoint {
+  date: string;
+  value: number;
+}
+
+/** The days on which a metric was measured and is final, oldest first. */
+export function pointsOf(days: HistoryDay[], metric: DayMetric): DayPoint[] {
   return days
-    .map((day) => settledValue(day.values, metric))
-    .filter((value): value is number => value !== null);
+    .flatMap(({ date, values }) => {
+      const value = settledValue(values, metric);
+      return value === null ? [] : [{ date, value }];
+    })
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+/** Average of a metric over the days that have it, or null when none does. */
+export function averageOf(days: HistoryDay[], metric: DayMetric): number | null {
+  const points = pointsOf(days, metric);
+  return points.length ? mean(points.map((point) => point.value)) : null;
+}
+
+/** Change per day and how well a line fits, days without a value left as gaps. */
+export function regressionOf(points: DayPoint[]): LinearRegressionResult {
+  const first = points[0];
+  if (!first) return { slope: 0, r2: 0 };
+  return linearRegression(
+    points.map((point) => point.value),
+    points.map((point) => daysFrom(first.date, point.date))
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +300,7 @@ export function evidence(
     sources.recovery,
     chosen.map((day) => day.recovery)
   );
-  if (sources.workout) finishQuality(sources.workout, workoutsInRange(history));
+  tally(sources.workout, workoutsInRange(history));
 
   return {
     ...warningsOf(sources),

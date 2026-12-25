@@ -6,11 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
 import {
+  averageOf,
   daysInRange,
   evidence,
   lastDays,
   loadDayHistory,
-  measured,
+  pointsOf,
   workoutsInRange,
   type DayHistory,
   type DaySource,
@@ -161,16 +162,24 @@ describe("averages and trends", () => {
   it("leave out strain and steps of the open cycle, but not its sleep and recovery", async () => {
     const days = daysInRange(await history(regularWorld(), { days: 2 }));
 
-    expect(measured(days, "day_strain")).toEqual([8.0731]);
-    expect(measured(days, "steps")).toEqual([7288]);
-    expect(measured(days, "recovery_score")).toEqual([71, 64]);
-    expect(measured(days, "asleep_hours")).toEqual([7.23, 6.88]);
+    expect(pointsOf(days, "day_strain")).toEqual([{ date: "2026-04-14", value: 8.0731 }]);
+    expect(pointsOf(days, "steps")).toEqual([{ date: "2026-04-14", value: 7288 }]);
+    // Oldest first, as a trend reads them.
+    expect(pointsOf(days, "recovery_score")).toEqual([
+      { date: "2026-04-14", value: 64 },
+      { date: "2026-04-15", value: 71 },
+    ]);
+    expect(averageOf(days, "asleep_hours")).toBeCloseTo((7.23 + 6.88) / 2);
+  });
+
+  it("have no average without a value", async () => {
+    expect(averageOf(daysInRange(await history(emptyWorld())), "asleep_hours")).toBeNull();
   });
 
   it("find every night of 90 days when each day has a nap as well", async () => {
     const days = daysInRange(await history(dailyNapsWorld(), { days: 90 }));
 
-    expect(measured(days, "asleep_hours")).toHaveLength(90);
+    expect(pointsOf(days, "asleep_hours")).toHaveLength(90);
   });
 });
 
@@ -349,6 +358,6 @@ describe("requests", () => {
   it("do not count a cycle that stayed open for days as the current one", async () => {
     const loaded = await history(bandOffWorld(), { days: 7 });
 
-    expect(measured(daysInRange(loaded), "day_strain")).toEqual([]);
+    expect(pointsOf(daysInRange(loaded), "day_strain")).toEqual([]);
   });
 });

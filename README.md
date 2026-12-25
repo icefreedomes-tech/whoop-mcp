@@ -431,7 +431,12 @@ All are read-only and use the existing server authorization. They are unavailabl
 
 ### `get_weekly_summary`
 
-Get a summarized health report for a given week — average recovery, HRV, RHR, sleep duration and quality, workout count and strain, plus recovery trend direction.
+Get a summarized health report for a given week: average recovery, HRV, RHR, sleep duration and quality, workout count and strain, plus recovery trend direction.
+
+A week is seven local days, each named by the day you woke up, and `week_start` and `week_end` are dates.
+`average_duration_hours` is time asleep, with `average_time_in_bed_hours` beside it. The strain of the day
+that is not over is left out. An average without data is null; a workout count is null when the workouts could
+not be read, and 0 only when there were none. `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
 
@@ -577,8 +582,8 @@ Restart and reconnect after changing the process policy. Aggregate mode minimize
 disclosure; it is not anonymization, does not erase previously shared data, and
 still sends health aggregates to the assistant provider.
 
-`get_today`, `get_daily_metrics`, `get_calendar`, `get_baselines` and `get_sleep_debt` use recorded offsets for
-local-day attribution. A day is the local day you woke up. Weekly-summary grouping remains UTC for now.
+`get_today`, `get_daily_metrics`, `get_calendar`, `get_weekly_summary`, `get_baselines` and `get_sleep_debt` use
+recorded offsets for local-day attribution. A day is the local day you woke up.
 An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
 
 ## Local Diagnostics

@@ -1,4 +1,4 @@
 {
   "isError": true,
-  "text": "An unexpected error occurred. Check configuration and retry."
+  "text": "WHOOP API returned 500. Retry later or verify authorization."
 }

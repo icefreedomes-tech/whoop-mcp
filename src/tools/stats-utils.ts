@@ -104,21 +104,24 @@ export function standardDeviation(values: number[]): number {
 
 /** Result of linear regression */
 export interface LinearRegressionResult {
-  /** Slope per unit index */
+  /** Slope per unit of position */
   slope: number;
   /** R² goodness of fit (0–1) */
   r2: number;
 }
 
 /**
- * Simple linear regression on values indexed 0, 1, 2, ...
+ * Simple linear regression on values at the given positions, by default 0, 1, 2, ...
  *
- * Returns slope (change per index) and R² (coefficient of determination).
+ * Returns slope (change per unit of position) and R² (coefficient of determination).
  * Single value or constant values return { slope: 0, r2: 0 }.
  *
  * @throws Error if values is empty
  */
-export function linearRegression(values: number[]): LinearRegressionResult {
+export function linearRegression(
+  values: number[],
+  positions: number[] = values.map((_, index) => index)
+): LinearRegressionResult {
   assertNonEmpty(values, "linearRegression");
   const n = values.length;
 
@@ -126,23 +129,21 @@ export function linearRegression(values: number[]): LinearRegressionResult {
     return { slope: 0, r2: 0 };
   }
 
-  // x = 0, 1, 2, ..., n-1
-  // Sum of x = n*(n-1)/2
-  // Sum of x² = n*(n-1)*(2n-1)/6
-  const sumX = (n * (n - 1)) / 2;
-  const sumX2 = (n * (n - 1) * (2 * n - 1)) / 6;
-
+  let sumX = 0;
+  let sumX2 = 0;
   let sumY = 0;
   let sumXY = 0;
   for (let i = 0; i < n; i++) {
+    const x = positions[i]!;
+    sumX += x;
+    sumX2 += x * x;
     sumY += values[i]!;
-    sumXY += i * values[i]!;
+    sumXY += x * values[i]!;
   }
 
   const denominator = n * sumX2 - sumX * sumX;
 
-  // denominator is 0 only if all x values are identical (impossible with 0..n-1 and n>1)
-  // but guard anyway for NaN safety
+  // denominator is 0 only if all positions are the same
   if (denominator === 0) {
     return { slope: 0, r2: 0 };
   }
@@ -157,7 +158,7 @@ export function linearRegression(values: number[]): LinearRegressionResult {
   for (let i = 0; i < n; i++) {
     const diff = values[i]! - yMean;
     ssTot += diff * diff;
-    const predicted = intercept + slope * i;
+    const predicted = intercept + slope * positions[i]!;
     const residual = values[i]! - predicted;
     ssRes += residual * residual;
   }

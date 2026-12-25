@@ -10,7 +10,8 @@
     "trend": "improving"
   },
   "sleep": {
-    "average_duration_hours": 0,
+    "average_duration_hours": null,
+    "average_time_in_bed_hours": null,
     "average_performance_pct": null,
     "average_efficiency_pct": null
   },
@@ -20,7 +21,50 @@
     "total_calories_kj": 0
   },
   "strain": {
-    "average_daily_strain": 8.362233333333334,
+    "average_daily_strain": 11.3675,
     "max_daily_strain": 14.6619
+  },
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-19"
+    },
+    "method_version": "weekly-summary-2",
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "records_fetched": 5,
+        "records_used": 2,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "records_fetched": 5,
+        "records_used": 3,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
   }
 }
