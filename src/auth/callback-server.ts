@@ -134,10 +134,11 @@ export function startCallbackServer(options: CallbackServerOptions): CallbackSer
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const server: Server = createServer((req, res) => {
-      // Only handle GET /callback
-      const url = new URL(req.url ?? "/", `http://localhost:${resolvedPort}`);
+      // Only handle GET /callback. Null for a target such as "//", which
+      // `new URL` would throw on.
+      const url = URL.parse(req.url ?? "/", `http://localhost:${resolvedPort}`);
 
-      if (url.pathname !== "/callback") {
+      if (url?.pathname !== "/callback") {
         res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
         res.end("Not found");
         return;

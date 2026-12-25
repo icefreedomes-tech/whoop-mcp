@@ -397,6 +397,34 @@ describe("HTTP Server", () => {
   // Missing auth token at startup
   // ---------------------------------------------------------------------------
 
+  describe("malformed requests", () => {
+    it("answers 400 to an unparsable request path and keeps serving", async () => {
+      const result = await createHttpServer(defaultOptions);
+      server = result.server;
+      cleanup = result.close;
+
+      expect((await request(server, "//")).status).toBe(400);
+      expect((await request(server, "/health")).status).toBe(200);
+    });
+
+    it("answers 500 when a handler throws and keeps serving", async () => {
+      const warn = vi.fn();
+      const result = await createHttpServer({
+        ...defaultOptions,
+        logger: { warn },
+        oauthHandler: () => {
+          throw new Error("handler broke");
+        },
+      });
+      server = result.server;
+      cleanup = result.close;
+
+      expect((await request(server, "/token", { method: "POST" })).status).toBe(500);
+      expect(warn).toHaveBeenCalledWith("http request failed", { error: "handler broke" });
+      expect((await request(server, "/health")).status).toBe(200);
+    });
+  });
+
   describe("startup validation", () => {
     it("throws if authToken is empty", async () => {
       await expect(createHttpServer({ ...defaultOptions, authToken: "" })).rejects.toThrow(

@@ -4,6 +4,7 @@
  * Tests use port 0 (OS-assigned) to avoid conflicts.
  */
 
+import http from "node:http";
 import { describe, it, expect } from "vitest";
 import { startCallbackServer } from "../../src/auth/callback-server.js";
 
@@ -231,6 +232,24 @@ describe("startCallbackServer", () => {
       await fetch(`http://127.0.0.1:${port}/callback?code=cleanup-code&state=${expectedState}`);
 
       await handle.result;
+    });
+
+    it("survives an unparsable request path and still accepts the callback", async () => {
+      const handle = startCallbackServer({ port: 0, expectedState: "state-ok", timeoutMs: 5_000 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        http
+          .get({ hostname: "127.0.0.1", port: handle.port, path: "//" }, (res) => {
+            res.resume();
+            resolve(res.statusCode);
+          })
+          .on("error", reject);
+      });
+      expect(status).toBe(404);
+
+      await fetch(`http://127.0.0.1:${handle.port}/callback?code=after&state=state-ok`);
+      await expect(handle.result).resolves.toEqual({ code: "after", state: "state-ok" });
     });
 
     it("rejects with EADDRINUSE message when port is already in use", async () => {

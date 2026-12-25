@@ -292,9 +292,25 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     return undefined;
   }
 
-  // Create HTTP server
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+  // An uncaught rejection here would end the process, so every failure of a
+  // request is answered in this one place.
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    handleRequest(req, res).catch((error: unknown) => {
+      logger?.warn("http request failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      if (res.headersSent) res.destroy();
+      else sendJson(res, 500, { error: "Internal Server Error" });
+    });
+  });
+
+  async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // Null for a target such as "//", which `new URL` would throw on.
+    const url = URL.parse(req.url ?? "/", "http://localhost");
+    if (!url) {
+      sendJson(res, 400, { error: "Bad Request", message: "Invalid request path" });
+      return;
+    }
     const pathname = url.pathname;
 
     // CORS handling
@@ -429,7 +445,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
 
     // Unknown routes
     sendJson(res, 404, { error: "Not Found" });
-  });
+  }
 
   // Start listening
   await new Promise<void>((resolve, reject) => {

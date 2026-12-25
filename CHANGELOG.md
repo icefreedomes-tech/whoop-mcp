@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- A request with an unparsable path such as `GET //` is answered with 400. It ended the server process without authentication, and the first-run OAuth callback server the same way. Any other error while handling a request is answered with 500 and logged.
 - Preserve scored recovery records when WHOOP sends null skin temperature. Accept signed v2 cycle IDs in all direct cycle lookups.
 - Keep recent open cycles visible across midnight without changing wake dates or counting rows twice; correct the personal norm notation.
 - Show the validated OAuth callback destination and application type on the consent page, without changing token or grant validation.
