@@ -1813,7 +1813,7 @@
   },
   {
     "name": "get_weekly_summary",
-    "description": "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count and strain, plus recovery trend direction. The week is seven local days, each named by the day you woke up. A value without data is null. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
+    "description": "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count and strain, plus recovery trend direction. The week is seven local days, each named by the day you woke up. A value without data is null. Workout totals add up the workouts that have a score; totals_complete is false while any has none. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1943,6 +1943,18 @@
                 }
               ]
             },
+            "scored_count": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "total_strain": {
               "type": [
                 "number",
@@ -1952,6 +1964,12 @@
             "total_calories_kj": {
               "type": [
                 "number",
+                "null"
+              ]
+            },
+            "totals_complete": {
+              "type": [
+                "boolean",
                 "null"
               ]
             },
@@ -1976,8 +1994,10 @@
           },
           "required": [
             "count",
+            "scored_count",
             "total_strain",
             "total_calories_kj",
+            "totals_complete",
             "sport_breakdown"
           ],
           "additionalProperties": false

@@ -50,8 +50,12 @@ export const weeklySummaryOutputSchema = z.object({
   }),
   workouts: z.object({
     count: z.number().int().nullable(),
+    /** Workouts with a score, the ones the totals add up. */
+    scored_count: z.number().int().nullable(),
+    /** Null when there were workouts and none has a score. */
     total_strain: value,
     total_calories_kj: value,
+    totals_complete: z.boolean().nullable(),
     sport_breakdown: z.record(z.string(), z.number().int()).nullable(),
   }),
   strain: z.object({ average_daily_strain: value, max_daily_strain: value }),
@@ -89,24 +93,32 @@ function summarizeRecovery(days: HistoryDay[]): WeeklySummary["recovery"] {
   };
 }
 
-/** Every workout counts; one that WHOOP could not score adds nothing to the totals. */
+/** Every workout counts; the totals add up those with a score and say if any is missing. */
 function summarizeWorkouts(workouts: WorkoutRecord[]): WeeklySummary["workouts"] {
   const sports: Record<string, number> = {};
   for (const { sport_name } of workouts) sports[sport_name] = (sports[sport_name] ?? 0) + 1;
-  const total = (field: "strain" | "kilojoule"): number =>
-    workouts.reduce((sum, workout) => sum + (workout.score?.[field] ?? 0), 0);
+  const scores = workouts.flatMap(({ score_state, score }) =>
+    score_state === "SCORED" && score ? [score] : []
+  );
+  const unmeasured = workouts.length > 0 && scores.length === 0;
+  const total = (field: "strain" | "kilojoule"): number | null =>
+    unmeasured ? null : scores.reduce((sum, score) => sum + score[field], 0);
   return {
     count: workouts.length,
+    scored_count: scores.length,
     total_strain: total("strain"),
     total_calories_kj: total("kilojoule"),
+    totals_complete: scores.length === workouts.length,
     sport_breakdown: sports,
   };
 }
 
 const UNKNOWN_WORKOUTS: WeeklySummary["workouts"] = {
   count: null,
+  scored_count: null,
   total_strain: null,
   total_calories_kj: null,
+  totals_complete: null,
   sport_breakdown: null,
 };
 

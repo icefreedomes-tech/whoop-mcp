@@ -17,8 +17,10 @@
   },
   "workouts": {
     "count": 5,
+    "scored_count": 5,
     "total_strain": 31.2367,
     "total_calories_kj": 4951.5,
+    "totals_complete": true,
     "sport_breakdown": {
       "walking": 4,
       "weightlifting": 1

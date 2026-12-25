@@ -79,8 +79,10 @@ describe("get_weekly_summary figures", () => {
     expect(strain.max_daily_strain).toBe(16.3304);
     expect(workouts).toEqual({
       count: 5,
+      scored_count: 5,
       total_strain: expect.closeTo(31.2367, 4),
       total_calories_kj: 4951.5,
+      totals_complete: true,
       sport_breakdown: { walking: 4, weightlifting: 1 },
     });
     for (const source of ["cycle", "sleep", "recovery"])
@@ -137,21 +139,45 @@ describe("get_weekly_summary figures", () => {
     expect(sleep.average_efficiency_pct).toBeCloseTo((94.3125 + 88.4583) / 2);
   });
 
-  it("count a workout WHOOP could not score, without adding to the totals", async () => {
+  it.each([
+    ["PENDING_SCORE", "pending"],
+    ["UNSCORABLE", "unscored"],
+  ] as const)("have no workout totals while every score is %s", async (state, reason) => {
     const world = regularWorld();
     world.workouts = world.workouts.slice(0, 1);
-    world.workouts[0]!.score_state = "UNSCORABLE";
+    world.workouts[0]!.score_state = state;
     delete world.workouts[0]!.score;
 
     const { workouts, data_quality } = await week(world);
 
     expect(workouts).toEqual({
       count: 1,
-      total_strain: 0,
-      total_calories_kj: 0,
+      scored_count: 0,
+      total_strain: null,
+      total_calories_kj: null,
+      totals_complete: false,
       sport_breakdown: { walking: 1 },
     });
-    expect(data_quality.sources.workout?.exclusions.unscored).toBe(1);
+    expect(data_quality.sources.workout?.exclusions[reason]).toBe(1);
+  });
+
+  it("say that totals are partial while one workout has no score", async () => {
+    const whole = await week(regularWorld(), LAST_WEEK);
+    const world = regularWorld();
+    const pending = world.workouts.find((workout) => workout.start.startsWith("2026-04-0"))!;
+    const { strain } = pending.score!;
+    pending.score_state = "PENDING_SCORE";
+    delete pending.score;
+
+    const { workouts } = await week(world, LAST_WEEK);
+
+    expect(whole.workouts).toMatchObject({ totals_complete: true });
+    expect(workouts).toMatchObject({
+      count: whole.workouts.count,
+      scored_count: whole.workouts.count! - 1,
+      total_strain: expect.closeTo(whole.workouts.total_strain! - strain),
+      totals_complete: false,
+    });
   });
 });
 
@@ -212,7 +238,7 @@ describe("get_weekly_summary without some of the data", () => {
         average_performance_pct: null,
         average_efficiency_pct: null,
       },
-      workouts: { count: 0, total_strain: 0, total_calories_kj: 0, sport_breakdown: {} },
+      workouts: { count: 0, total_strain: 0, total_calories_kj: 0, totals_complete: true },
       strain: { average_daily_strain: null, max_daily_strain: null },
     });
     expect(summary.warnings).toBeUndefined();
@@ -233,8 +259,10 @@ describe("get_weekly_summary without some of the data", () => {
 
     expect(workouts).toEqual({
       count: null,
+      scored_count: null,
       total_strain: null,
       total_calories_kj: null,
+      totals_complete: null,
       sport_breakdown: null,
     });
   });

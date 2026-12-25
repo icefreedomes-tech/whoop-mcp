@@ -436,7 +436,8 @@ Get a summarized health report for a given week: average recovery, HRV, RHR, sle
 A week is seven local days, each named by the day you woke up, and `week_start` and `week_end` are dates.
 `average_duration_hours` is time asleep, with `average_time_in_bed_hours` beside it. The strain of the day
 that is not over is left out. An average without data is null; a workout count is null when the workouts could
-not be read, and 0 only when there were none. `warnings` names each source that is not whole, in aggregate mode too.
+not be read, and 0 only when there were none. Workout totals add up the `scored_count` workouts that have a score:
+they are null while none has, and `totals_complete` is false while any is missing. `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**
 
