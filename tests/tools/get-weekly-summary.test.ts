@@ -363,10 +363,14 @@ describe("getWeeklySummary", () => {
     expect(result.strain.max_daily_strain).toBe(14.2);
   });
 
-  it("determines recovery trend using linear regression", async () => {
-    // Improving: 50, 55, 60, 65, 70, 75, 80
-    const recoveries = [50, 55, 60, 65, 70, 75, 80].map((score) =>
+  it.each([
+    { direction: "improving", scores: [50, 55, 60, 65, 70, 75, 80] },
+    { direction: "declining", scores: [80, 75, 70, 65, 60, 55, 50] },
+  ])("reads the recovery trend forwards in time: $direction", async ({ direction, scores }) => {
+    // Scores run Monday to Sunday; WHOOP serves the newest record first.
+    const recoveries = scores.map((score, day) =>
       makeRecovery({
+        created_at: `2026-05-${25 + day}T06:00:00.000Z`,
         score: {
           user_calibrating: false,
           recovery_score: score,
@@ -379,14 +383,14 @@ describe("getWeeklySummary", () => {
     );
 
     getMock
-      .mockResolvedValueOnce(paginated(recoveries))
+      .mockResolvedValueOnce(paginated(recoveries.reverse()))
       .mockResolvedValueOnce(paginated([]))
       .mockResolvedValueOnce(paginated([]))
       .mockResolvedValueOnce(paginated([]));
 
     const result = await getWeeklySummary(client, {});
 
-    expect(result.recovery.trend).toBe("improving");
+    expect(result.recovery.trend).toBe(direction);
   });
 
   it("filters out unscored records (PENDING_SCORE, UNSCORABLE)", async () => {

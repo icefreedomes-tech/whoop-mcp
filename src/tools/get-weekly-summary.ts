@@ -184,9 +184,11 @@ export async function getWeeklySummary(
   }
 
   // --- Recovery aggregation ---
-  const scoredRecoveries = (recoveryResult.records ?? []).filter(
-    (r) => r.score_state === "SCORED" && r.score
-  );
+  // WHOOP returns collections newest first, and the regression below reads
+  // array position as time, so put the recoveries in chronological order.
+  const scoredRecoveries = (recoveryResult.records ?? [])
+    .filter((r) => r.score_state === "SCORED" && r.score)
+    .sort((left, right) => Date.parse(left.created_at) - Date.parse(right.created_at));
   const recoveryScores = scoredRecoveries.map((r) => r.score!.recovery_score);
   const hrvValues = scoredRecoveries.map((r) => r.score!.hrv_rmssd_milli);
   const rhrValues = scoredRecoveries.map((r) => r.score!.resting_heart_rate);
