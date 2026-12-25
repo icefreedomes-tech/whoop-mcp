@@ -24,7 +24,10 @@ import type {
 } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import { DynamicClientsStore } from "./oauth-clients.js";
 import { DEVICE_CLIENT_ID, DEVICE_GRANT_TYPE, mountDeviceAuthorization } from "./oauth-device.js";
-import { createOAuthMetadata, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
+import {
+  createOAuthMetadata,
+  mcpAuthRouter,
+} from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type {
@@ -63,8 +66,13 @@ class ConnectorClientsStore implements OAuthRegisteredClientsStore {
   private readonly client: OAuthClientInformationFull;
   readonly registerClient?: NonNullable<OAuthRegisteredClientsStore["registerClient"]>;
 
-  constructor(config: ConnectorClientConfig, private readonly dynamic?: DynamicClientsStore, private readonly deviceEnabled = false) {
-    if (deviceEnabled && config.clientId === DEVICE_CLIENT_ID) throw new Error("Reserved device client ID");
+  constructor(
+    config: ConnectorClientConfig,
+    private readonly dynamic?: DynamicClientsStore,
+    private readonly deviceEnabled = false
+  ) {
+    if (deviceEnabled && config.clientId === DEVICE_CLIENT_ID)
+      throw new Error("Reserved device client ID");
     if (dynamic) this.registerClient = (input) => dynamic.registerClient(input);
     this.client = {
       client_id: config.clientId,
@@ -79,10 +87,14 @@ class ConnectorClientsStore implements OAuthRegisteredClientsStore {
 
   getClient(clientId: string): OAuthClientInformationFull | undefined {
     if (clientId === this.client.client_id) return this.client;
-    if (this.deviceEnabled && clientId === DEVICE_CLIENT_ID) return {
-      client_id: DEVICE_CLIENT_ID, redirect_uris: [], token_endpoint_auth_method: "none",
-      grant_types: [DEVICE_GRANT_TYPE, "refresh_token"], response_types: [],
-    };
+    if (this.deviceEnabled && clientId === DEVICE_CLIENT_ID)
+      return {
+        client_id: DEVICE_CLIENT_ID,
+        redirect_uris: [],
+        token_endpoint_auth_method: "none",
+        grant_types: [DEVICE_GRANT_TYPE, "refresh_token"],
+        response_types: [],
+      };
     return this.dynamic?.getClient(clientId);
   }
 
@@ -137,9 +149,12 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
 
   constructor(options: OAuthConnectorOptions) {
     this._resourceUrl = options.resourceUrl;
-    const dynamic = options.resourceUrl && options.dynamicClients !== false
-      ? new DynamicClientsStore(options.jwtSecret, options.dynamicRedirectUris ?? []) : undefined;
-    this.deviceEnabled = !!dynamic && options.deviceAuth !== false && options.scopes.includes("mcp");
+    const dynamic =
+      options.resourceUrl && options.dynamicClients !== false
+        ? new DynamicClientsStore(options.jwtSecret, options.dynamicRedirectUris ?? [])
+        : undefined;
+    this.deviceEnabled =
+      !!dynamic && options.deviceAuth !== false && options.scopes.includes("mcp");
     this._clientsStore = new ConnectorClientsStore(options.client, dynamic, this.deviceEnabled);
     this._authCodes = options.authCodeStore ?? new AuthCodeStore();
     this._usedJtis = options.usedJtiStore ?? new UsedJtiStore();
@@ -208,13 +223,21 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     return this._clientsStore.allowsRedirect(clientId, uri, this._allowedRedirectUris);
   }
 
-  private resolveGrant(clientId: string, params: AuthorizationParams): { scopes: string[]; resource?: string } {
-    if (!this._clientsStore.isDynamic(clientId)) return {
-      scopes: params.scopes ?? this._scopes, ...(params.resource && { resource: params.resource.toString() }),
-    };
+  private resolveGrant(
+    clientId: string,
+    params: AuthorizationParams
+  ): { scopes: string[]; resource?: string } {
+    if (!this._clientsStore.isDynamic(clientId))
+      return {
+        scopes: params.scopes ?? this._scopes,
+        ...(params.resource && { resource: params.resource.toString() }),
+      };
     const scopes = params.scopes?.length ? params.scopes : this._scopes;
     if (scopes.some((scope) => !this._scopes.includes(scope))) throw new Error("Unsupported scope");
-    if (!this._resourceUrl || (params.resource && params.resource.href !== this._resourceUrl.href)) {
+    if (
+      !this._resourceUrl ||
+      (params.resource && params.resource.href !== this._resourceUrl.href)
+    ) {
       throw new Error("Incorrect resource indicator");
     }
     return { scopes, resource: this._resourceUrl.href };
@@ -264,7 +287,11 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       throw new Error("redirect_uri not in allowlist");
     }
 
-    if (this._clientsStore.isDynamic(client.client_id) && _resource && _resource.href !== record.resource) {
+    if (
+      this._clientsStore.isDynamic(client.client_id) &&
+      _resource &&
+      _resource.href !== record.resource
+    ) {
       throw new Error("resource indicator does not match the original grant");
     }
     return this._issueTokens(client.client_id, record.scopes, record.resource);
@@ -437,16 +464,30 @@ const AUTHORIZE_PARAMS = [
 ] as const;
 
 function describeCallback(callback: URL | undefined): string {
-  if (!callback) return '<p>Unverified callback destination. Do not enter your password unless you initiated a trusted connection.</p>';
-  const type = callback.protocol === "http:" ? "Native application"
-    : callback.origin === "https://chatgpt.com" ? "ChatGPT callback"
-    : callback.origin === "https://claude.ai" ? "Claude callback"
-    : "Registered hosted application";
-  return '<p>Connection: <strong>' + type + '</strong><br>Callback destination: <code style="overflow-wrap:anywhere">' +
-    escapeHtml(callback.origin + callback.pathname) + '</code></p>';
+  if (!callback)
+    return "<p>Unverified callback destination. Do not enter your password unless you initiated a trusted connection.</p>";
+  const type =
+    callback.protocol === "http:"
+      ? "Native application"
+      : callback.origin === "https://chatgpt.com"
+        ? "ChatGPT callback"
+        : callback.origin === "https://claude.ai"
+          ? "Claude callback"
+          : "Registered hosted application";
+  return (
+    "<p>Connection: <strong>" +
+    type +
+    '</strong><br>Callback destination: <code style="overflow-wrap:anywhere">' +
+    escapeHtml(callback.origin + callback.pathname) +
+    "</code></p>"
+  );
 }
 
-function renderPasswordPage(params: Record<string, string>, callback: URL | undefined, error?: string): string {
+function renderPasswordPage(
+  params: Record<string, string>,
+  callback: URL | undefined,
+  error?: string
+): string {
   const hidden = AUTHORIZE_PARAMS.map((k) => {
     const v = params[k];
     if (v === undefined) return "";
@@ -576,7 +617,9 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       scopes: options.scopes,
       resourceUrl: new URL("/mcp", publicUrl),
       ...(options.deviceAuth !== undefined && { deviceAuth: options.deviceAuth }),
-      ...(options.dynamicRedirectUris !== undefined && { dynamicRedirectUris: options.dynamicRedirectUris }),
+      ...(options.dynamicRedirectUris !== undefined && {
+        dynamicRedirectUris: options.dynamicRedirectUris,
+      }),
       ...(options.dynamicClients !== undefined && { dynamicClients: options.dynamicClients }),
     });
 
@@ -608,8 +651,12 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
   // in the form redirect CSP. Never trust an unregistered redirect.
   function validatedCallback(params: Record<string, unknown>): URL | undefined {
     const { client_id, redirect_uri } = params;
-    if (typeof client_id !== "string" || typeof redirect_uri !== "string"
-      || !provider.allowsRedirect(client_id, redirect_uri)) return undefined;
+    if (
+      typeof client_id !== "string" ||
+      typeof redirect_uri !== "string" ||
+      !provider.allowsRedirect(client_id, redirect_uri)
+    )
+      return undefined;
     return new URL(redirect_uri);
   }
 
@@ -645,7 +692,9 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
         }
         const callback = validatedCallback(params);
         applyAuthorizePageHeaders(res, originsFor(callback));
-        res.status(401).send(renderPasswordPage(params, callback, "Incorrect password. Try again."));
+        res
+          .status(401)
+          .send(renderPasswordPage(params, callback, "Incorrect password. Try again."));
         return;
       }
 
@@ -657,14 +706,22 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
 
   if (provider.deviceEnabled) {
     mountDeviceAuthorization(app, {
-      publicUrl, verifyPassword: (password) => comparePassword(password, options.connectorPassword),
+      publicUrl,
+      verifyPassword: (password) => comparePassword(password, options.connectorPassword),
       issueTokens: () => provider.issueDeviceTokens(),
     });
     app.get("/.well-known/oauth-authorization-server", (_req, res) => {
-      const metadata = createOAuthMetadata({ provider, issuerUrl: publicUrl, scopesSupported: options.scopes });
+      const metadata = createOAuthMetadata({
+        provider,
+        issuerUrl: publicUrl,
+        scopesSupported: options.scopes,
+      });
       res.setHeader("Cache-Control", "no-store");
-      res.json({ ...metadata, device_authorization_endpoint: new URL("/device_authorization", publicUrl).href,
-        grant_types_supported: [...(metadata.grant_types_supported ?? []), DEVICE_GRANT_TYPE] });
+      res.json({
+        ...metadata,
+        device_authorization_endpoint: new URL("/device_authorization", publicUrl).href,
+        grant_types_supported: [...(metadata.grant_types_supported ?? []), DEVICE_GRANT_TYPE],
+      });
     });
   }
 

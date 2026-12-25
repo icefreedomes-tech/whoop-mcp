@@ -20,7 +20,8 @@ type Registration = z.infer<typeof payloadSchema>;
 function safeUrl(raw: string): URL | undefined {
   try {
     const url = new URL(raw);
-    if (url.href !== raw || url.username || url.password || url.hash || url.search) return undefined;
+    if (url.href !== raw || url.username || url.password || url.hash || url.search)
+      return undefined;
     return url;
   } catch {
     return undefined;
@@ -36,8 +37,14 @@ function matchesRedirect(requested: string, registered: string): boolean {
   if (requested === registered) return true;
   const req = safeUrl(requested);
   const reg = safeUrl(registered);
-  return !!req && !!reg && isLoopback(req) && isLoopback(reg)
-    && req.hostname === reg.hostname && req.pathname === reg.pathname;
+  return (
+    !!req &&
+    !!reg &&
+    isLoopback(req) &&
+    isLoopback(reg) &&
+    req.hostname === reg.hostname &&
+    req.pathname === reg.pathname
+  );
 }
 
 /** Never allow an arbitrary internet redirect or a URL controlled via query/hash. */
@@ -47,9 +54,11 @@ function allowedRedirect(raw: string, configured: string[]): boolean {
   if (isLoopback(url)) return /^\/[A-Za-z0-9_/-]{1,200}$/.test(url.pathname);
   if (url.protocol !== "https:") return false;
   if (configured.includes(raw)) return true;
-  return url.origin === "https://chatgpt.com" &&
+  return (
+    url.origin === "https://chatgpt.com" &&
     (url.pathname === "/connector_platform_oauth_redirect" ||
-      /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname));
+      /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname))
+  );
 }
 
 /**
@@ -59,7 +68,10 @@ function allowedRedirect(raw: string, configured: string[]): boolean {
  * All clients still need password consent, PKCE, and the normal token exchange.
  */
 export class DynamicClientsStore {
-  constructor(private readonly secret: Uint8Array, private readonly allowed: string[]) {}
+  constructor(
+    private readonly secret: Uint8Array,
+    private readonly allowed: string[]
+  ) {}
 
   private mac(purpose: string, value: string): Buffer {
     return createHmac("sha256", this.secret).update(`whoop-dcr-v1:${purpose}:${value}`).digest();
@@ -73,10 +85,12 @@ export class DynamicClientsStore {
       token_endpoint_auth_method: entry.method,
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      ...(entry.method === "client_secret_post" ? {
-        client_secret: this.mac("client-secret", clientId).toString("base64url"),
-        client_secret_expires_at: 0,
-      } : {}),
+      ...(entry.method === "client_secret_post"
+        ? {
+            client_secret: this.mac("client-secret", clientId).toString("base64url"),
+            client_secret_expires_at: 0,
+          }
+        : {}),
     };
   }
 
@@ -87,9 +101,14 @@ export class DynamicClientsStore {
       method: input.token_endpoint_auth_method ?? "client_secret_post",
       issued: Math.floor(Date.now() / 1000),
     });
-    if (!result.success || !result.data.redirectUris.every((uri) => allowedRedirect(uri, this.allowed))
-      || input.grant_types?.some((grant) => grant !== "authorization_code" && grant !== "refresh_token")
-      || input.response_types?.some((type) => type !== "code")) {
+    if (
+      !result.success ||
+      !result.data.redirectUris.every((uri) => allowedRedirect(uri, this.allowed)) ||
+      input.grant_types?.some(
+        (grant) => grant !== "authorization_code" && grant !== "refresh_token"
+      ) ||
+      input.response_types?.some((type) => type !== "code")
+    ) {
       throw new InvalidClientMetadataError("Unsupported OAuth registration or redirect URI");
     }
     const encoded = Buffer.from(JSON.stringify(result.data)).toString("base64url");
@@ -103,18 +122,32 @@ export class DynamicClientsStore {
     if (prefix !== PREFIX || !payload || !signature || extra !== undefined) return undefined;
     const actual = Buffer.from(signature, "base64url");
     const expected = this.mac("client-id", payload);
-    if (signature !== actual.toString("base64url") || actual.length !== expected.length
-      || !timingSafeEqual(actual, expected)) return undefined;
+    if (
+      signature !== actual.toString("base64url") ||
+      actual.length !== expected.length ||
+      !timingSafeEqual(actual, expected)
+    )
+      return undefined;
     try {
-      const result = payloadSchema.safeParse(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")));
-      if (!result.success || !result.data.redirectUris.every((uri) => allowedRedirect(uri, this.allowed))) return undefined;
+      const result = payloadSchema.safeParse(
+        JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))
+      );
+      if (
+        !result.success ||
+        !result.data.redirectUris.every((uri) => allowedRedirect(uri, this.allowed))
+      )
+        return undefined;
       return this.toClient(clientId, result.data);
-    } catch { return undefined; }
+    } catch {
+      return undefined;
+    }
   }
 
   allowsRedirect(clientId: string, uri: string): boolean {
     const client = this.getClient(clientId);
-    return allowedRedirect(uri, this.allowed) &&
-      !!client?.redirect_uris.some((registered) => matchesRedirect(uri, registered));
+    return (
+      allowedRedirect(uri, this.allowed) &&
+      !!client?.redirect_uris.some((registered) => matchesRedirect(uri, registered))
+    );
   }
 }

@@ -62,8 +62,8 @@ describe("collection output contracts", () => {
   });
 
   // Nested score objects silently dropped every field the schema did not name,
-  // so anything WHOOP sends beyond its documented contract РІР‚вЂќ strength-trainer
-  // detail on a workout, say РІР‚вЂќ could never be seen by the client.
+  // so anything WHOOP sends beyond its documented contract - strength-trainer
+  // detail on a workout, say - could never be seen by the client.
   it("keeps undocumented fields inside workout, sleep and recovery scores", () => {
     const workout = {
       ...STRENGTH_WORKOUT,
@@ -122,11 +122,16 @@ describe("collection output contracts", () => {
 
 it("retains a scored recovery with missing skin temperature", () => {
   const valid = recoveryFixture(1);
-  const missing = { ...recoveryFixture(0), score: { ...recoveryFixture(0).score, skin_temp_celsius: null } };
+  const missing = {
+    ...recoveryFixture(0),
+    score: { ...recoveryFixture(0).score, skin_temp_celsius: null },
+  };
   const page = { records: [missing, valid], next_token: null };
   expect(outputSchemas.get_recovery_collection?.parse(page)).toEqual(page);
   expect(outputSchemas.get_recovery_for_cycle?.parse(missing)).toEqual(missing);
-  expect(outputSchemas.get_recovery_collection?.safeParse({ records: [
-    { ...missing, score: { ...missing.score, skin_temp_celsius: "unknown" } }
-  ] }).success).toBe(false);
+  expect(
+    outputSchemas.get_recovery_collection?.safeParse({
+      records: [{ ...missing, score: { ...missing.score, skin_temp_celsius: "unknown" } }],
+    }).success
+  ).toBe(false);
 });

@@ -11,7 +11,14 @@ const PASSWORD = "test-connector-password";
 const REGISTERED_LOOPBACK = "http://127.0.0.1/callback/demo";
 const LIVE_LOOPBACK = "http://127.0.0.1:49152/callback/demo";
 
-async function start(dynamicClients = true, dynamicRedirectUris: string[] = []): Promise<{ base: string; provider: ReturnType<typeof createOAuthApp>["provider"]; stop: () => Promise<void> }> {
+async function start(
+  dynamicClients = true,
+  dynamicRedirectUris: string[] = []
+): Promise<{
+  base: string;
+  provider: ReturnType<typeof createOAuthApp>["provider"];
+  stop: () => Promise<void>;
+}> {
   const { app, close, provider } = createOAuthApp({
     connectorPassword: PASSWORD,
     dynamicClients,
@@ -28,7 +35,10 @@ async function start(dynamicClients = true, dynamicRedirectUris: string[] = []):
   return {
     base,
     provider,
-    async stop() { close(); await new Promise<void>((resolve) => server.close(() => resolve())); },
+    async stop() {
+      close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
   };
 }
 
@@ -50,11 +60,17 @@ describe("Multi-agent OAuth discovery and registration", () => {
   it("advertises registration and mcp scope and preserves static Claude client", async () => {
     const ctx = await start();
     try {
-      const metadata = await (await fetch(`${ctx.base}/.well-known/oauth-authorization-server`)).json();
+      const metadata = await (
+        await fetch(`${ctx.base}/.well-known/oauth-authorization-server`)
+      ).json();
       expect(metadata.registration_endpoint).toBe(`${PUBLIC_URL}/register`);
       expect(metadata.scopes_supported).toEqual(["mcp"]);
-      expect(ctx.provider.clientsStore.getClient("legacy-claude")?.redirect_uris).toEqual([LEGACY_REDIRECT]);
-    } finally { await ctx.stop(); }
+      expect(ctx.provider.clientsStore.getClient("legacy-claude")?.redirect_uris).toEqual([
+        LEGACY_REDIRECT,
+      ]);
+    } finally {
+      await ctx.stop();
+    }
   });
 
   it("registers native agent, authorizes ephemeral loopback with PKCE and refreshes after restarting", async () => {
@@ -70,8 +86,12 @@ describe("Multi-agent OAuth discovery and registration", () => {
       const verifier = randomBytes(32).toString("base64url");
       const challenge = createHash("sha256").update(verifier).digest("base64url");
       const form = new URLSearchParams({
-        client_id: clientId, redirect_uri: LIVE_LOOPBACK, response_type: "code",
-        code_challenge: challenge, code_challenge_method: "S256", state: "test-state",
+        client_id: clientId,
+        redirect_uri: LIVE_LOOPBACK,
+        response_type: "code",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: "test-state",
       });
       const page = await fetch(`${ctx.base}/authorize?${form}`);
       expect(page.headers.get("content-security-policy")).toContain("http://127.0.0.1:49152");
@@ -79,48 +99,85 @@ describe("Multi-agent OAuth discovery and registration", () => {
       expect(pageHtml).toContain("Callback destination:");
       expect(pageHtml).toContain("Native application");
       expect(pageHtml).toContain(">http://127.0.0.1:49152/callback/demo<");
-      const unauthorized = await fetch(`${ctx.base}/authorize`, { method: "POST", body: form, redirect: "manual" });
+      const unauthorized = await fetch(`${ctx.base}/authorize`, {
+        method: "POST",
+        body: form,
+        redirect: "manual",
+      });
       expect(unauthorized.status).toBe(401);
       expect(await unauthorized.text()).toContain(">http://127.0.0.1:49152/callback/demo<");
       form.set("connector_password", PASSWORD);
-      const auth = await fetch(`${ctx.base}/authorize`, { method: "POST", body: form, redirect: "manual" });
+      const auth = await fetch(`${ctx.base}/authorize`, {
+        method: "POST",
+        body: form,
+        redirect: "manual",
+      });
       expect(auth.status).toBe(302);
       const callback = new URL(auth.headers.get("location")!);
       expect(callback.origin + callback.pathname).toBe(LIVE_LOOPBACK);
       const code = callback.searchParams.get("code");
       expect(code).toBeTruthy();
-      const token = await fetch(`${ctx.base}/token`, { method: "POST", body: new URLSearchParams({
-        client_id: clientId, grant_type: "authorization_code", code: code!,
-        code_verifier: verifier, redirect_uri: LIVE_LOOPBACK,
-      }) });
+      const token = await fetch(`${ctx.base}/token`, {
+        method: "POST",
+        body: new URLSearchParams({
+          client_id: clientId,
+          grant_type: "authorization_code",
+          code: code!,
+          code_verifier: verifier,
+          redirect_uri: LIVE_LOOPBACK,
+        }),
+      });
       expect(token.status).toBe(200);
       const result = await token.json();
       expect(result.scope).toBe("mcp");
-      expect((await ctx.provider.verifyAccessToken(result.access_token)).resource?.href).toBe(`${PUBLIC_URL}/mcp`);
+      expect((await ctx.provider.verifyAccessToken(result.access_token)).resource?.href).toBe(
+        `${PUBLIC_URL}/mcp`
+      );
       refreshToken = result.refresh_token;
       accessToken = result.access_token;
-    } finally { await ctx.stop(); }
+    } finally {
+      await ctx.stop();
+    }
     const restarted = await start();
     try {
-      const refreshed = await fetch(`${restarted.base}/token`, { method: "POST", body: new URLSearchParams({
-        client_id: clientId, grant_type: "refresh_token", refresh_token: refreshToken,
-      }) });
+      const refreshed = await fetch(`${restarted.base}/token`, {
+        method: "POST",
+        body: new URLSearchParams({
+          client_id: clientId,
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }),
+      });
       expect(refreshed.status).toBe(200);
-    } finally { await restarted.stop(); }
+    } finally {
+      await restarted.stop();
+    }
     const disabled = await start(false);
     try {
       await expect(disabled.provider.verifyAccessToken(accessToken)).rejects.toThrow(/client/);
-    } finally { await disabled.stop(); }
+    } finally {
+      await disabled.stop();
+    }
   });
 
   it("rejects arbitrary or deceptive redirect hosts, accepts official cloud callback", async () => {
     const ctx = await start();
     try {
-      for (const uri of ["https://evil.example/callback", "https://chatgpt.com.evil.example/connector/oauth/x", "http://127.0.0.1.evil.example/callback", "https://chatgpt.com/connector/oauth/x?next=https://evil.example", "http://127.0.0.1/callback#frag"]) {
+      for (const uri of [
+        "https://evil.example/callback",
+        "https://chatgpt.com.evil.example/connector/oauth/x",
+        "http://127.0.0.1.evil.example/callback",
+        "https://chatgpt.com/connector/oauth/x?next=https://evil.example",
+        "http://127.0.0.1/callback#frag",
+      ]) {
         expect((await register(ctx.base, uri)).status).toBe(400);
       }
-      expect((await register(ctx.base, "https://chatgpt.com/connector/oauth/safe-id")).status).toBe(201);
-    } finally { await ctx.stop(); }
+      expect((await register(ctx.base, "https://chatgpt.com/connector/oauth/safe-id")).status).toBe(
+        201
+      );
+    } finally {
+      await ctx.stop();
+    }
   });
 
   it("allows additional explicitly trusted hosted agents without expanding static Claude redirects", async () => {
@@ -130,41 +187,60 @@ describe("Multi-agent OAuth discovery and registration", () => {
       expect((await register(ctx.base, redirect)).status).toBe(201);
       expect(ctx.provider.allowsRedirect("legacy-claude", redirect)).toBe(false);
       expect((await register(ctx.base, "https://agent.example.org/other")).status).toBe(400);
-    } finally { await ctx.stop(); }
+    } finally {
+      await ctx.stop();
+    }
   });
 
   it("can disable discovery without removing legacy authorization", async () => {
     const ctx = await start(false);
     try {
-      const metadata = await (await fetch(`${ctx.base}/.well-known/oauth-authorization-server`)).json();
+      const metadata = await (
+        await fetch(`${ctx.base}/.well-known/oauth-authorization-server`)
+      ).json();
       expect(metadata.registration_endpoint).toBeUndefined();
       expect(ctx.provider.clientsStore.getClient("legacy-claude")).toBeDefined();
       expect((await register(ctx.base, REGISTERED_LOOPBACK)).status).toBe(404);
-    } finally { await ctx.stop(); }
+    } finally {
+      await ctx.stop();
+    }
   });
 
   it("issues persistent separate confidential credentials without allowing id tampering", async () => {
     const ctx = await start();
     try {
-      const response = await register(ctx.base, "https://chatgpt.com/connector_platform_oauth_redirect", "client_secret_post");
+      const response = await register(
+        ctx.base,
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "client_secret_post"
+      );
       expect(response.status).toBe(201);
       const client = await response.json();
       expect(client.client_secret).toBeTruthy();
       expect(client.client_id).not.toContain(client.client_secret);
       expect(ctx.provider.clientsStore.getClient(client.client_id + "x")).toBeUndefined();
-      expect(ctx.provider.clientsStore.getClient(client.client_id)?.client_secret).toBe(client.client_secret);
-    } finally { await ctx.stop(); }
+      expect(ctx.provider.clientsStore.getClient(client.client_id)?.client_secret).toBe(
+        client.client_secret
+      );
+    } finally {
+      await ctx.stop();
+    }
   });
 });
 
 it("does not display an unregistered destination as a trusted callback", async () => {
   const ctx = await start();
   try {
-    const query = new URLSearchParams({ client_id: "legacy-claude", redirect_uri: "https://evil.example/redirect" });
+    const query = new URLSearchParams({
+      client_id: "legacy-claude",
+      redirect_uri: "https://evil.example/redirect",
+    });
     const page = await fetch(ctx.base + "/authorize?" + query);
     const html = await page.text();
     expect(html).toContain("Unverified callback destination.");
     expect(html).not.toContain(">https://evil.example/redirect<");
     expect(page.headers.get("content-security-policy")).not.toContain("evil.example");
-  } finally { await ctx.stop(); }
+  } finally {
+    await ctx.stop();
+  }
 });

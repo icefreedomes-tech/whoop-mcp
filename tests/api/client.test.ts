@@ -146,7 +146,7 @@ describe("createWhoopClient", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Task 4c: Error handling вЂ” non-2xx responses
+  // Task 4c: Error handling - non-2xx responses
   // -------------------------------------------------------------------------
 
   describe("get (error responses)", () => {
@@ -198,7 +198,7 @@ describe("createWhoopClient", () => {
       const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
 
       const promise = client.get("/v2/recovery");
-      // Prevent PromiseRejectionHandledWarning вЂ” rejection is handled below
+      // Prevent PromiseRejectionHandledWarning - rejection is handled below
       promise.catch(() => {});
       // Advance through all retries
       await vi.advanceTimersByTimeAsync(1000);
@@ -332,7 +332,7 @@ describe("createWhoopClient", () => {
       const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
 
       const promise = client.get("/v2/recovery");
-      // Prevent PromiseRejectionHandledWarning вЂ” rejection is handled below
+      // Prevent PromiseRejectionHandledWarning - rejection is handled below
       promise.catch(() => {});
       // Advance through all 3 retry delays: 1s, 2s, 4s
       await vi.advanceTimersByTimeAsync(1000);
@@ -370,7 +370,7 @@ describe("createWhoopClient", () => {
     });
 
     it("caps Retry-After to 60 seconds maximum", async () => {
-      // Server says wait 999999 seconds вЂ” should be capped to 60s
+      // Server says wait 999999 seconds - should be capped to 60s
       mockFetch
         .mockResolvedValueOnce(mock429Response("999999"))
         .mockResolvedValueOnce(mockJsonResponse({ ok: true }));
@@ -438,7 +438,7 @@ describe("createWhoopClient", () => {
       const client = createWhoopClient({ accessToken: TEST_TOKEN, baseUrl: TEST_BASE_URL });
 
       const promise = client.get("/v2/recovery");
-      // Prevent PromiseRejectionHandledWarning вЂ” rejection is handled below
+      // Prevent PromiseRejectionHandledWarning - rejection is handled below
       promise.catch(() => {});
 
       // After 999ms: only 1 call (initial)
@@ -457,7 +457,7 @@ describe("createWhoopClient", () => {
       await vi.advanceTimersByTimeAsync(4000);
       expect(mockFetch).toHaveBeenCalledTimes(4);
 
-      // All retries exhausted в†’ throws
+      // All retries exhausted -> throws
       try {
         await promise;
         expect.fail("should have thrown");
@@ -578,7 +578,7 @@ describe("createWhoopClient", () => {
 
     // Regression: get_today fires four requests at once. On an expired token all
     // four got 401 and each refreshed on its own. WHOOP refresh tokens are single
-    // use вЂ” a second simultaneous refresh fails вЂ” so sleep and workouts came back
+    // use - a second simultaneous refresh fails - so sleep and workouts came back
     // fetch_failed while cycle and recovery, which won the race, succeeded.
     it("shares one token refresh across concurrent requests that hit 401", async () => {
       const NEW_TOKEN = "refreshed_token_shared";
@@ -841,7 +841,7 @@ describe("createWhoopClient", () => {
     });
 
     it("falls back to exponential backoff when Retry-After header is non-numeric", async () => {
-      // 429 with a non-numeric Retry-After header в†’ parseRetryAfter returns null в†’ exponential backoff
+      // 429 with a non-numeric Retry-After header -> parseRetryAfter returns null -> exponential backoff
       const headers429 = new Headers();
       headers429.set("retry-after", "not-a-number");
 
@@ -903,7 +903,7 @@ describe("createWhoopClient", () => {
 // Logging integration
 // ---------------------------------------------------------------------------
 
-describe("createWhoopClient вЂ” logger integration", () => {
+describe("createWhoopClient - logger integration", () => {
   const TEST_BASE_URL = "https://test.whoop.api";
   const TEST_TOKEN = "test_access_token_abc123";
 
@@ -1071,7 +1071,7 @@ describe("createWhoopClient вЂ” logger integration", () => {
 // Cache integration
 // ---------------------------------------------------------------------------
 
-describe("createWhoopClient вЂ” cache integration", () => {
+describe("createWhoopClient - cache integration", () => {
   const TEST_BASE_URL = "https://test.whoop.api";
   const TEST_TOKEN = "test_access_token_abc123";
 

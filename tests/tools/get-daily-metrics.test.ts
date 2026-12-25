@@ -290,13 +290,23 @@ it("bounds a historical query to the requested dates and baseline padding", asyn
 it("preserves recovery values when skin temperature is null", async () => {
   const base = clientFor(2);
   const record = dayRecords(0).recovery;
-  const client: WhoopClient = { get: async <T>(path: string): Promise<T> =>
-    path.startsWith("/v2/recovery?") ? { records: [
-      { ...record, score: { ...(record.score as object), skin_temp_celsius: null } },
-      dayRecords(1).recovery,
-    ] } as T : base.get<T>(path) };
+  const client: WhoopClient = {
+    get: async <T>(path: string): Promise<T> =>
+      path.startsWith("/v2/recovery?")
+        ? ({
+            records: [
+              { ...record, score: { ...(record.score as object), skin_temp_celsius: null } },
+              dayRecords(1).recovery,
+            ],
+          } as T)
+        : base.get<T>(path),
+  };
   const result = await getDailyMetrics(client, { days: 1 }, NOW);
-  expect(result.days[0]).toMatchObject({ recovery_score: 60, hrv_rmssd_milli: 62, skin_temp_celsius: null });
+  expect(result.days[0]).toMatchObject({
+    recovery_score: 60,
+    hrv_rmssd_milli: 62,
+    skin_temp_celsius: null,
+  });
   expect(result.data_quality.sources.recovery?.exclusions.invalid ?? 0).toBe(0);
 });
 
@@ -311,12 +321,19 @@ it("keeps the active cycle visible across midnight without relabelling sleep", a
   expect(longer.data_quality.sources.cycle?.status).toBe("available");
   expect(after.days).toEqual([]);
   expect(after.current_cycle).toMatchObject({
-    date: "2026-11-20", cycle_id: 1000, cycle_complete: false, sleep_end: "2026-11-20T06:30:00.000Z",
+    date: "2026-11-20",
+    cycle_id: 1000,
+    cycle_complete: false,
+    sleep_end: "2026-11-20T06:30:00.000Z",
   });
   expect(after.data_quality.sources.cycle?.status).toBe("available");
   expect(after.current_cycle?.out_of_norm.steps).toBeUndefined();
   expect(dailyMetricsOutputSchema.parse(after)).toEqual(after);
-  const history = await getDailyMetrics(clientFor(3), { start: "2026-11-18", days: 1 }, new Date("2026-11-20T23:30:00Z"));
+  const history = await getDailyMetrics(
+    clientFor(3),
+    { start: "2026-11-18", days: 1 },
+    new Date("2026-11-20T23:30:00Z")
+  );
   expect(history.current_cycle).toBeNull();
 });
 

@@ -1,5 +1,5 @@
 /**
- * Tests for get-today.ts вЂ” get_today composite tool.
+ * Tests for get-today.ts - get_today composite tool.
  *
  * Covers: all succeed, one fails (partial), all fail, summary generation,
  * no workout case, null recovery/sleep.
@@ -383,7 +383,7 @@ describe("getToday", () => {
     expect(result.strain!.last_workout!.strain).toBe(12.5);
   });
 
-  // Regression: WHOOP sends percent_recorded as a 0вЂ“1 fraction. get_today passed
+  // Regression: WHOOP sends percent_recorded as a 0-1 fraction. get_today passed
   // it through under a "percent" name, so a fully recorded workout read as 1%.
   it("reports the last workout's recorded share as a percentage", async () => {
     const client = createMockClient({

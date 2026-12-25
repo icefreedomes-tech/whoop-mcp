@@ -373,7 +373,10 @@ export async function getDailyMetrics(
   const rangeEnd = requestedStart ? [addDays(requestedStart, days - 1), today].sort()[0]! : today;
   // An open physiological cycle can cross midnight before WHOOP records another sleep.
   // Treat old, never-closed records as stale rather than assuming permanent freshness.
-  const activeCycle = !requestedStart && latestCycle && latestCycle.end == null &&
+  const activeCycle =
+    !requestedStart &&
+    latestCycle &&
+    latestCycle.end == null &&
     now.getTime() >= Date.parse(latestCycle.start) &&
     now.getTime() - Date.parse(latestCycle.start) <= 2 * DAY_MS
       ? allRows.find((row) => row.cycle_id === latestCycle.id)
@@ -391,9 +394,10 @@ export async function getDailyMetrics(
   const rows = allRows
     .filter((row) => row.date >= rangeStart && row.date <= rangeEnd)
     .map((row) => flagRow(row, allRows));
-  const currentCycle = activeCycle && !rows.some((row) => row.cycle_id === activeCycle.cycle_id)
-    ? flagRow(activeCycle, allRows)
-    : null;
+  const currentCycle =
+    activeCycle && !rows.some((row) => row.cycle_id === activeCycle.cycle_id)
+      ? flagRow(activeCycle, allRows)
+      : null;
 
   const normDate = rows[0] ? addDays(rows[0].date, 1) : addDays(rangeEnd, 1);
   const norms = Object.fromEntries(
