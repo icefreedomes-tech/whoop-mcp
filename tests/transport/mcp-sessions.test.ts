@@ -1,9 +1,58 @@
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it, vi } from "vitest";
 import { createMcpSessions } from "../../src/transport/mcp-sessions.js";
 
+const INITIALIZE = {
+  jsonrpc: "2.0",
+  id: 1,
+  method: "initialize",
+  params: {
+    protocolVersion: "2025-03-26",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  },
+};
+
+/** Runs when a session gets its id, the last moment before it is on record. */
+const onNewId = vi.hoisted(() => vi.fn());
+vi.mock("node:crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...real,
+    randomUUID: (): string => {
+      onNewId();
+      return real.randomUUID();
+    },
+  };
+});
+
 describe("MCP session lifecycle over HTTP", () => {
+  it("records no session for a holder that ends while it gets its id", async () => {
+    const sessions = createMcpSessions(() => new McpServer({ name: "test", version: "1" }));
+    const http = createServer((req, res) => void sessions.handle(req, res, INITIALIZE, "claude"));
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const { port } = http.address() as AddressInfo;
+    onNewId.mockImplementationOnce(() => void sessions.closeOf("claude"));
+    try {
+      const answer = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify(INITIALIZE),
+      });
+      await answer.text();
+      expect(onNewId).toHaveBeenCalledOnce();
+      expect(sessions.size()).toBe(0);
+    } finally {
+      await sessions.close();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+  });
+
   it("limits sessions, releases deleted sessions, expires idle sessions and cleans rejected initialization", async () => {
     const sessions = createMcpSessions(() => new McpServer({ name: "test", version: "1" }), {
       maxSessions: 1,
@@ -22,16 +71,7 @@ describe("MCP session lifecycle over HTTP", () => {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
     };
-    const body = JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        protocolVersion: "2025-03-26",
-        capabilities: {},
-        clientInfo: { name: "test", version: "1" },
-      },
-    });
+    const body = JSON.stringify(INITIALIZE);
     async function initialize(): Promise<Response> {
       const response = await fetch(url, { method: "POST", headers, body });
       await response.text();

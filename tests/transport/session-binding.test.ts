@@ -7,6 +7,7 @@ import {
   type HttpServerOptions,
   type HttpServerResult,
 } from "../../src/transport/http.js";
+import { createOriginCheck } from "../../src/transport/origins.js";
 
 let running: HttpServerResult | undefined;
 afterEach(async () => {
@@ -162,7 +163,6 @@ describe("a request that is under way when its connection ends", () => {
     await vi.waitFor(() => expect(verdicts.asked).toContain("claude:1"));
 
     verdicts.refused.add("claude:1");
-    await http.closeConnection("claude");
     body.finish();
 
     expect((await answer).statusCode).toBe(401);
@@ -267,5 +267,13 @@ describe("the Origin of a request", () => {
       "https://a.example",
       "https://b.example",
     ]);
+  });
+
+  it("cannot fill the log", () => {
+    const warn = vi.fn();
+    const accepts = createOriginCheck([], { warn });
+    for (let n = 0; n < 50; n++) expect(accepts(`https://${n}.${"x".repeat(5_000)}`)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(20);
+    expect(JSON.stringify(warn.mock.calls).length).toBeLessThan(5_000);
   });
 });

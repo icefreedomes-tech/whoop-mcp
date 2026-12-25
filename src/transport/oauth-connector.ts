@@ -363,11 +363,8 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       throw new InvalidGrantError("Refresh token was issued to a different client");
     }
 
-    // Reuse detection: refresh tokens MUST carry a jti and MUST NOT be replayed.
-    // Per OAuth 2.1 §4.14 / RFC 6819 §5.2.2, a replayed refresh token signals
-    // potential token theft.
-    // One without a connection is older than connections are. Nobody could end
-    // it, so its agent signs in once more instead.
+    // A refresh token counts once, told by its jti. One without a connection is
+    // older than connections are: nobody could end it, so its agent signs in anew.
     const { jti, connection } = verified;
     if (!jti || !connection) {
       throw new InvalidGrantError("This token belongs to no connection. Authorize again.");

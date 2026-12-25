@@ -60,12 +60,6 @@ export function createMcpSessions(
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
   }
 
-  function refuseEnded(res: ServerResponse, holder: string): boolean {
-    if (!ended.has(holder)) return false;
-    error(res, 401, "This connection has ended. Authorize again.");
-    return true;
-  }
-
   async function handle(
     req: IncomingMessage,
     res: ServerResponse,
@@ -76,7 +70,6 @@ export function createMcpSessions(
       error(res, 503, "Server is shutting down.");
       return;
     }
-    if (refuseEnded(res, holder)) return;
     const now = Date.now();
     // Not awaited: the holder could end before its session is on record
     for (const session of [...sessions.values()]) {
@@ -124,7 +117,10 @@ export function createMcpSessions(
         if (transport.sessionId) sessions.delete(transport.sessionId);
       };
       await server.connect(transport);
-      if (refuseEnded(res, holder)) return;
+      if (ended.has(holder)) {
+        error(res, 401, "This connection has ended. Authorize again.");
+        return;
+      }
       await transport.handleRequest(req, res, body);
     } finally {
       pending--;

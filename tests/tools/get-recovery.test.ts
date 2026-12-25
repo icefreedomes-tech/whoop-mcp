@@ -265,6 +265,17 @@ describe("order of a page of recoveries", () => {
     expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 12 of 12 records/)]);
   });
 
+  it("stops the other reads after one failure", async () => {
+    let count = 0;
+    const { page, asked } = await askedOneByOne(async (sleep) => {
+      if (++count === 1) throw new Error("down");
+      return sleep;
+    });
+    // The three that were under way may each have begun one more
+    expect(asked.length).toBeLessThanOrEqual(7);
+    expect(page.warnings).toHaveLength(1);
+  });
+
   it("goes on after a night that is gone or cannot be read", async () => {
     let count = 0;
     const { page, asked } = await askedOneByOne(async (sleep) => {

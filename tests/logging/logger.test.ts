@@ -255,6 +255,8 @@ describe("Logger", () => {
       ["a JSON field", 'got {"access_token": "s3cr3t", "expires_in": 1}', "s3cr3t"],
       ["a code in an address", "GET /callback?code=s3cr3t&state=1", "s3cr3t"],
       ["a code at the start of a form", "body code=s3cr3t&grant_type=authorization_code", "s3cr3t"],
+      ["a device code", "device_code=s3cr3t&client_id=whoop-device", "s3cr3t"],
+      ["a code verifier", "codeVerifier: 's3cr3t'", "s3cr3t"],
       ["a basic header", "sent Authorization: Basic s3cr3t== to it", "s3cr3t"],
       ["a cookie", "Set-Cookie: sid=s3cr3t; HttpOnly", "s3cr3t"],
       ["a field as Node prints it", "{ access_token: 's3cr3t', expires_in: 1 }", "s3cr3t"],

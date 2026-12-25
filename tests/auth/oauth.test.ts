@@ -821,7 +821,7 @@ describe("authenticate", () => {
       json: () =>
         Promise.resolve({
           error: "invalid_grant",
-          error_description: "Refresh token expired",
+          error_description: "Refresh token expired, refresh_token=s3cr3t",
         }),
     });
 
@@ -840,8 +840,13 @@ describe("authenticate", () => {
       json: () => Promise.resolve(MOCK_TOKEN_RESPONSE),
     });
 
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const token = await authenticate(TEST_CONFIG);
+    const text = JSON.stringify(said.mock.calls);
+    said.mockRestore();
 
+    expect(text).toContain("Starting a new authorization");
+    expect(text).not.toContain("s3cr3t");
     expect(token).toBe("access-token-123");
     expect(mockStartCallbackServer).toHaveBeenCalledOnce();
     // fetch called twice: once for failed refresh, once for successful exchange
