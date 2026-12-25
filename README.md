@@ -329,6 +329,8 @@ Get the user's body measurements — height, weight, and max heart rate.
 ### `get_recovery_collection`
 
 Get recovery scores for a date range. Returns HRV, resting heart rate, SpO2, and skin temp for each day.
+The records of a page stand by their nights, the newest first. When WHOOP does not return the sleep of a
+record, `warnings` says how many nights are unknown; those records stand last.
 
 **Parameters:**
 
@@ -866,7 +868,7 @@ Required env vars (HTTP mode):
 | `WHOOP_CLIENT_SECRET`   | **yes**  | —            | From your WHOOP developer app.                              |
 | `MCP_PORT`              | no       | `3000`       | Listen port. Wins over a platform-injected `PORT`; must match the port your host routes to. |
 | `MCP_HOST`              | no       | `0.0.0.0`    | Listen interface.                                           |
-| `MCP_ALLOWED_ORIGINS`   | no       | (none)       | Comma-separated CORS allowlist. An `Origin` that is not on it is logged once when it comes with a valid token, and not refused. |
+| `MCP_ALLOWED_ORIGINS`   | no       | (none)       | Comma-separated web origins, compared exactly. They may call from a browser (CORS) and are accepted at `/mcp`, beside `https://claude.ai`, `https://claude.com`, `https://chatgpt.com` and `PUBLIC_URL`. Any other `Origin` gets 403 there and is logged once; a request without one passes. |
 | `MCP_TRUST_PROXY`       | no       | `0`          | Set `1` when behind a reverse proxy (Fly/Railway).          |
 | `LOG_LEVEL`             | no       | `info`       | `debug`/`info`/`warn`/`error`.                              |
 | `LOG_FORMAT`            | no       | `json`       | `json` for prod, `pretty` for local dev.                    |
@@ -1014,6 +1016,7 @@ the client ID and the private device code, respecting the returned interval
 and slow-down error. No password is passed to the polling client. On approval,
 it receives resource-bound read-only access and refresh tokens. Pending code
 records expire after ten minutes, are consumed once, and do not survive restart.
+An approval counts again if its connection could not be stored.
 The static Claude and normal DCR/OAuth grants remain unchanged.
 Set `MCP_DEVICE_AUTH=false` to disable this flow and its device-client tokens.
 
@@ -1024,8 +1027,9 @@ while its tokens are renewed, and an MCP session answers only to the connection
 that opened it. Connections are kept in `~/.whoop-mcp/connections.json` (mode
 0600), beside the WHOOP tokens and apart from them; the file holds no token, only
 the id of the one refresh token that is still good. A refresh token counts once,
-also across a restart: a second use is refused and logged, and the connection
-stays open.
+also across a restart. A second use means that two parties hold it, so it is
+logged and ends that connection (RFC 9700, 4.14.2): its agent signs in again, the
+others go on. A client that repeats the same refresh request is cut off as well.
 
 The owner lists and ends connections with `MCP_AUTH_TOKEN`. An agent's own token
 does not open these addresses:
@@ -1041,10 +1045,10 @@ connection at `/revoke` (RFC 7009). An agent that authorizes again gets a new
 connection; the old one stays in the list until you end it or 30 days pass
 without a renewal.
 
-Tokens issued before connections were stored go on working. They get a
-connection with their next refresh, at the latest a day later, and appear in the
-list from then on. Refresh tokens used before that update cannot be recognised as
-used; the last of them expires after 30 days.
+Tokens issued before connections were stored belong to none, so nobody could end
+them. They open nothing any more: after the update each agent signs in once with
+the connector password. Client registrations, `MCP_AUTH_TOKEN` and the WHOOP
+authorization stay as they are.
 
 ## Development
 

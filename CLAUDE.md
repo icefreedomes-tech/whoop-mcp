@@ -29,6 +29,9 @@ disables only the device client; keep credentials and device codes out of logs.
 Each approval is a connection (`src/transport/connections.ts`), stored in `connections.json` beside
 `tokens.json` and never in it. Its id is a claim of both tokens and the holder of the MCP sessions.
 A change counts only once it is written. Only MCP_AUTH_TOKEN opens `/connections`.
+A refresh token used twice ends its connection. A connector token without a connection opens nothing.
+`/mcp` answers 403 to an Origin that `src/transport/origins.ts` does not accept; none is fine.
+WHOOP tokens: only `invalid_grant` asks for a new sign-in, and a used refresh token is never stored again.
 
 ## Commands
 

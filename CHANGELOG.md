@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Every approved agent has its own connection, kept in `connections.json` beside the WHOOP tokens and apart from them. The owner lists connections at `GET /connections` and ends one with `DELETE /connections/{id}`; an agent ends its own at `/revoke` (RFC 7009). The other agents and the WHOOP authorization are not touched. Tokens issued earlier go on working and get a connection with their next refresh.
-- A web origin that is not in `MCP_ALLOWED_ORIGINS` is logged once when it calls with a valid token. Nothing is refused by it yet: hosted clients do not document the Origin they send.
+- Every approved agent has its own connection, kept in `connections.json` beside the WHOOP tokens and apart from them. The owner lists connections at `GET /connections` and ends one with `DELETE /connections/{id}`; an agent ends its own at `/revoke` (RFC 7009). The other agents and the WHOOP authorization are not touched.
+- `get_recovery_collection` says in `warnings` how many nights of a page are unknown, because WHOOP did not return their sleeps.
 - RFC 8628 device authorization for headless trusted agents: one-time user code, explicit password approval, bounded grants, rate-limited polling, and read-only resource-bound tokens. Existing browser OAuth remains unchanged.
 - Dynamic OAuth client registration for trusted MCP agents, including native loopback and official ChatGPT callbacks. Legacy Claude configuration stays valid, dynamic grants remain resource-bound, and no new WHOOP scopes are requested.
 - Direct read-only WHOOP lookups for cycle sleep, cycle recovery and historical activity ID mapping. Standard mode exposes 20 tools; aggregate mode remains unchanged.
@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
 ### Changed
+- **Breaking:** connector tokens issued before connections were stored are refused, because nobody could end them. Each agent signs in once with the connector password. Client registrations, `MCP_AUTH_TOKEN` and the WHOOP authorization stay as they are.
+- **Breaking:** `/mcp` answers 403 to an `Origin` that is not accepted, as the MCP specification requires. Accepted are `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, the server's own address and `MCP_ALLOWED_ORIGINS`; a request without `Origin` passes. Each refused origin is logged once.
 - Upgrade existing production and development dependencies to security-fixed versions without `--force`. Vitest 5 requires Node 22.12+ or 24, so the Node 20 CI leg and package support are retired; current Railway Node 22 image is retained.
 - `get_daily_metrics` reports a day whose cycle record is missing or invalid from its sleep and recovery, with `cycle_complete: null`; one broken cycle used to remove the whole day. When the sleep source fails, recovery is found by its cycle, and `warnings` says in plain words what is missing.
 - `get_daily_metrics` norms cover the 30 days before the last day of the period. That day was part of the norm it was shown against, so the norms disagreed with the flags in the rows.
@@ -42,12 +44,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
-- A connector refresh token counts once across restarts too. Used tokens were remembered in memory only.
+- A connector refresh token counts once across restarts too, and a second use ends its connection, and only that one (RFC 9700, 4.14.2). Used tokens were remembered in memory only, and the newer token went on after a replay.
 - An MCP session answers only to the connection that opened it, also after its token was renewed. Any valid token could use any session whose id it knew.
-- An authorization code is used up only by a request that is right in every part. A wrong client or redirect address used to cost the agent its approval.
-- Logs hide tokens, passwords, authorization codes and e-mail addresses wherever they stand: in the message, in nested fields and in error texts. Only a few top-level fields were hidden before.
+- A connection that ends takes the calls with it that wait in the queue or whose body is still arriving, and the sessions that are being set up. Tokens are checked again right before a call is served.
+- An authorization code is used up only by a request that is right in every part and whose connection was stored. A wrong client or redirect address, or a full disk, used to cost the agent its approval; the same goes for a device approval.
+- The `resource` of a request is compared for every connector client, at `/authorize` and at `/token`. The static client could name any.
+- Logs hide tokens, passwords, authorization codes and e-mail addresses in their usual forms: in the message, in nested fields, in error texts and in what the process prints as it ends. Only a few top-level fields were hidden before. A secret that stands in a text without a name cannot be recognised.
 - A refreshed WHOOP token is checked before it replaces the stored one. If it cannot be written to the disk, the server goes on with it in memory and repeats the write, never the refresh: WHOOP accepts a refresh token once. A failed write at startup used to start a new authorization.
-- A WHOOP outage no longer starts a new authorization. The server starts with the last known token and refreshes it once WHOOP is back. Only a refusal by WHOOP itself asks for consent; wrong client credentials are named as such.
+- A WHOOP outage no longer starts a new authorization. The server starts with the last known token and refreshes it once WHOOP is back. Only `invalid_grant` asks for consent; for any other OAuth error the message names the settings to check.
+- When WHOOP renews an access token without a new refresh token, the used one is no longer stored as if it were good. The access token is used until it runs out, and the log says at once that a new authorization is needed.
 - Refreshing asks for `offline` access, as WHOOP documents, and gives up after 60 seconds. The token file is on the disk before it replaces the old one.
 - Errors say what is known: "check your internet connection" is gone, and during an outage nobody is sent to reconnect. An answer that breaks off counts as a network error.
 - A read that WHOOP answers with a 5xx is repeated once, a second later.
