@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { WhoopNetworkError } from "../api/client.js";
 import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY, ENDPOINT_SLEEP } from "../api/endpoints.js";
 import {
   cycleRecordSchema,
@@ -18,6 +17,7 @@ import {
   mainSleeps,
   observedPeriod,
   periodSchema,
+  unscoredReason,
   asleepHours,
 } from "./analytics-utils.js";
 import { mean, median, percentile, standardDeviation } from "./stats-utils.js";
@@ -81,7 +81,7 @@ export async function getBaselines(
     loadAnalyticsSource(client, ENDPOINT_CYCLE, period, cycleRecordSchema),
   ]);
   if ([recovery, sleep, cycle].every((source) => source.quality.status === "fetch_failed"))
-    throw new WhoopNetworkError("Baseline sources unavailable");
+    throw recovery.error;
   const observations: Record<Metric, Observation[]> = {
     hrv: [],
     rhr: [],
@@ -95,7 +95,7 @@ export async function getBaselines(
   const seenCycles = new Set<string>();
   for (const record of recovery.records) {
     if (record.score_state !== "SCORED" || !record.score) {
-      exclude(recovery.quality, record.score_state === "PENDING_SCORE" ? "pending" : "unscored");
+      exclude(recovery.quality, unscoredReason(record));
       continue;
     }
     if (record.score.user_calibrating) {

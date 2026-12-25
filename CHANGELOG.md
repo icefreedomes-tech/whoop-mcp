@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A page cursor that WHOOP hands out twice ends the reading and is reported as truncated, and a record served on two pages is counted once.
-- `get_daily_metrics` reports WHOOP's own error when nothing can be read. A WHOOP outage used to say "Check your internet connection".
+- `get_baselines`, `get_sleep_debt` and `get_daily_metrics` report WHOOP's own error when nothing can be read. A WHOOP outage used to say "Check your internet connection".
 - A request with an unparsable path such as `GET //` is answered with 400. It ended the server process without authentication, and the first-run OAuth callback server the same way. Any other error while handling a request is answered with 500 and logged.
 - `get_weekly_summary` orders recoveries by date before fitting the trend, as `get_trend` already does. A week of rising recovery read as declining, and a falling one as improving.
 - Null SpO2, respiratory rate and sleep performance, efficiency or consistency are accepted as missing measurements. One null failed the whole collection, dropped the record from `get_today`, `get_daily_metrics` and `get_baselines`, and counted as zero in the `get_weekly_summary` averages. A week without a single performance or efficiency measurement reports null there instead of 0%.

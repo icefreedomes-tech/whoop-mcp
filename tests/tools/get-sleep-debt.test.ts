@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { WhoopApiError } from "../../src/api/client.js";
 import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
 import { analyticsClient, ANALYTICS_NOW, sleepFixture } from "../helpers/analytics-fixtures.js";
 
@@ -91,6 +92,11 @@ describe("getSleepDebt", () => {
     expect(result.nights_analyzed).toBe(60);
     expect(result.output_capped).toBe(true);
     expect(result.truncated).toBe(false);
+  });
+  it("reports WHOOP's own error when sleeps cannot be read", async () => {
+    const outage = new WhoopApiError(500, "Internal Server Error", null);
+    const client = { get: () => Promise.reject(outage) };
+    await expect(getSleepDebt(client, {}, ANALYTICS_NOW)).rejects.toBe(outage);
   });
   it("rejects future starts and returns resolved historical windows", async () => {
     await expect(

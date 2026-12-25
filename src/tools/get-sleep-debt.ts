@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { WhoopNetworkError } from "../api/client.js";
 import { ENDPOINT_SLEEP } from "../api/endpoints.js";
 import { sleepRecordSchema } from "../api/record-schemas.js";
 import { resolveDateExpression } from "./date-utils.js";
@@ -67,8 +66,7 @@ export async function getSleepDebt(
     throw new RangeError("Sleep window must begin before the evaluation time.");
   const period = { start: new Date(startTime).toISOString(), end: new Date(endTime).toISOString() };
   const source = await loadAnalyticsSource(client, ENDPOINT_SLEEP, period, sleepRecordSchema);
-  if (source.quality.status === "fetch_failed")
-    throw new WhoopNetworkError("Sleep source unavailable");
+  if (source.quality.status === "fetch_failed") throw source.error;
   const selected = mainSleeps(source.records, period, source.quality).filter((night) => {
     const need = night.score!.sleep_needed;
     if (

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { getBaselines } from "../../src/tools/get-baselines.js";
-import type { WhoopClient } from "../../src/api/client.js";
+import { WhoopApiError, type WhoopClient } from "../../src/api/client.js";
 import {
   analyticsClient,
   ANALYTICS_NOW,
@@ -92,6 +92,11 @@ describe("getBaselines", () => {
     expect(result.metrics.hrv).toBeNull();
     expect(result.metrics.sleep_hours).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain("secret");
+  });
+  it("reports WHOOP's own error when no source can be read", async () => {
+    const outage = new WhoopApiError(500, "Internal Server Error", null);
+    const client = { get: () => Promise.reject(outage) };
+    await expect(getBaselines(client, {}, ANALYTICS_NOW)).rejects.toBe(outage);
   });
   it("rejects out-of-range inputs", async () => {
     await expect(
