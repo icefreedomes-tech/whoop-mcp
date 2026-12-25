@@ -1,0 +1,130 @@
+{
+  "period": {
+    "start": "2026-03-16",
+    "end": "2026-04-14"
+  },
+  "metrics": {
+    "hrv": {
+      "sample_size": 29,
+      "mean": 54.120655172413784,
+      "median": 55.6613,
+      "std_dev": 10.448689167334662,
+      "p10": 40.15102,
+      "p25": 49.8804,
+      "p50": 55.6613,
+      "p75": 60.0382,
+      "p90": 67.29928,
+      "constant_baseline": false
+    },
+    "rhr": {
+      "sample_size": 29,
+      "mean": 52.96551724137931,
+      "median": 53,
+      "std_dev": 4.421598701520633,
+      "p10": 47,
+      "p25": 48,
+      "p50": 53,
+      "p75": 55,
+      "p90": 58.599999999999994,
+      "constant_baseline": false
+    },
+    "respiratory_rate": {
+      "sample_size": 29,
+      "mean": 16.022368965517238,
+      "median": 16.1133,
+      "std_dev": 0.36979229781002687,
+      "p10": 15.3809,
+      "p25": 15.8203,
+      "p50": 16.1133,
+      "p75": 16.2598,
+      "p90": 16.5527,
+      "constant_baseline": false
+    },
+    "sleep_hours": {
+      "sample_size": 29,
+      "mean": 6.9901084865900405,
+      "median": 7.0240625,
+      "std_dev": 0.6999238456640507,
+      "p10": 6.11318011111111,
+      "p25": 6.4446875,
+      "p50": 7.0240625,
+      "p75": 7.571091111111111,
+      "p90": 7.809095555555556,
+      "constant_baseline": false
+    },
+    "recovery_score": {
+      "sample_size": 29,
+      "mean": 63.206896551724135,
+      "median": 67,
+      "std_dev": 19.29870338747073,
+      "p10": 36.199999999999996,
+      "p25": 47,
+      "p50": 67,
+      "p75": 82,
+      "p90": 86,
+      "constant_baseline": false
+    }
+  },
+  "metric_status": {
+    "hrv": {
+      "status": "available",
+      "sample_size": 29,
+      "unit": "ms"
+    },
+    "rhr": {
+      "status": "available",
+      "sample_size": 29,
+      "unit": "bpm"
+    },
+    "respiratory_rate": {
+      "status": "available",
+      "sample_size": 29,
+      "unit": "breaths/min"
+    },
+    "sleep_hours": {
+      "status": "available",
+      "sample_size": 29,
+      "unit": "hours"
+    },
+    "recovery_score": {
+      "status": "available",
+      "sample_size": 29,
+      "unit": "%"
+    }
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-16",
+      "end": "2026-04-15"
+    },
+    "method_version": "baselines-1",
+    "sources": {
+      "recovery": {
+        "status": "available",
+        "records_fetched": 30,
+        "records_used": 30,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "records_fetched": 32,
+        "records_used": 30,
+        "exclusions": {
+          "nap": 2
+        },
+        "truncated": false
+      },
+      "cycle": {
+        "status": "available",
+        "records_fetched": 31,
+        "records_used": 30,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
+  },
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice."
+}

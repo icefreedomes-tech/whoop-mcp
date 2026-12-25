@@ -1,0 +1,227 @@
+{
+  "period": {
+    "start": "2026-04-13",
+    "end": "2026-04-15",
+    "days": 2
+  },
+  "days": [
+    {
+      "date": "2026-04-14",
+      "cycle_id": -5000,
+      "cycle_complete": false,
+      "recovery_score": 71,
+      "recovery_zone": "green",
+      "hrv_rmssd_milli": 58.4021,
+      "resting_heart_rate": 51,
+      "spo2_pct": 96.125,
+      "skin_temp_celsius": 33.4125,
+      "user_calibrating": false,
+      "sleep_start": "2026-04-14T11:00:00.000Z",
+      "sleep_end": "2026-04-14T18:30:00.000Z",
+      "time_in_bed_hours": 7.5,
+      "asleep_hours": 7.07,
+      "light_hours": 4,
+      "deep_hours": 1.43,
+      "rem_hours": 1.65,
+      "awake_hours": 0.43,
+      "sleep_no_data_hours": 0,
+      "sleep_need_hours": 7.75,
+      "sleep_need_baseline_hours": 7.75,
+      "sleep_need_debt_hours": 0,
+      "sleep_need_recent_strain_hours": 0,
+      "sleep_need_recent_nap_hours": 0,
+      "sleep_performance_pct": 88,
+      "sleep_efficiency_pct": 94.3125,
+      "sleep_consistency_pct": 74,
+      "respiratory_rate": 15.8203,
+      "sleep_cycles": 3,
+      "disturbances": 9,
+      "naps": 0,
+      "nap_hours": 0,
+      "day_strain": 2.3517,
+      "energy_kj": 3105.4,
+      "energy_kcal": 742,
+      "average_heart_rate": 62,
+      "max_heart_rate": 128,
+      "steps": 1893,
+      "workouts": 0,
+      "workout_minutes": 0,
+      "workout_sports": [],
+      "out_of_norm": {}
+    },
+    {
+      "date": "2026-04-13",
+      "cycle_id": -5001,
+      "cycle_complete": true,
+      "recovery_score": 64,
+      "recovery_zone": "yellow",
+      "hrv_rmssd_milli": 52.7718,
+      "resting_heart_rate": 53,
+      "spo2_pct": 95.5,
+      "skin_temp_celsius": 33.8667,
+      "user_calibrating": false,
+      "sleep_start": "2026-04-13T11:25:00.000Z",
+      "sleep_end": "2026-04-13T18:45:00.000Z",
+      "time_in_bed_hours": 7.33,
+      "asleep_hours": 6.73,
+      "light_hours": 3.72,
+      "deep_hours": 1.39,
+      "rem_hours": 1.61,
+      "awake_hours": 0.6,
+      "sleep_no_data_hours": 0,
+      "sleep_need_hours": 8.1,
+      "sleep_need_baseline_hours": 7.75,
+      "sleep_need_debt_hours": 0.25,
+      "sleep_need_recent_strain_hours": 0.1,
+      "sleep_need_recent_nap_hours": 0,
+      "sleep_performance_pct": 79,
+      "sleep_efficiency_pct": 91.7708,
+      "sleep_consistency_pct": 69,
+      "respiratory_rate": 16.1133,
+      "sleep_cycles": 4,
+      "disturbances": 12,
+      "naps": 0,
+      "nap_hours": 0,
+      "day_strain": 8.0731,
+      "energy_kj": 8433.2,
+      "energy_kcal": 2016,
+      "average_heart_rate": 63,
+      "max_heart_rate": 133,
+      "steps": 7288,
+      "workouts": 0,
+      "workout_minutes": 0,
+      "workout_sports": [],
+      "out_of_norm": {}
+    }
+  ],
+  "current_cycle": null,
+  "norms": {
+    "recovery_score": {
+      "mean": 63.8,
+      "sd": 18.84,
+      "low": 26.12,
+      "high": 101.48,
+      "samples": 20
+    },
+    "hrv_rmssd_milli": {
+      "mean": 54.75,
+      "sd": 10.02,
+      "low": 34.71,
+      "high": 74.79,
+      "samples": 20
+    },
+    "resting_heart_rate": {
+      "mean": 53,
+      "sd": 4.31,
+      "low": 44.37,
+      "high": 61.63,
+      "samples": 20
+    },
+    "spo2_pct": {
+      "mean": 95.73,
+      "sd": 1.06,
+      "low": 93.6,
+      "high": 97.85,
+      "samples": 20
+    },
+    "skin_temp_celsius": {
+      "mean": 33.64,
+      "sd": 0.38,
+      "low": 32.89,
+      "high": 34.4,
+      "samples": 20
+    },
+    "respiratory_rate": {
+      "mean": 16.01,
+      "sd": 0.35,
+      "low": 15.31,
+      "high": 16.71,
+      "samples": 20
+    },
+    "asleep_hours": {
+      "mean": 6.88,
+      "sd": 0.55,
+      "low": 5.79,
+      "high": 7.98,
+      "samples": 20
+    },
+    "day_strain": {
+      "mean": 10.55,
+      "sd": 3.31,
+      "low": 3.92,
+      "high": 17.17,
+      "samples": 19
+    },
+    "steps": {
+      "mean": 9861.11,
+      "sd": 4257.64,
+      "low": 1345.83,
+      "high": 18376.38,
+      "samples": 19
+    }
+  },
+  "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-14"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T23:30:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "daily-metrics-3",
+    "limitations": [
+      "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
+      "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
+      "The returned row count is the observed count, not the number of requested calendar days.",
+      "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
+    ]
+  }
+}

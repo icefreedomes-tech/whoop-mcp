@@ -1,0 +1,84 @@
+{
+  "period": null,
+  "metrics": {
+    "hrv": null,
+    "rhr": null,
+    "respiratory_rate": null,
+    "sleep_hours": null,
+    "recovery_score": null
+  },
+  "metric_status": {
+    "hrv": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "ms"
+    },
+    "rhr": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "bpm"
+    },
+    "respiratory_rate": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "breaths/min"
+    },
+    "sleep_hours": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "hours"
+    },
+    "recovery_score": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "%"
+    }
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-16T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": null,
+    "sources": {
+      "recovery": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "cycle": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "baselines-1",
+    "limitations": [
+      "Descriptive personal distributions, not population norms or diagnosis.",
+      "Latest observation and current local day are excluded from each baseline."
+    ]
+  },
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice."
+}

@@ -1,0 +1,89 @@
+{
+  "period": {
+    "start": "2026-04-08T13:00:00.000Z",
+    "end": "2026-04-15T13:00:00.000Z"
+  },
+  "nights_analyzed": 6,
+  "status": "available",
+  "total_debt_hours": 5.306602222222222,
+  "avg_nightly_debt_hours": 0.8844337037037037,
+  "standing_debt_hours": 0.25,
+  "standing_debt_date": "2026-04-14",
+  "consistency": {
+    "bedtime_std_dev_minutes": 36.7566435335786,
+    "waketime_std_dev_minutes": 19.510255316986623,
+    "social_jetlag_minutes": 20.639741698273156
+  },
+  "nights": [
+    {
+      "date": "2026-04-14",
+      "needed_hours": 7.85,
+      "achieved_hours": 6.88281,
+      "debt_hours": 0.9671899999999996
+    },
+    {
+      "date": "2026-04-13",
+      "needed_hours": 7.95,
+      "achieved_hours": 6.708087777777778,
+      "debt_hours": 1.241912222222222
+    },
+    {
+      "date": "2026-04-12",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.2031275,
+      "debt_hours": 0.5468725000000001
+    },
+    {
+      "date": "2026-04-11",
+      "needed_hours": 7.85,
+      "achieved_hours": 7.0240625,
+      "debt_hours": 0.8259374999999993
+    },
+    {
+      "date": "2026-04-10",
+      "needed_hours": 7.95,
+      "achieved_hours": 7.780781111111111,
+      "debt_hours": 0.16921888888888947
+    },
+    {
+      "date": "2026-04-09",
+      "needed_hours": 7.75,
+      "achieved_hours": 6.194528888888889,
+      "debt_hours": 1.5554711111111112
+    }
+  ],
+  "output_capped": false,
+  "truncated": false,
+  "summary": "Sum of observed nightly deficits, not outstanding debt. Social jetlag is a circular midpoint heuristic.",
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-08T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": {
+      "start": "2026-04-09T05:45:00.000Z",
+      "end": "2026-04-14T05:45:00.000Z"
+    },
+    "sources": {
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T05:53:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 7,
+        "records_used": 6,
+        "exclusions": {
+          "pending": 1
+        },
+        "truncated": false
+      }
+    },
+    "method_version": "sleep-debt-1",
+    "limitations": [
+      "One recorded offset cannot reconstruct within-sleep DST changes.",
+      "Deficit totals do not predict recovery or prescribe repayment."
+    ]
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "period": {
+    "start": "2026-04-09",
+    "end": "2026-04-15",
+    "days": 7
+  },
+  "days": [
+    {
+      "date": "2026-04-15",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    },
+    {
+      "date": "2026-04-14",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    },
+    {
+      "date": "2026-04-13",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    },
+    {
+      "date": "2026-04-12",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    },
+    {
+      "date": "2026-04-11",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    },
+    {
+      "date": "2026-04-10",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    },
+    {
+      "date": "2026-04-09",
+      "recovery_score": null,
+      "recovery_zone": null,
+      "sleep_hours": null,
+      "sleep_performance_pct": null,
+      "day_strain": null,
+      "steps": null
+    }
+  ],
+  "averages": {
+    "recovery": null,
+    "sleep_hours": null,
+    "strain": null,
+    "steps": null
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "period": {
+    "start": "2026-04-13",
+    "end": "2026-04-15",
+    "days": 0
+  },
+  "days": [],
+  "current_cycle": null,
+  "norms": {
+    "recovery_score": null,
+    "hrv_rmssd_milli": null,
+    "resting_heart_rate": null,
+    "spo2_pct": null,
+    "skin_temp_celsius": null,
+    "respiratory_rate": null,
+    "asleep_hours": null,
+    "day_strain": null,
+    "steps": null
+  },
+  "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-15"
+    },
+    "observed_period": null,
+    "sources": {
+      "cycle": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "daily-metrics-3",
+    "limitations": [
+      "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
+      "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
+      "The returned row count is the observed count, not the number of requested calendar days.",
+      "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
+    ]
+  }
+}

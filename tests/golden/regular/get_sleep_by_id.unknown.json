@@ -1,0 +1,4 @@
+{
+  "isError": true,
+  "text": "WHOOP API returned 404: no matching record, or WHOOP rejected the request parameters. Check the IDs and dates rather than retrying."
+}

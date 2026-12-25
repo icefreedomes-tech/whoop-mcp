@@ -1,0 +1,38 @@
+{
+  "metric": "recovery",
+  "period": {
+    "start": "2026-04-01T00:00:00.000Z",
+    "end": "2026-04-15T13:00:00.000Z",
+    "days": 14
+  },
+  "values": [
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70
+  ],
+  "statistics": {
+    "mean": 63,
+    "median": 63,
+    "std_dev": 4.320493798938574,
+    "min": 56,
+    "max": 70
+  },
+  "trend": {
+    "direction": "improving",
+    "slope": 1,
+    "confidence": "high"
+  },
+  "anomalies": []
+}

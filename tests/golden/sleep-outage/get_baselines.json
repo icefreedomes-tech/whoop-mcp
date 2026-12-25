@@ -1,0 +1,129 @@
+{
+  "period": {
+    "start": "2026-03-26T22:15:00.000Z",
+    "end": "2026-04-13T22:15:00.000Z"
+  },
+  "metrics": {
+    "hrv": {
+      "sample_size": 19,
+      "mean": 54.55528421052632,
+      "median": 55.6613,
+      "std_dev": 10.244390920440479,
+      "p10": 40.15102,
+      "p25": 49.8804,
+      "p50": 55.6613,
+      "p75": 60.0382,
+      "p90": 67.29928,
+      "latest": 58.4021,
+      "latest_percentile": 63.1578947368421,
+      "constant_baseline": false
+    },
+    "rhr": {
+      "sample_size": 19,
+      "mean": 53.10526315789474,
+      "median": 53,
+      "std_dev": 4.399697798738181,
+      "p10": 47.8,
+      "p25": 49.5,
+      "p50": 53,
+      "p75": 56.5,
+      "p90": 58.599999999999994,
+      "latest": 51,
+      "latest_percentile": 31.57894736842105,
+      "constant_baseline": false
+    },
+    "respiratory_rate": null,
+    "sleep_hours": null,
+    "recovery_score": {
+      "sample_size": 19,
+      "mean": 63.421052631578945,
+      "median": 67,
+      "std_dev": 19.25265747746524,
+      "p10": 36.2,
+      "p25": 51,
+      "p50": 67,
+      "p75": 79,
+      "p90": 86,
+      "latest": 71,
+      "latest_percentile": 60.526315789473685,
+      "constant_baseline": false
+    }
+  },
+  "metric_status": {
+    "hrv": {
+      "status": "available",
+      "sample_size": 19,
+      "unit": "ms"
+    },
+    "rhr": {
+      "status": "available",
+      "sample_size": 19,
+      "unit": "bpm"
+    },
+    "respiratory_rate": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "breaths/min"
+    },
+    "sleep_hours": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "hours"
+    },
+    "recovery_score": {
+      "status": "available",
+      "sample_size": 19,
+      "unit": "%"
+    }
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-16T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": {
+      "start": "2026-03-26T22:15:00.000Z",
+      "end": "2026-04-13T22:15:00.000Z"
+    },
+    "sources": {
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T10:30:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "baselines-1",
+    "limitations": [
+      "Descriptive personal distributions, not population norms or diagnosis.",
+      "Latest observation and current local day are excluded from each baseline."
+    ]
+  },
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice."
+}

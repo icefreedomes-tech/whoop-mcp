@@ -1,0 +1,37 @@
+{
+  "period": {
+    "start": "2026-04-01",
+    "end": "2026-04-15"
+  },
+  "nights_analyzed": 14,
+  "status": "available",
+  "total_debt_hours": 11.903115,
+  "avg_nightly_debt_hours": 0.8502225,
+  "consistency": {
+    "bedtime_std_dev_minutes": 34.51514858894972,
+    "waketime_std_dev_minutes": 21.860363379929865,
+    "social_jetlag_minutes": 16.52497134488067
+  },
+  "output_capped": false,
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-01",
+      "end": "2026-04-15"
+    },
+    "method_version": "sleep-debt-1",
+    "sources": {
+      "sleep": {
+        "status": "available",
+        "records_fetched": 16,
+        "records_used": 14,
+        "exclusions": {
+          "nap": 2
+        },
+        "truncated": false
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "week_start": "2026-04-13T00:00:00.000Z",
+  "week_end": "2026-04-19T23:59:59.999Z",
+  "recovery": {
+    "average_score": 51,
+    "min_score": 38,
+    "max_score": 64,
+    "average_hrv": 46.915549999999996,
+    "average_rhr": 55.5,
+    "trend": "improving"
+  },
+  "sleep": {
+    "average_duration_hours": 7.541666666666666,
+    "average_performance_pct": 71,
+    "average_efficiency_pct": 90.11455
+  },
+  "workouts": {
+    "count": 0,
+    "total_strain": 0,
+    "total_calories_kj": 0,
+    "sport_breakdown": {}
+  },
+  "strain": {
+    "average_daily_strain": 11.3675,
+    "max_daily_strain": 14.6619
+  }
+}

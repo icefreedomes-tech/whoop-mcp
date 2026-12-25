@@ -1,0 +1,275 @@
+{
+  "period": {
+    "start": "2026-03-28",
+    "end": "2026-03-30",
+    "days": 3
+  },
+  "days": [
+    {
+      "date": "2026-03-30",
+      "cycle_id": 5016,
+      "cycle_complete": true,
+      "recovery_score": 90,
+      "recovery_zone": "green",
+      "hrv_rmssd_milli": 60.0382,
+      "resting_heart_rate": 51,
+      "spo2_pct": 94.875,
+      "skin_temp_celsius": 33.8667,
+      "user_calibrating": false,
+      "sleep_start": "2026-03-29T21:30:00.000Z",
+      "sleep_end": "2026-03-30T05:45:00.000Z",
+      "time_in_bed_hours": 8.25,
+      "asleep_hours": 7.57,
+      "light_hours": 4.19,
+      "deep_hours": 1.57,
+      "rem_hours": 1.82,
+      "awake_hours": 0.68,
+      "sleep_no_data_hours": 0,
+      "sleep_need_hours": 7.85,
+      "sleep_need_baseline_hours": 7.75,
+      "sleep_need_debt_hours": 0,
+      "sleep_need_recent_strain_hours": 0.1,
+      "sleep_need_recent_nap_hours": 0,
+      "sleep_performance_pct": 88,
+      "sleep_efficiency_pct": 91.7708,
+      "sleep_consistency_pct": 58,
+      "respiratory_rate": 15.9668,
+      "sleep_cycles": 4,
+      "disturbances": 11,
+      "naps": 0,
+      "nap_hours": 0,
+      "day_strain": 7.1126,
+      "energy_kj": 10874.9,
+      "energy_kcal": 2599,
+      "average_heart_rate": 66,
+      "max_heart_rate": 163,
+      "steps": 10412,
+      "workouts": 0,
+      "workout_minutes": 0,
+      "workout_sports": [],
+      "out_of_norm": {}
+    },
+    {
+      "date": "2026-03-29",
+      "cycle_id": 5017,
+      "cycle_complete": true,
+      "recovery_score": 29,
+      "recovery_zone": "red",
+      "hrv_rmssd_milli": 55.6613,
+      "resting_heart_rate": 53,
+      "spo2_pct": 97,
+      "skin_temp_celsius": 34.2,
+      "user_calibrating": false,
+      "sleep_start": "2026-03-28T22:40:00.000Z",
+      "sleep_end": "2026-03-29T05:05:00.000Z",
+      "time_in_bed_hours": 6.42,
+      "asleep_hours": 5.68,
+      "light_hours": 3.05,
+      "deep_hours": 1.22,
+      "rem_hours": 1.41,
+      "awake_hours": 0.74,
+      "sleep_no_data_hours": 0,
+      "sleep_need_hours": 8.2,
+      "sleep_need_baseline_hours": 7.75,
+      "sleep_need_debt_hours": 0.25,
+      "sleep_need_recent_strain_hours": 0.2,
+      "sleep_need_recent_nap_hours": 0,
+      "sleep_performance_pct": 79,
+      "sleep_efficiency_pct": 88.4583,
+      "sleep_consistency_pct": 81,
+      "respiratory_rate": 16.2598,
+      "sleep_cycles": 5,
+      "disturbances": 8,
+      "naps": 0,
+      "nap_hours": 0,
+      "day_strain": 10.5891,
+      "energy_kj": 7650.125,
+      "energy_kcal": 1828,
+      "average_heart_rate": 67,
+      "max_heart_rate": 168,
+      "steps": 7288,
+      "workouts": 1,
+      "workout_minutes": 50,
+      "workout_sports": [
+        "walking"
+      ],
+      "out_of_norm": {}
+    },
+    {
+      "date": "2026-03-28",
+      "cycle_id": 5018,
+      "cycle_complete": true,
+      "recovery_score": 67,
+      "recovery_zone": "green",
+      "hrv_rmssd_milli": 58.4021,
+      "resting_heart_rate": 58,
+      "spo2_pct": 95.8333,
+      "skin_temp_celsius": 33.1,
+      "user_calibrating": false,
+      "sleep_start": "2026-03-27T23:00:00.000Z",
+      "sleep_end": "2026-03-28T07:10:00.000Z",
+      "time_in_bed_hours": 8.17,
+      "asleep_hours": 7.84,
+      "light_hours": 4.5,
+      "deep_hours": 1.55,
+      "rem_hours": 1.8,
+      "awake_hours": 0.32,
+      "sleep_no_data_hours": 0,
+      "sleep_need_hours": 8.25,
+      "sleep_need_baseline_hours": 7.75,
+      "sleep_need_debt_hours": 0.5,
+      "sleep_need_recent_strain_hours": 0,
+      "sleep_need_recent_nap_hours": 0,
+      "sleep_performance_pct": 63,
+      "sleep_efficiency_pct": 96.0417,
+      "sleep_consistency_pct": 77,
+      "respiratory_rate": 15.8203,
+      "sleep_cycles": 3,
+      "disturbances": 9,
+      "naps": 0,
+      "nap_hours": 0,
+      "day_strain": 11.2458,
+      "energy_kj": 9988.4,
+      "energy_kcal": 2387,
+      "average_heart_rate": 62,
+      "max_heart_rate": 128,
+      "steps": 14903,
+      "workouts": 1,
+      "workout_minutes": 55,
+      "workout_sports": [
+        "weightlifting"
+      ],
+      "out_of_norm": {}
+    }
+  ],
+  "current_cycle": null,
+  "norms": {
+    "recovery_score": {
+      "mean": 64.59,
+      "sd": 19.16,
+      "low": 26.26,
+      "high": 102.92,
+      "samples": 29
+    },
+    "hrv_rmssd_milli": {
+      "mean": 54.87,
+      "sd": 10.2,
+      "low": 34.48,
+      "high": 75.27,
+      "samples": 29
+    },
+    "resting_heart_rate": {
+      "mean": 53.1,
+      "sd": 4.29,
+      "low": 44.52,
+      "high": 61.69,
+      "samples": 29
+    },
+    "spo2_pct": {
+      "mean": 95.58,
+      "sd": 1.15,
+      "low": 93.28,
+      "high": 97.89,
+      "samples": 29
+    },
+    "skin_temp_celsius": {
+      "mean": 33.65,
+      "sd": 0.38,
+      "low": 32.89,
+      "high": 34.41,
+      "samples": 29
+    },
+    "respiratory_rate": {
+      "mean": 16.04,
+      "sd": 0.35,
+      "low": 15.33,
+      "high": 16.74,
+      "samples": 29
+    },
+    "asleep_hours": {
+      "mean": 7.02,
+      "sd": 0.79,
+      "low": 5.43,
+      "high": 8.6,
+      "samples": 29
+    },
+    "day_strain": {
+      "mean": 10.56,
+      "sd": 3.3,
+      "low": 3.96,
+      "high": 17.15,
+      "samples": 29
+    },
+    "steps": {
+      "mean": 10006,
+      "sd": 4101.67,
+      "low": 1802.67,
+      "high": 18209.33,
+      "samples": 29
+    }
+  },
+  "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-28",
+      "end": "2026-03-30"
+    },
+    "observed_period": {
+      "start": "2026-03-28",
+      "end": "2026-03-30"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-02T11:10:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 32,
+        "records_used": 32,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-02T06:18:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 32,
+        "records_used": 32,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-02T06:18:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 32,
+        "records_used": 32,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-01T16:33:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 23,
+        "records_used": 23,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "daily-metrics-3",
+    "limitations": [
+      "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
+      "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
+      "The returned row count is the observed count, not the number of requested calendar days.",
+      "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
+    ]
+  }
+}

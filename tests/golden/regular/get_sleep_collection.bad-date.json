@@ -1,0 +1,4 @@
+{
+  "isError": true,
+  "text": "Unrecognized date expression: \"someday\". Supported: \"today\", \"yesterday\", \"last N days\", \"last N weeks\", \"last N months\", \"this week\", \"last week\", \"this month\", \"last month\", \"this quarter\", \"last quarter\", \"last year\", \"YYYY-MM\", or ISO 8601."
+}

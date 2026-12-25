@@ -1,0 +1,57 @@
+{
+  "period": {
+    "start": "2026-04-08T13:00:00.000Z",
+    "end": "2026-04-15T13:00:00.000Z"
+  },
+  "nights_analyzed": 1,
+  "status": "insufficient_data",
+  "total_debt_hours": null,
+  "avg_nightly_debt_hours": null,
+  "standing_debt_hours": 0,
+  "standing_debt_date": "2026-04-09",
+  "consistency": {
+    "bedtime_std_dev_minutes": null,
+    "waketime_std_dev_minutes": null,
+    "social_jetlag_minutes": null
+  },
+  "nights": [
+    {
+      "date": "2026-04-09",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.230625,
+      "debt_hours": 0.5193750000000001
+    }
+  ],
+  "output_capped": false,
+  "truncated": false,
+  "summary": "Insufficient data: at least three scored main sleeps are required. Social jetlag is a circular midpoint heuristic.",
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-08T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": {
+      "start": "2026-04-09T05:30:00.000Z",
+      "end": "2026-04-09T05:30:00.000Z"
+    },
+    "sources": {
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-09T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 1,
+        "records_used": 1,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "sleep-debt-1",
+    "limitations": [
+      "One recorded offset cannot reconstruct within-sleep DST changes.",
+      "Deficit totals do not predict recovery or prescribe repayment."
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "timestamp": "2026-04-15T13:00:00.000Z",
+  "recovery": null,
+  "sleep": null,
+  "strain": null,
+  "summary": "No data available yet today. recovery: pending, sleep: pending, cycle: pending, workout: missing",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-14T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": null,
+    "sources": {
+      "recovery": {
+        "status": "pending",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "pending",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "cycle": {
+        "status": "pending",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T10:30:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "today-2",
+    "limitations": [
+      "Recorded offsets define local days; latest workout may be historical.",
+      "Fetch time and cache status are not available from the client.",
+      "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation."
+    ]
+  }
+}

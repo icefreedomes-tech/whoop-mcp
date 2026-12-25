@@ -1,0 +1,4 @@
+{
+  "isError": true,
+  "text": "Periods overlap. Provide two non-overlapping time ranges for comparison."
+}

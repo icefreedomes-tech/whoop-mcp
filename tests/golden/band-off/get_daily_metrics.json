@@ -1,0 +1,135 @@
+{
+  "period": {
+    "start": "2026-04-13",
+    "end": "2026-04-15",
+    "days": 0
+  },
+  "days": [],
+  "current_cycle": null,
+  "norms": {
+    "recovery_score": {
+      "mean": 63.8,
+      "sd": 18.84,
+      "low": 26.12,
+      "high": 101.48,
+      "samples": 20
+    },
+    "hrv_rmssd_milli": {
+      "mean": 54.75,
+      "sd": 10.02,
+      "low": 34.71,
+      "high": 74.79,
+      "samples": 20
+    },
+    "resting_heart_rate": {
+      "mean": 53,
+      "sd": 4.31,
+      "low": 44.37,
+      "high": 61.63,
+      "samples": 20
+    },
+    "spo2_pct": {
+      "mean": 95.73,
+      "sd": 1.06,
+      "low": 93.6,
+      "high": 97.85,
+      "samples": 20
+    },
+    "skin_temp_celsius": {
+      "mean": 33.64,
+      "sd": 0.38,
+      "low": 32.89,
+      "high": 34.4,
+      "samples": 20
+    },
+    "respiratory_rate": {
+      "mean": 16.01,
+      "sd": 0.35,
+      "low": 15.31,
+      "high": 16.71,
+      "samples": 20
+    },
+    "asleep_hours": {
+      "mean": 7.04,
+      "sd": 0.55,
+      "low": 5.93,
+      "high": 8.14,
+      "samples": 20
+    },
+    "day_strain": {
+      "mean": 10.55,
+      "sd": 3.31,
+      "low": 3.92,
+      "high": 17.17,
+      "samples": 19
+    },
+    "steps": {
+      "mean": 9861.11,
+      "sd": 4257.64,
+      "low": 1345.83,
+      "high": 18376.38,
+      "samples": 19
+    }
+  },
+  "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
+  "truncated": false,
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-15"
+    },
+    "observed_period": null,
+    "sources": {
+      "cycle": {
+        "status": "stale",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-09T10:30:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-09T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-09T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "daily-metrics-3",
+    "limitations": [
+      "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
+      "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
+      "The returned row count is the observed count, not the number of requested calendar days.",
+      "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
+    ]
+  }
+}

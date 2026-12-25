@@ -1,0 +1,233 @@
+{
+  "period": {
+    "start": "2026-03-06T13:00:00.000Z",
+    "end": "2026-04-15T13:00:00.000Z"
+  },
+  "nights_analyzed": 40,
+  "status": "available",
+  "total_debt_hours": 35.36897027777778,
+  "avg_nightly_debt_hours": 0.8842242569444444,
+  "standing_debt_hours": 0,
+  "standing_debt_date": "2026-04-15",
+  "consistency": {
+    "bedtime_std_dev_minutes": 33.3453297155119,
+    "waketime_std_dev_minutes": 21.12429426219047,
+    "social_jetlag_minutes": 13.193874065080308
+  },
+  "nights": [
+    {
+      "date": "2026-04-15",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.230625,
+      "debt_hours": 0.5193750000000001
+    },
+    {
+      "date": "2026-04-14",
+      "needed_hours": 7.85,
+      "achieved_hours": 6.88281,
+      "debt_hours": 0.9671899999999996
+    },
+    {
+      "date": "2026-04-13",
+      "needed_hours": 7.95,
+      "achieved_hours": 6.708087777777778,
+      "debt_hours": 1.241912222222222
+    },
+    {
+      "date": "2026-04-12",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.2031275,
+      "debt_hours": 0.5468725000000001
+    },
+    {
+      "date": "2026-04-11",
+      "needed_hours": 7.85,
+      "achieved_hours": 7.0240625,
+      "debt_hours": 0.8259374999999993
+    },
+    {
+      "date": "2026-04-10",
+      "needed_hours": 7.95,
+      "achieved_hours": 7.780781111111111,
+      "debt_hours": 0.16921888888888947
+    },
+    {
+      "date": "2026-04-09",
+      "needed_hours": 7.75,
+      "achieved_hours": 6.194528888888889,
+      "debt_hours": 1.5554711111111112
+    },
+    {
+      "date": "2026-04-08",
+      "needed_hours": 7.85,
+      "achieved_hours": 6.413226666666667,
+      "debt_hours": 1.436773333333333
+    },
+    {
+      "date": "2026-04-07",
+      "needed_hours": 7.95,
+      "achieved_hours": 7.603301388888889,
+      "debt_hours": 0.346698611111111
+    },
+    {
+      "date": "2026-04-06",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.4871875,
+      "debt_hours": 0.2628124999999999
+    },
+    {
+      "date": "2026-04-05",
+      "needed_hours": 7.85,
+      "achieved_hours": 6.4446875,
+      "debt_hours": 1.4053125
+    },
+    {
+      "date": "2026-04-04",
+      "needed_hours": 7.95,
+      "achieved_hours": 7.112236944444445,
+      "debt_hours": 0.8377630555555555
+    },
+    {
+      "date": "2026-04-03",
+      "needed_hours": 7.75,
+      "achieved_hours": 6.929233611111111,
+      "debt_hours": 0.820766388888889
+    },
+    {
+      "date": "2026-04-02",
+      "needed_hours": 7.85,
+      "achieved_hours": 6.882988611111111,
+      "debt_hours": 0.9670113888888885
+    },
+    {
+      "date": "2026-04-01",
+      "needed_hours": 7.95,
+      "achieved_hours": 7.1784375,
+      "debt_hours": 0.7715624999999999
+    },
+    {
+      "date": "2026-03-31",
+      "needed_hours": 7.75,
+      "achieved_hours": 6.837656111111111,
+      "debt_hours": 0.9123438888888886
+    },
+    {
+      "date": "2026-03-30",
+      "needed_hours": 7.85,
+      "achieved_hours": 7.571091111111111,
+      "debt_hours": 0.2789088888888882
+    },
+    {
+      "date": "2026-03-29",
+      "needed_hours": 7.95,
+      "achieved_hours": 5.676074166666667,
+      "debt_hours": 2.273925833333333
+    },
+    {
+      "date": "2026-03-28",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.843405555555556,
+      "debt_hours": 0
+    },
+    {
+      "date": "2026-03-27",
+      "needed_hours": 7.85,
+      "achieved_hours": 7.71875,
+      "debt_hours": 0.13124999999999964
+    },
+    {
+      "date": "2026-03-26",
+      "needed_hours": 7.95,
+      "achieved_hours": 6.1303125,
+      "debt_hours": 1.8196875000000006
+    },
+    {
+      "date": "2026-03-25",
+      "needed_hours": 7.75,
+      "achieved_hours": 7.265188333333334,
+      "debt_hours": 0.4848116666666664
+    },
+    {
+      "date": "2026-03-24",
+      "needed_hours": 7.85,
+      "achieved_hours": 6.044650555555555,
+      "debt_hours": 1.8053494444444445
+    },
+    {
+      "date": "2026-03-23",
+      "needed_hours": 7.95,
+      "achieved_hours": 8.32361388888889,
+      "debt_hours": 0
+    },
+    {
+      "date": "2026-03-22",
+      "needed_hours": 7.75,
+      "achieved_hours": 6.4065625,
+      "debt_hours": 1.3434375000000003
+    },
+    {
+      "date": "2026-03-21",
+      "needed_hours": 7.85,
+      "achieved_hours": 7.0734375,
+      "debt_hours": 0.7765624999999998
+    },
+    {
+      "date": "2026-03-20",
+      "needed_hours": 7.95,
+      "achieved_hours": 7.800518055555556,
+      "debt_hours": 0.14948194444444418
+    },
+    {
+      "date": "2026-03-19",
+      "needed_hours": 7.75,
+      "achieved_hours": 5.381213333333333,
+      "debt_hours": 2.368786666666667
+    },
+    {
+      "date": "2026-03-18",
+      "needed_hours": 7.85,
+      "achieved_hours": 8.003475,
+      "debt_hours": 0
+    },
+    {
+      "date": "2026-03-17",
+      "needed_hours": 7.95,
+      "achieved_hours": 6.7925,
+      "debt_hours": 1.1574999999999998
+    }
+  ],
+  "output_capped": true,
+  "truncated": false,
+  "summary": "Sum of observed nightly deficits, not outstanding debt. Social jetlag is a circular midpoint heuristic.",
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-06T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": {
+      "start": "2026-03-07T06:35:00.000Z",
+      "end": "2026-04-15T05:30:00.000Z"
+    },
+    "sources": {
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 42,
+        "records_used": 40,
+        "exclusions": {
+          "nap": 2
+        },
+        "truncated": false
+      }
+    },
+    "method_version": "sleep-debt-1",
+    "limitations": [
+      "One recorded offset cannot reconstruct within-sleep DST changes.",
+      "Deficit totals do not predict recovery or prescribe repayment."
+    ]
+  }
+}

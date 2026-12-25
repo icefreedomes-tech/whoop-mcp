@@ -1,0 +1,78 @@
+{
+  "period": {
+    "start": "2026-04-09",
+    "end": "2026-04-15",
+    "days": 7
+  },
+  "days": [
+    {
+      "date": "2026-04-15",
+      "recovery_score": 70,
+      "recovery_zone": "green",
+      "sleep_hours": 9,
+      "sleep_performance_pct": 90,
+      "day_strain": 9.5,
+      "steps": 10500
+    },
+    {
+      "date": "2026-04-14",
+      "recovery_score": 69,
+      "recovery_zone": "green",
+      "sleep_hours": 8.7,
+      "sleep_performance_pct": 89,
+      "day_strain": 9.75,
+      "steps": 10250
+    },
+    {
+      "date": "2026-04-13",
+      "recovery_score": 68,
+      "recovery_zone": "green",
+      "sleep_hours": 8.7,
+      "sleep_performance_pct": 88,
+      "day_strain": 10,
+      "steps": 10000
+    },
+    {
+      "date": "2026-04-12",
+      "recovery_score": 67,
+      "recovery_zone": "green",
+      "sleep_hours": 8.5,
+      "sleep_performance_pct": 87,
+      "day_strain": 10.25,
+      "steps": 9750
+    },
+    {
+      "date": "2026-04-11",
+      "recovery_score": 66,
+      "recovery_zone": "yellow",
+      "sleep_hours": 8.5,
+      "sleep_performance_pct": 86,
+      "day_strain": 10.5,
+      "steps": 9500
+    },
+    {
+      "date": "2026-04-10",
+      "recovery_score": 65,
+      "recovery_zone": "yellow",
+      "sleep_hours": 9.1,
+      "sleep_performance_pct": 85,
+      "day_strain": 10.75,
+      "steps": 9250
+    },
+    {
+      "date": "2026-04-09",
+      "recovery_score": 64,
+      "recovery_zone": "yellow",
+      "sleep_hours": 7.5,
+      "sleep_performance_pct": 84,
+      "day_strain": 11,
+      "steps": 9000
+    }
+  ],
+  "averages": {
+    "recovery": 67,
+    "sleep_hours": 8.6,
+    "strain": 10.3,
+    "steps": 9750
+  }
+}

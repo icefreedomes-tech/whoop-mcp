@@ -1,0 +1,16 @@
+{
+  "user_id": 1001,
+  "created_at": "2026-04-12T06:17:00.000Z",
+  "updated_at": "2026-04-12T06:18:00.000Z",
+  "score_state": "SCORED",
+  "cycle_id": -5003,
+  "sleep_id": "00000000-0000-4000-8000-000000001003",
+  "score": {
+    "user_calibrating": false,
+    "recovery_score": 82,
+    "resting_heart_rate": 48,
+    "hrv_rmssd_milli": 66.3127,
+    "spo2_percentage": 97,
+    "skin_temp_celsius": 33.1
+  }
+}

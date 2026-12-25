@@ -1,0 +1,88 @@
+{
+  "timestamp": "2026-04-15T13:00:00.000Z",
+  "recovery": {
+    "score": 70,
+    "hrv_rmssd_milli": 66.5,
+    "resting_heart_rate": 49,
+    "spo2_pct": 97.25,
+    "skin_temp_celsius": 34.875
+  },
+  "sleep": {
+    "total_hours": 9,
+    "time_in_bed_hours": 9,
+    "asleep_hours": 8.5,
+    "rem_hours": 2,
+    "deep_hours": 1.7,
+    "light_hours": 4.8,
+    "awake_hours": 0.5,
+    "performance_pct": 90,
+    "efficiency_pct": 94.3125,
+    "respiratory_rate": 18
+  },
+  "strain": {
+    "day_strain": 9.5,
+    "energy_burned_kj": 3105.4,
+    "steps": 10500,
+    "last_workout": null
+  },
+  "summary": "Recovery 70% (green), 8.5h sleep, strain 9.5. workout: missing",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-14T13:00:00.000Z",
+      "end": "2026-04-15T13:00:00.000Z"
+    },
+    "observed_period": {
+      "start": "2026-04-14T20:30:00.000Z",
+      "end": "2026-04-15T05:30:00.000Z"
+    },
+    "sources": {
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 25,
+        "records_used": 1,
+        "exclusions": {},
+        "truncated": true
+      },
+      "sleep": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 25,
+        "records_used": 1,
+        "exclusions": {},
+        "truncated": true
+      },
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-15T10:30:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 25,
+        "records_used": 1,
+        "exclusions": {},
+        "truncated": true
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "today-2",
+    "limitations": [
+      "Recorded offsets define local days; latest workout may be historical.",
+      "Fetch time and cache status are not available from the client.",
+      "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation."
+    ]
+  }
+}

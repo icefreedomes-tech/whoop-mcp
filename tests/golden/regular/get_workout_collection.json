@@ -1,0 +1,95 @@
+{
+  "records": [
+    {
+      "user_id": 1001,
+      "created_at": "2026-04-14T10:37:00.000Z",
+      "updated_at": "2026-04-14T10:38:00.000Z",
+      "score_state": "SCORED",
+      "start": "2026-04-14T09:45:00.000Z",
+      "end": "2026-04-14T10:35:00.000Z",
+      "timezone_offset": "+02:00",
+      "id": "00000000-0000-4000-8000-000000003001",
+      "sport_name": "walking",
+      "score": {
+        "strain": 4.9551,
+        "average_heart_rate": 98,
+        "max_heart_rate": 127,
+        "kilojoule": 810.25,
+        "percent_recorded": 1,
+        "zone_durations": {
+          "zone_zero_milli": 120000,
+          "zone_one_milli": 2400000,
+          "zone_two_milli": 360000,
+          "zone_three_milli": 120000,
+          "zone_four_milli": 0,
+          "zone_five_milli": 0
+        },
+        "distance_meter": 3150.75,
+        "altitude_gain_meter": 24.5,
+        "altitude_change_meter": -1.25
+      },
+      "sport_id": 63
+    },
+    {
+      "user_id": 1001,
+      "created_at": "2026-04-13T16:02:00.000Z",
+      "updated_at": "2026-04-13T16:03:00.000Z",
+      "score_state": "SCORED",
+      "start": "2026-04-13T15:05:00.000Z",
+      "end": "2026-04-13T16:00:00.000Z",
+      "timezone_offset": "+02:00",
+      "id": "00000000-0000-4000-8000-000000004002",
+      "sport_name": "weightlifting",
+      "score": {
+        "strain": 8.4163,
+        "average_heart_rate": 112,
+        "max_heart_rate": 158,
+        "kilojoule": 1350.5,
+        "percent_recorded": 0.9991,
+        "zone_durations": {
+          "zone_zero_milli": 120000,
+          "zone_one_milli": 2700000,
+          "zone_two_milli": 360000,
+          "zone_three_milli": 120000,
+          "zone_four_milli": 0,
+          "zone_five_milli": 0
+        },
+        "distance_meter": null,
+        "altitude_gain_meter": null,
+        "altitude_change_meter": null
+      },
+      "sport_id": 45
+    },
+    {
+      "user_id": 1001,
+      "created_at": "2026-04-12T11:22:00.000Z",
+      "updated_at": "2026-04-12T11:23:00.000Z",
+      "score_state": "SCORED",
+      "start": "2026-04-12T10:10:00.000Z",
+      "end": "2026-04-12T11:20:00.000Z",
+      "timezone_offset": "+02:00",
+      "id": "00000000-0000-4000-8000-000000003003",
+      "sport_name": "walking",
+      "score": {
+        "strain": 6.4551,
+        "average_heart_rate": 98,
+        "max_heart_rate": 127,
+        "kilojoule": 990.25,
+        "percent_recorded": 1,
+        "zone_durations": {
+          "zone_zero_milli": 120000,
+          "zone_one_milli": 3600000,
+          "zone_two_milli": 360000,
+          "zone_three_milli": 120000,
+          "zone_four_milli": 0,
+          "zone_five_milli": 0
+        },
+        "distance_meter": 3150.75,
+        "altitude_gain_meter": 24.5,
+        "altitude_change_meter": -1.25
+      },
+      "sport_id": 63
+    }
+  ],
+  "next_token": "3"
+}

@@ -1,0 +1,30 @@
+{
+  "week_start": "2026-04-13T00:00:00.000Z",
+  "week_end": "2026-04-19T23:59:59.999Z",
+  "recovery": {
+    "average_score": 57.666666666666664,
+    "min_score": 38,
+    "max_score": 71,
+    "average_hrv": 50.74439999999999,
+    "average_rhr": 54,
+    "trend": "improving"
+  },
+  "sleep": {
+    "average_duration_hours": 0,
+    "average_performance_pct": null,
+    "average_efficiency_pct": null
+  },
+  "workouts": {
+    "count": 0,
+    "total_strain": 0,
+    "total_calories_kj": 0,
+    "sport_breakdown": {}
+  },
+  "strain": {
+    "average_daily_strain": 8.362233333333334,
+    "max_daily_strain": 14.6619
+  },
+  "warnings": [
+    "sleep: WHOOP API error: 500 Internal Server Error"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "period": {
+    "start": "2026-05-01",
+    "end": "2026-05-01",
+    "days": 0
+  },
+  "days": [],
+  "averages": {
+    "recovery": null,
+    "sleep_hours": null,
+    "strain": null,
+    "steps": null
+  }
+}
