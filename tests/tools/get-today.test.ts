@@ -333,6 +333,62 @@ describe("getToday", () => {
     const result = await getToday(client);
     expect(result.recovery).toBeNull();
     expect(result.sleep).toBeNull();
+    expect(result.data_quality.sources.recovery).toMatchObject({
+      status: "pending",
+      records_used: 0,
+    });
+  });
+
+  it("does not take a recovery for today's because older sleeps were not read", async () => {
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      // The newest page is whole, and no sleep of the current cycle is on it.
+      "/v2/activity/sleep": {
+        records: [{ ...mockSleep, id: "older", cycle_id: 1000 }],
+        next_token: "older pages",
+      },
+      "/v2/cycle": { records: [mockCycle] },
+      "/v2/activity/workout": { records: [] },
+    });
+
+    expect((await getToday(client)).recovery).toBeNull();
+  });
+
+  it("ignores records from the future", async () => {
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      "/v2/activity/sleep": {
+        records: [{ ...mockSleep, id: "future", end: "2026-03-15T20:00:00.000Z" }, mockSleep],
+      },
+      "/v2/cycle": {
+        records: [{ ...mockCycle, id: 1002, start: "2026-03-15T18:00:00.000Z" }, mockCycle],
+      },
+      "/v2/activity/workout": { records: [] },
+    });
+
+    const result = await getToday(client);
+
+    expect(result.strain?.day_strain).toBe(8.4);
+    expect(result.data_quality.observed_period).toEqual({
+      start: mockCycle.start,
+      end: mockSleep.end,
+    });
+  });
+
+  it("marks a recovery scored while WHOOP was still calibrating", async () => {
+    const client = createMockClient({
+      "/v2/recovery": {
+        records: [{ ...mockRecovery, score: { ...mockRecovery.score!, user_calibrating: true } }],
+      },
+      "/v2/activity/sleep": { records: [mockSleep] },
+      "/v2/cycle": { records: [mockCycle] },
+      "/v2/activity/workout": { records: [] },
+    });
+
+    const result = await getToday(client);
+
+    expect(result.recovery?.score).toBe(72);
+    expect(result.summary).toContain("recovery: calibrating");
   });
 
   beforeEach(() => {
