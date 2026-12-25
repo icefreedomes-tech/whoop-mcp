@@ -18,7 +18,8 @@
   "workouts": {
     "count": 0,
     "scored_count": 0,
-    "total_strain": 0,
+    "average_strain": null,
+    "max_strain": null,
     "total_calories_kj": 0,
     "totals_complete": true
   },

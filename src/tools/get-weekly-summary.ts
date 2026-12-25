@@ -23,7 +23,7 @@ import {
   type HistoryDay,
 } from "./day-history.js";
 import { completeSource } from "./day-values.js";
-import { trendDirection } from "./stats-utils.js";
+import { mean, trendDirection } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -52,11 +52,14 @@ export const weeklySummaryOutputSchema = z.object({
   }),
   workouts: z.object({
     count: z.number().int().nullable(),
-    /** Workouts with a score, the ones the totals add up. */
+    /** Workouts with a score, the only ones the figures below rest on. */
     scored_count: z.number().int().nullable(),
+    /** Strain is not a linear scale, so strains are never added up. */
+    average_strain: value,
+    max_strain: value,
     /** Null when there were workouts and none has a score. */
-    total_strain: value,
     total_calories_kj: value,
+    /** False while any workout has no score. */
     totals_complete: z.boolean().nullable(),
     sport_breakdown: z.record(z.string(), z.number().int()).nullable(),
   }),
@@ -106,21 +109,23 @@ function summarizeRecovery(days: HistoryDay[]): WeeklySummary["recovery"] {
   };
 }
 
-/** Every workout counts; the totals add up those with a score and say if any is missing. */
+/** Every workout counts; the figures rest on those with a score and say if any is missing. */
 function summarizeWorkouts(workouts: WorkoutRecord[]): WeeklySummary["workouts"] {
   const sports: Record<string, number> = {};
   for (const { sport_name } of workouts) sports[sport_name] = (sports[sport_name] ?? 0) + 1;
   const scores = workouts.flatMap(({ score_state, score }) =>
     score_state === "SCORED" && score ? [score] : []
   );
+  const strains = scores.map((score) => score.strain);
   const unmeasured = workouts.length > 0 && scores.length === 0;
-  const total = (field: "strain" | "kilojoule"): number | null =>
-    unmeasured ? null : scores.reduce((sum, score) => sum + score[field], 0);
   return {
     count: workouts.length,
     scored_count: scores.length,
-    total_strain: total("strain"),
-    total_calories_kj: total("kilojoule"),
+    average_strain: strains.length ? mean(strains) : null,
+    max_strain: strains.length ? Math.max(...strains) : null,
+    total_calories_kj: unmeasured
+      ? null
+      : scores.reduce((total, score) => total + score.kilojoule, 0),
     totals_complete: scores.length === workouts.length,
     sport_breakdown: sports,
   };
@@ -142,7 +147,8 @@ function countMeasured(days: HistoryDay[]): WeeklySummary["measured_days"] {
 const UNKNOWN_WORKOUTS: WeeklySummary["workouts"] = {
   count: null,
   scored_count: null,
-  total_strain: null,
+  average_strain: null,
+  max_strain: null,
   total_calories_kj: null,
   totals_complete: null,
   sport_breakdown: null,

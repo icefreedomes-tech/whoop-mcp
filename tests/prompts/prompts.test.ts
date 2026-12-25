@@ -113,6 +113,15 @@ describe("MCP Prompts", () => {
     expect(result.messages[0]!.role).toBe("user");
   });
 
+  // WHOOP: "Strain is not on a linear scale", so a sum of strains means nothing.
+  it("never ask to add strains up", async () => {
+    const { prompts } = await client.listPrompts();
+    for (const { name } of prompts) {
+      const { messages } = await client.getPrompt({ name });
+      expect(JSON.stringify(messages), name).not.toMatch(/total[^.\\]*strain/i);
+    }
+  });
+
   it("prompts/get for workout_recap returns messages", async () => {
     const result = await client.getPrompt({ name: "workout_recap" });
     expect(result.messages).toBeDefined();

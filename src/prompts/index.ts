@@ -149,7 +149,7 @@ export function registerPrompts(server: McpServer): void {
                 `3. **get_trend** with metric "strain" — Analyze strain trend\n\n` +
                 `Provide a recap including:\n` +
                 `- Total workouts and sport type breakdown\n` +
-                `- Total and average strain levels\n` +
+                `- Average and highest strain; the scale is not linear, so do not add strains up\n` +
                 `- Strain trend (increasing/decreasing/stable)\n` +
                 `- Whether current training load is sustainable based on recovery data`,
             },

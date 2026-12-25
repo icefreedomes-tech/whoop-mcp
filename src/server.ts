@@ -440,7 +440,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_weekly_summary",
     {
       description:
-        "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count and strain, plus recovery trend direction. The week is seven local days, each named by the day you woke up. A value without data is null. Workout totals add up the workouts that have a score; totals_complete is false while any has none. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
+        "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count with average and highest strain, plus recovery trend direction. Strain is not a linear scale: never add strains up; the load of a day is its own day strain. The week is seven local days, each named by the day you woke up. A value without data is null. Workout figures rest on the workouts that have a score; totals_complete is false while any has none. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
       inputSchema: z.object({
         week_start: z
           .string()

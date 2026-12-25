@@ -80,7 +80,9 @@ describe("get_weekly_summary figures", () => {
     expect(workouts).toEqual({
       count: 5,
       scored_count: 5,
-      total_strain: expect.closeTo(31.2367, 4),
+      // 8.4163 lifting; walks of 4.9551, 6.4551, 4.9551 and 6.4551. Strains do not add up.
+      average_strain: expect.closeTo(6.2473, 4),
+      max_strain: 8.4163,
       total_calories_kj: 4951.5,
       totals_complete: true,
       sport_breakdown: { walking: 4, weightlifting: 1 },
@@ -164,7 +166,7 @@ describe("get_weekly_summary figures", () => {
   it.each([
     ["PENDING_SCORE", "pending"],
     ["UNSCORABLE", "unscored"],
-  ] as const)("have no workout totals while every score is %s", async (state, reason) => {
+  ] as const)("have no workout figures while every score is %s", async (state, reason) => {
     const world = regularWorld();
     world.workouts = world.workouts.slice(0, 1);
     world.workouts[0]!.score_state = state;
@@ -175,7 +177,8 @@ describe("get_weekly_summary figures", () => {
     expect(workouts).toEqual({
       count: 1,
       scored_count: 0,
-      total_strain: null,
+      average_strain: null,
+      max_strain: null,
       total_calories_kj: null,
       totals_complete: false,
       sport_breakdown: { walking: 1 },
@@ -186,8 +189,8 @@ describe("get_weekly_summary figures", () => {
   it("say that totals are partial while one workout has no score", async () => {
     const whole = await week(regularWorld(), LAST_WEEK);
     const world = regularWorld();
-    const pending = world.workouts.find((workout) => workout.start.startsWith("2026-04-0"))!;
-    const { strain } = pending.score!;
+    const pending = world.workouts.find(({ start }) => start.startsWith("2026-04-09"))!;
+    const { kilojoule } = pending.score!;
     // The old score still on the record is not final and does not count.
     pending.score_state = "PENDING_SCORE";
 
@@ -197,7 +200,9 @@ describe("get_weekly_summary figures", () => {
     expect(workouts).toMatchObject({
       count: whole.workouts.count,
       scored_count: whole.workouts.count! - 1,
-      total_strain: expect.closeTo(whole.workouts.total_strain! - strain),
+      average_strain: expect.closeTo((4.9551 + 6.4551 + 4.9551 + 6.4551) / 4),
+      max_strain: 6.4551,
+      total_calories_kj: expect.closeTo(whole.workouts.total_calories_kj! - kilojoule),
       totals_complete: false,
     });
   });
@@ -260,7 +265,13 @@ describe("get_weekly_summary without some of the data", () => {
         average_performance_pct: null,
         average_efficiency_pct: null,
       },
-      workouts: { count: 0, total_strain: 0, total_calories_kj: 0, totals_complete: true },
+      workouts: {
+        count: 0,
+        average_strain: null,
+        max_strain: null,
+        total_calories_kj: 0,
+        totals_complete: true,
+      },
       strain: { average_daily_strain: null, max_daily_strain: null },
     });
     expect(summary.warnings).toBeUndefined();
@@ -282,7 +293,8 @@ describe("get_weekly_summary without some of the data", () => {
     expect(workouts).toEqual({
       count: null,
       scored_count: null,
-      total_strain: null,
+      average_strain: null,
+      max_strain: null,
       total_calories_kj: null,
       totals_complete: null,
       sport_breakdown: null,

@@ -18,7 +18,8 @@
   "workouts": {
     "count": 5,
     "scored_count": 5,
-    "total_strain": 31.2367,
+    "average_strain": 6.2473399999999994,
+    "max_strain": 8.4163,
     "total_calories_kj": 4951.5,
     "totals_complete": true,
     "sport_breakdown": {
