@@ -290,7 +290,7 @@ export const OWN_STATISTICS =
 const LIMITATIONS = [
   DAY_RULE,
   OWN_STATISTICS,
-  "WHOOP strain is not a linear scale: strains must not be added up, and a percentage between two of them is not one of effort.",
+  "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
   "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
   "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
   "Records fetched include the days around the period; records used and exclusions do not.",

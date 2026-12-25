@@ -30,7 +30,7 @@
     "period_a_measured_days": 0,
     "period_b_avg": null,
     "period_b_measured_days": 0,
-    "change_pct": null,
+    "change_points": null,
     "direction": null
   },
   "data_quality": {

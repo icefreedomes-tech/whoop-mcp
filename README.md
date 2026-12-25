@@ -438,13 +438,14 @@ The tools below, and the prompts that use them, mix two kinds of figures.
 | Recovery, HRV, resting heart rate, SpO2, skin temperature | The local date of a day, and which day is today |
 | Sleep stages, sleep need and debt, performance, efficiency, consistency | Hours asleep (light + slow wave + REM) and the sum of nightly deficits |
 | Strain, energy and steps of a cycle; strain and energy of a workout | Averages, highest and lowest values, workout counts and energy totals |
-| The state of each score: scored, pending or unscorable | 30-day norms, baselines, percentiles, trends and the 5% threshold of a change |
+| The state of each score: scored, pending or unscorable | 30-day norms, baselines, percentiles, trends, changes and the 5% threshold for recovery and sleep |
 
 WHOOP describes a physiological cycle, from one sleep to the next, and gives it no calendar date. Naming it by the local
 day you woke up is this server's choice, and so are the norms: they are not WHOOP's Health Monitor.
 
 Strain is [not on a linear scale](https://developer.whoop.com/docs/whoop-101/): going from 16 to 17 takes more than from
-4 to 5. Strains are therefore never added up here. The load of a day is the strain WHOOP gives its cycle.
+4 to 5. Strains are therefore never added up here, and a change of strain is given in points, not in percent. The load
+of a day is the strain WHOOP gives its cycle.
 
 ### `get_weekly_summary`
 
@@ -472,10 +473,13 @@ days each average rests. `warnings` names each source that is not whole, in aggr
 Compare health metrics between two time periods: average recovery, time asleep and strain of each, and what changed from the first to the second.
 
 A period is a range of local days, up to 90, both bounds included. A bound given as a time counts for its date as
-written, and an end at exactly midnight closes the day before. A change within 5% reads as `unchanged`. An average
-without data is null, and then there is no `change_pct` or `direction`; from zero to something there is a direction
-but no percentage. The strain of the day that is not over is left out, and `change_pct` of strain compares scores, not
-effort. `period_a_measured_days` and
+written, and an end at exactly midnight closes the day before. An average without data is null, and then there
+is no change or direction.
+
+Recovery and sleep change in percent, `change_pct`, and a change within 5% reads as `unchanged`; from zero to something
+there is a direction but no percentage. Strain is not a linear scale, so it changes in points: `change_points` is the
+difference of the two averages, rounded to two decimals, and `direction` is its sign. It describes the difference and
+does not judge it. The strain of the day that is not over is left out. `period_a_measured_days` and
 `period_b_measured_days` say on how many days each average rests, and `warnings` names each source that is not whole, in aggregate mode too.
 
 **Parameters:**

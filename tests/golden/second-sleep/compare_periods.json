@@ -30,7 +30,7 @@
     "period_a_measured_days": 7,
     "period_b_avg": 11.3675,
     "period_b_measured_days": 2,
-    "change_pct": 8.391532186111,
+    "change_points": 0.88,
     "direction": "increased"
   },
   "data_quality": {
@@ -112,7 +112,7 @@
     "limitations": [
       "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the latest record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, so that date is approximate.",
       "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
-      "WHOOP strain is not a linear scale: strains must not be added up, and a percentage between two of them is not one of effort.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
       "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
       "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
       "Records fetched include the days around the period; records used and exclusions do not."

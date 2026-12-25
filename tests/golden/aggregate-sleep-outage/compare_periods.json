@@ -30,7 +30,7 @@
     "period_a_measured_days": 7,
     "period_b_avg": 11.3675,
     "period_b_measured_days": 2,
-    "change_pct": 8.391532186111,
+    "change_points": 0.88,
     "direction": "increased"
   },
   "warnings": [

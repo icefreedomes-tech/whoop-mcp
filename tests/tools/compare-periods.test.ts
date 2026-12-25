@@ -174,16 +174,30 @@ describe("compare_periods averages", () => {
 
 describe("compare_periods change", () => {
   it.each([
-    [60, 80, 33.3333, "improved", "increased"],
-    [80, 60, -25, "declined", "decreased"],
-    [80, 82, 2.5, "unchanged", "unchanged"],
-  ])("from %d to %d is %d%%", async (before, after, change, health, load) => {
-    const { recovery, strain } = await compare(withLevels(before, after));
+    [60, 80, 33.3333, "improved"],
+    [80, 60, -25, "declined"],
+    [80, 82, 2.5, "unchanged"],
+  ])("of recovery from %d to %d is %d%%", async (before, after, change, direction) => {
+    const { recovery } = await compare(withLevels(before, after));
 
     expect(recovery.change_pct).toBeCloseTo(change, 4);
-    expect(recovery.direction).toBe(health);
-    expect(strain.change_pct).toBeCloseTo(change, 4);
-    expect(strain.direction).toBe(load);
+    expect(recovery.direction).toBe(direction);
+  });
+
+  // WHOOP strain is not a linear scale, so a percentage of it would mislead.
+  it.each([
+    [6, 8, 2, "increased"],
+    [8, 6, -2, "decreased"],
+    [8, 8.01, 0.01, "increased"],
+    [8, 7.996, 0, "unchanged"],
+    [0, 5, 5, "increased"],
+    [0, 0, 0, "unchanged"],
+  ])("of strain from %d to %d is %d points", async (before, after, change, direction) => {
+    const { strain } = await compare(withLevels(before * 10, after * 10));
+
+    expect(strain.change_points).toBe(change);
+    expect(strain.direction).toBe(direction);
+    expect(strain).not.toHaveProperty("change_pct");
   });
 
   it("has no percentage from zero, only a direction", async () => {
@@ -200,9 +214,9 @@ describe("compare_periods change", () => {
   });
 
   it("from zero to zero is none", async () => {
-    const { strain } = await compare(withLevels(0, 0));
+    const { recovery } = await compare(withLevels(0, 0));
 
-    expect(strain).toMatchObject({ change_pct: 0, direction: "unchanged" });
+    expect(recovery).toMatchObject({ change_pct: 0, direction: "unchanged" });
   });
 });
 
@@ -224,8 +238,11 @@ describe("compare_periods without some of the data", () => {
   it("is all nulls for a new account, without a warning", async () => {
     const comparison = await compare(emptyWorld());
 
-    const nothing = { period_a_avg: null, period_b_avg: null, change_pct: null, direction: null };
-    expect(comparison).toMatchObject({ recovery: nothing, strain: nothing });
+    const nothing = { period_a_avg: null, period_b_avg: null, direction: null };
+    expect(comparison).toMatchObject({
+      recovery: { ...nothing, change_pct: null },
+      strain: { ...nothing, change_points: null },
+    });
     expect(comparison.warnings).toBeUndefined();
   });
 
