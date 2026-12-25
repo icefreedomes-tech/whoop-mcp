@@ -145,31 +145,31 @@
   "current_cycle": null,
   "norms": {
     "recovery_score": {
-      "mean": 63.47,
-      "sd": 19.03,
-      "low": 25.42,
-      "high": 101.52,
+      "mean": 63.63,
+      "sd": 19.11,
+      "low": 25.41,
+      "high": 101.86,
       "samples": 30
     },
     "hrv_rmssd_milli": {
-      "mean": 54.26,
-      "sd": 10.3,
-      "low": 33.66,
-      "high": 74.87,
+      "mean": 54.53,
+      "sd": 10.5,
+      "low": 33.52,
+      "high": 75.53,
       "samples": 30
     },
     "resting_heart_rate": {
-      "mean": 52.9,
-      "sd": 4.36,
-      "low": 44.18,
-      "high": 61.62,
+      "mean": 53.23,
+      "sd": 4.58,
+      "low": 44.07,
+      "high": 62.39,
       "samples": 30
     },
     "spo2_pct": {
-      "mean": 95.62,
+      "mean": 95.58,
       "sd": 1.13,
-      "low": 93.36,
-      "high": 97.88,
+      "low": 93.31,
+      "high": 97.84,
       "samples": 30
     },
     "skin_temp_celsius": {
@@ -187,25 +187,25 @@
       "samples": 30
     },
     "asleep_hours": {
-      "mean": 7,
-      "sd": 0.69,
+      "mean": 7.01,
+      "sd": 0.7,
       "low": 5.62,
-      "high": 8.38,
+      "high": 8.4,
       "samples": 30
     },
     "day_strain": {
-      "mean": 10.73,
-      "sd": 3.35,
-      "low": 4.03,
-      "high": 17.43,
-      "samples": 29
+      "mean": 10.55,
+      "sd": 3.43,
+      "low": 3.7,
+      "high": 17.41,
+      "samples": 30
     },
     "steps": {
-      "mean": 9945.24,
-      "sd": 4108.25,
-      "low": 1728.75,
-      "high": 18161.73,
-      "samples": 29
+      "mean": 10188.1,
+      "sd": 4245.65,
+      "low": 1696.8,
+      "high": 18679.4,
+      "samples": 30
     }
   },
   "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
@@ -263,12 +263,13 @@
         "truncated": false
       }
     },
-    "method_version": "daily-metrics-3",
+    "method_version": "daily-metrics-4",
     "limitations": [
       "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
       "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
       "The returned row count is the observed count, not the number of requested calendar days.",
       "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Norms cover the 30 days before the last day of the period, which is never part of its own norm.",
       "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
     ]
   }

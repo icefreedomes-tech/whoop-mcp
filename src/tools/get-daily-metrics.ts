@@ -8,31 +8,16 @@
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { WhoopNetworkError } from "../api/client.js";
 import {
-  ENDPOINT_CYCLE,
-  ENDPOINT_RECOVERY,
-  ENDPOINT_SLEEP,
-  ENDPOINT_WORKOUT,
-} from "../api/endpoints.js";
-import {
-  cycleRecordSchema,
-  recoveryRecordSchema,
-  sleepRecordSchema,
-  workoutRecordSchema,
-} from "../api/record-schemas.js";
-import {
-  DAY_MS,
-  DISCLAIMER,
-  loadAnalyticsSource,
-  localDay,
+  addDays,
   dataQualitySchema,
-  finishQuality,
+  DISCLAIMER,
   observedPeriod,
+  warningsOf,
 } from "./analytics-utils.js";
-import { resolveDateExpression } from "./date-utils.js";
-import { joinByCycle } from "./daily-rows.js";
-import { completeSource, dayValues, dayValuesSchema, round, type DayValues } from "./day-values.js";
+import { isCurrentCycle } from "./daily-rows.js";
+import { daysSince, lastDays, loadDayHistory } from "./day-history.js";
+import { dayValuesSchema, round, settledValue, type DayValues } from "./day-values.js";
 import { mean, standardDeviation } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -90,6 +75,7 @@ export const dailyMetricsOutputSchema = z.object({
   norms: z.record(normMetricSchema, normSchema.nullable()),
   method: z.string(),
   truncated: z.boolean(),
+  warnings: z.array(z.string()).optional(),
   disclaimer: z.string(),
   data_quality: dataQualitySchema,
 });
@@ -112,10 +98,6 @@ const METHOD =
   `${NORM_WINDOW_DAYS} days, given at least ${NORM_MIN_SAMPLES} of them; calibrating ` +
   `recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.`;
 
-function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-}
-
 /** Value used for norms; calibrating recoveries are excluded. */
 function normValue(row: DayValues, metric: NormMetric): number | null {
   const isRecoveryMetric =
@@ -125,8 +107,7 @@ function normValue(row: DayValues, metric: NormMetric): number | null {
     metric === "spo2_pct" ||
     metric === "skin_temp_celsius";
   if (isRecoveryMetric && row.user_calibrating) return null;
-  if (!row.cycle_complete && (metric === "steps" || metric === "day_strain")) return null;
-  return row[metric];
+  return settledValue(row, metric);
 }
 
 function normFor(
@@ -176,110 +157,64 @@ export async function getDailyMetrics(
   now: Date = new Date()
 ): Promise<DailyMetrics> {
   const { days = DEFAULT_DAYS, start } = dailyMetricsInputSchema.parse(params);
-  const requestedStart = start ? resolveDateExpression(start, now).start.slice(0, 10) : undefined;
-
-  // Fetch the norm window and two days of padding for timezones and evening
-  // bedtimes, in addition to the rows themselves.
-  const firstDay =
-    requestedStart ?? new Date(now.getTime() - (days - 1) * DAY_MS).toISOString().slice(0, 10);
-  const period = {
-    start: new Date(
-      Date.parse(`${firstDay}T00:00:00Z`) - (NORM_WINDOW_DAYS + 2) * DAY_MS
-    ).toISOString(),
-    end: new Date(
-      Math.min(now.getTime(), Date.parse(`${addDays(firstDay, days + 2)}T00:00:00Z`))
-    ).toISOString(),
-  };
-  const [cycles, sleeps, recoveries, workouts] = await Promise.all([
-    loadAnalyticsSource(client, ENDPOINT_CYCLE, period, cycleRecordSchema),
-    loadAnalyticsSource(client, ENDPOINT_SLEEP, period, sleepRecordSchema),
-    loadAnalyticsSource(client, ENDPOINT_RECOVERY, period, recoveryRecordSchema),
-    loadAnalyticsSource(client, ENDPOINT_WORKOUT, period, workoutRecordSchema),
-  ]);
-  if (cycles.quality.status === "fetch_failed")
-    throw new WhoopNetworkError("Cycle source unavailable");
-
-  const sources = {
-    cycle: cycles.quality,
-    sleep: sleeps.quality,
-    recovery: recoveries.quality,
-    workout: workouts.quality,
-  };
-  finishQuality(sources.cycle, cycles.records);
-  finishQuality(sources.sleep, sleeps.records);
-  finishQuality(sources.recovery, recoveries.records);
-  finishQuality(sources.workout, workouts.records);
-  const completeness = {
-    sleep: completeSource(sources.sleep),
-    workout: completeSource(sources.workout),
-  };
-
-  const allRows = joinByCycle(
-    cycles.records,
-    sleeps.records,
-    recoveries.records,
-    workouts.records,
+  const history = await loadDayHistory(
+    client,
+    {
+      rangeFor: (localNow) => (start ? daysSince(start, days, localNow) : lastDays(localNow, days)),
+      sources: ["recovery", "workout"],
+      daysBefore: NORM_WINDOW_DAYS,
+    },
     now
-  ).map((day) => dayValues(day, completeness));
+  );
+  const { range, today, sources } = history;
+  const allRows = history.days.map((day) => day.values);
+  const rows = allRows
+    .filter((row) => row.date >= range.start && row.date <= range.end)
+    .map((row) => flagRow(row, allRows));
 
-  const latestCycle = [...cycles.records].sort(
-    (a, b) => Date.parse(b.start) - Date.parse(a.start)
-  )[0];
-  const today = localDay(now.toISOString(), latestCycle?.timezone_offset ?? "Z");
-  const rangeStart = requestedStart ?? addDays(today, -(days - 1));
-  const rangeEnd = requestedStart ? [addDays(requestedStart, days - 1), today].sort()[0]! : today;
   // An open physiological cycle can cross midnight before WHOOP records another sleep.
   // Treat old, never-closed records as stale rather than assuming permanent freshness.
-  const activeCycle =
-    !requestedStart &&
-    latestCycle &&
-    latestCycle.end == null &&
-    now.getTime() >= Date.parse(latestCycle.start) &&
-    now.getTime() - Date.parse(latestCycle.start) <= 2 * DAY_MS
-      ? allRows.find((row) => row.cycle_id === latestCycle.id)
+  const latest = history.days[0];
+  const active =
+    !start && latest?.cycle && latest.cycle.end == null && isCurrentCycle(latest.cycle, now)
+      ? latest.values
       : undefined;
   if (
-    !requestedStart &&
-    !activeCycle &&
+    !start &&
+    !active &&
     allRows.length &&
     !allRows.some((row) => row.date === today) &&
-    sources.cycle.status === "available"
+    sources.cycle?.status === "available"
   ) {
     sources.cycle.status = "stale";
   }
 
-  const rows = allRows
-    .filter((row) => row.date >= rangeStart && row.date <= rangeEnd)
-    .map((row) => flagRow(row, allRows));
-  const currentCycle =
-    activeCycle && !rows.some((row) => row.cycle_id === activeCycle.cycle_id)
-      ? flagRow(activeCycle, allRows)
-      : null;
-
-  const normDate = rows[0] ? addDays(rows[0].date, 1) : addDays(rangeEnd, 1);
-  const norms = Object.fromEntries(
-    NORM_METRICS.map((metric) => [metric, normFor(allRows, normDate, metric)])
-  ) as DailyMetrics["norms"];
-
   return {
-    period: { start: rangeStart, end: rangeEnd, days: rows.length },
+    period: { ...range, days: rows.length },
     days: rows,
-    current_cycle: currentCycle,
-    norms,
+    current_cycle:
+      active && !rows.some((row) => row.cycle_id === active.cycle_id)
+        ? flagRow(active, allRows)
+        : null,
+    norms: Object.fromEntries(
+      NORM_METRICS.map((metric) => [metric, normFor(allRows, range.end, metric)])
+    ) as DailyMetrics["norms"],
     method: METHOD,
-    truncated: [cycles, sleeps, recoveries, workouts].some((source) => source.quality.truncated),
+    truncated: Object.values(sources).some((quality) => quality.truncated),
+    ...warningsOf(sources),
     disclaimer: DISCLAIMER,
     data_quality: {
       evaluated_at: now.toISOString(),
-      requested_period: { start: rangeStart, end: rangeEnd },
+      requested_period: range,
       observed_period: observedPeriod(rows.map((row) => row.date)),
       sources,
-      method_version: "daily-metrics-3",
+      method_version: "daily-metrics-4",
       limitations: [
         "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
         "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
         "The returned row count is the observed count, not the number of requested calendar days.",
         "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+        "Norms cover the 30 days before the last day of the period, which is never part of its own norm.",
         "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent).",
       ],
     },

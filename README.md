@@ -539,7 +539,10 @@ Returns up to 90 days of physiological cycles, labeled by local wake date. `days
 `start` optionally chooses the first date. The result includes sleep coverage gaps and the four
 components of WHOOP sleep need, recovery, steps and activity totals, 30-day personal norms, and
 `data_quality` describing source failures, invalid records, truncation and observed dates.
-A null nap/workout total means incomplete data, not zero activity. The current open cycle is
+A null nap/workout total means incomplete data, not zero activity, and `warnings` names each source
+that is not whole. A day whose cycle record could not be read keeps its sleep and recovery, with
+`cycle_complete: null`. The norms cover the 30 days before the last day of the period, which is
+never part of its own norm. The current open cycle is
 never compared against completed cycles for step count or strain. Missing dates are not replaced
 with old records. A recent open cycle outside the default requested range is returned in
 `current_cycle`, with its original wake date, separately from `days`; it is not counted twice.

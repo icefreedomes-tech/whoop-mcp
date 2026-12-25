@@ -51,8 +51,52 @@ export function sourceQuality(count = 0, truncated = false): SourceQuality {
   };
 }
 
-export function exclude(quality: SourceQuality, reason: string): void {
-  quality.exclusions[reason] = (quality.exclusions[reason] ?? 0) + 1;
+/** Shift a YYYY-MM-DD date by whole days. */
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Days from one YYYY-MM-DD date to another. */
+export function daysFrom(start: string, end: string): number {
+  return Math.round((Date.parse(end) - Date.parse(start)) / DAY_MS);
+}
+
+export function exclude(quality: SourceQuality, reason: string, count = 1): void {
+  if (count > 0) quality.exclusions[reason] = (quality.exclusions[reason] ?? 0) + count;
+}
+
+/** Why a record without a usable score is left out. */
+export function unscoredReason(record: { score_state: string }): "pending" | "unscored" {
+  return record.score_state === "PENDING_SCORE" ? "pending" : "unscored";
+}
+
+/** One plain sentence per source that is not whole. WHOOP's own error text stays out. */
+export function sourceWarnings(sources: Record<string, SourceQuality>): string[] {
+  return Object.entries(sources).flatMap(([name, quality]) => {
+    if (quality.status === "fetch_failed")
+      return [`${name}: the WHOOP request failed, so its values are missing.`];
+    const sentences: string[] = [];
+    const invalid = quality.exclusions.invalid ?? 0;
+    if (invalid === 1)
+      sentences.push(`${name}: 1 record did not match WHOOP's documented format and was left out.`);
+    else if (invalid)
+      sentences.push(
+        `${name}: ${invalid} records did not match WHOOP's documented format and were left out.`
+      );
+    else if (quality.status === "invalid")
+      sentences.push(
+        `${name}: WHOOP's answer did not match its documented format, so its values are missing.`
+      );
+    if (quality.truncated)
+      sentences.push(`${name}: not all of the history could be read, so days may be missing.`);
+    return sentences;
+  });
+}
+
+/** The warnings of an answer, or nothing when every source is whole. */
+export function warningsOf(sources: Record<string, SourceQuality>): { warnings?: string[] } {
+  const warnings = sourceWarnings(sources);
+  return warnings.length ? { warnings } : {};
 }
 
 export function localTime(timestamp: string, offset: string): Date {
@@ -99,12 +143,19 @@ export function parseRecords<T>(
   return parsed;
 }
 
+export interface AnalyticsSource<T> {
+  records: T[];
+  quality: SourceQuality;
+  /** Why the request failed, for a tool that cannot answer without it. */
+  error?: unknown;
+}
+
 export async function loadAnalyticsSource<T>(
   client: WhoopClient,
   endpoint: string,
   period: { start: string; end: string },
   schema: z.ZodType<T>
-): Promise<{ records: T[]; quality: SourceQuality }> {
+): Promise<AnalyticsSource<T>> {
   const query = new URLSearchParams({ ...period, limit: "25" });
   const pageSchema = z.object({
     records: z.array(z.unknown()),
@@ -129,6 +180,7 @@ export async function loadAnalyticsSource<T>(
         ...sourceQuality(),
         status: error instanceof z.ZodError ? "invalid" : "fetch_failed",
       },
+      error,
     };
   }
 }
@@ -154,7 +206,7 @@ export function mainSleeps(
       continue;
     }
     if (record.score_state !== "SCORED" || !record.score) {
-      exclude(quality, record.score_state === "PENDING_SCORE" ? "pending" : "unscored");
+      exclude(quality, unscoredReason(record));
       continue;
     }
     const key = localDay(record.end, record.timezone_offset);
@@ -181,12 +233,13 @@ export function finishQuality(quality: SourceQuality, records: { updated_at: str
     observedPeriod(records.map((record) => record.updated_at))?.end ?? null;
   if (records.length) quality.status = "available";
   else if (quality.status !== "fetch_failed" && quality.status !== "invalid") {
-    quality.status = quality.exclusions.pending
-      ? "pending"
-      : quality.exclusions.calibrating
-        ? "calibrating"
-        : quality.exclusions.unscored
-          ? "unscored"
-          : "missing";
+    quality.status =
+      quality.exclusions.pending || quality.exclusions.open_cycle
+        ? "pending"
+        : quality.exclusions.calibrating
+          ? "calibrating"
+          : quality.exclusions.unscored
+            ? "unscored"
+            : "missing";
   }
 }

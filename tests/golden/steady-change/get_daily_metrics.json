@@ -141,53 +141,53 @@
   "current_cycle": null,
   "norms": {
     "recovery_score": {
-      "mean": 55.5,
-      "sd": 8.66,
-      "low": 38.19,
-      "high": 72.81,
-      "samples": 30
+      "mean": 55,
+      "sd": 8.37,
+      "low": 38.27,
+      "high": 71.73,
+      "samples": 29
     },
     "hrv_rmssd_milli": {
-      "mean": 54.9,
-      "sd": 6.92,
-      "low": 41.05,
-      "high": 68.75,
-      "samples": 30
+      "mean": 54.5,
+      "sd": 6.69,
+      "low": 41.11,
+      "high": 67.89,
+      "samples": 29
     },
     "resting_heart_rate": {
-      "mean": 56.25,
-      "sd": 4.33,
-      "low": 47.59,
-      "high": 64.91,
-      "samples": 30
+      "mean": 56.5,
+      "sd": 4.18,
+      "low": 48.13,
+      "high": 64.87,
+      "samples": 29
     },
     "spo2_pct": {
-      "mean": 95.44,
-      "sd": 1.08,
-      "low": 93.27,
-      "high": 97.6,
-      "samples": 30
+      "mean": 95.38,
+      "sd": 1.05,
+      "low": 93.28,
+      "high": 97.47,
+      "samples": 29
     },
     "skin_temp_celsius": {
-      "mean": 33.97,
-      "sd": 0.54,
+      "mean": 33.94,
+      "sd": 0.52,
       "low": 32.89,
-      "high": 35.05,
-      "samples": 30
+      "high": 34.98,
+      "samples": 29
     },
     "respiratory_rate": {
-      "mean": 16.19,
-      "sd": 1.08,
-      "low": 14.02,
-      "high": 18.35,
-      "samples": 30
+      "mean": 16.13,
+      "sd": 1.05,
+      "low": 14.03,
+      "high": 18.22,
+      "samples": 29
     },
     "asleep_hours": {
-      "mean": 6.89,
-      "sd": 1.06,
+      "mean": 6.84,
+      "sd": 1.03,
       "low": 4.77,
-      "high": 9.01,
-      "samples": 30
+      "high": 8.9,
+      "samples": 29
     },
     "day_strain": {
       "mean": 13.25,
@@ -259,12 +259,13 @@
         "truncated": false
       }
     },
-    "method_version": "daily-metrics-3",
+    "method_version": "daily-metrics-4",
     "limitations": [
       "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
       "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
       "The returned row count is the observed count, not the number of requested calendar days.",
       "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Norms cover the 30 days before the last day of the period, which is never part of its own norm.",
       "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
     ]
   }

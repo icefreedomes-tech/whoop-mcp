@@ -123,12 +123,13 @@
         "truncated": false
       }
     },
-    "method_version": "daily-metrics-3",
+    "method_version": "daily-metrics-4",
     "limitations": [
       "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
       "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
       "The returned row count is the observed count, not the number of requested calendar days.",
       "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Norms cover the 30 days before the last day of the period, which is never part of its own norm.",
       "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
     ]
   }

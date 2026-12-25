@@ -1,0 +1,354 @@
+/**
+ * The rules every analytical tool shares: which local days a request means,
+ * which records belong to a day, and what is said when some are missing.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WhoopClient } from "../../src/api/client.js";
+import {
+  daysInRange,
+  evidence,
+  lastDays,
+  loadDayHistory,
+  measured,
+  workoutsInRange,
+  type DayHistory,
+  type DaySource,
+} from "../../src/tools/day-history.js";
+import { addDays } from "../../src/tools/analytics-utils.js";
+import { resolveDateExpression } from "../../src/tools/date-utils.js";
+import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
+import {
+  bandOffWorld,
+  dailyNapsWorld,
+  emptyWorld,
+  farEastWorld,
+  GOLDEN_NOW,
+  lateShiftWorld,
+  outageWorld,
+  regularWorld,
+  secondSleepWorld,
+} from "../helpers/golden-worlds.js";
+
+const ALL: DaySource[] = ["recovery", "workout"];
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: GOLDEN_NOW, toFake: ["Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function history(
+  world: WhoopWorld,
+  { days = 7, now = GOLDEN_NOW }: { days?: number; now?: Date } = {}
+): Promise<DayHistory> {
+  vi.setSystemTime(now);
+  return loadDayHistory(
+    createFakeWhoop(world),
+    { rangeFor: (localNow) => lastDays(localNow, days), sources: ALL },
+    now
+  );
+}
+
+/** Date, recovery and strain of each day, enough to see values on a wrong day. */
+function outline(loaded: DayHistory): unknown[] {
+  return daysInRange(loaded).map(({ date, values }) => [
+    date,
+    values.recovery_score,
+    values.day_strain,
+  ]);
+}
+
+describe("the day a cycle belongs to", () => {
+  it("is the local day its main sleep ended, east of UTC too", async () => {
+    expect(outline(await history(farEastWorld(), { days: 3 }))).toEqual([
+      ["2026-04-15", 71, 2.3517],
+      ["2026-04-14", 64, 8.0731],
+      ["2026-04-13", 38, 14.6619],
+    ]);
+  });
+
+  it("stays the wake day when someone sleeps from noon to evening", async () => {
+    expect(outline(await history(lateShiftWorld(), { days: 3 }))).toEqual([
+      ["2026-04-14", 71, 2.3517],
+      ["2026-04-13", 64, 8.0731],
+    ]);
+  });
+
+  it("falls back to the start of the cycle only when its sleep is unknown", async () => {
+    const loaded = await history(outageWorld("/v2/activity/sleep"), { days: 2 });
+
+    expect(outline(loaded)).toEqual([
+      ["2026-04-15", 71, 2.3517],
+      ["2026-04-14", 64, 8.0731],
+    ]);
+  });
+
+  it("is told by the longest sleep when a day holds two cycles", async () => {
+    const loaded = await history(secondSleepWorld(), { days: 2 });
+
+    expect(outline(loaded)).toEqual([
+      ["2026-04-15", 71, 2.3517],
+      ["2026-04-14", 64, 8.0731],
+    ]);
+    const { data_quality } = evidence(loaded, "test-1");
+    expect(data_quality.sources.cycle?.exclusions.second_cycle_same_day).toBe(1);
+  });
+});
+
+describe("the records of a day", () => {
+  it.each([
+    ["before", 1],
+    ["after", 2],
+  ])("come once, in the later version, when an older one is listed %s it", async (_, place) => {
+    const world = regularWorld();
+    const older = structuredClone(world.cycles[1]!);
+    older.updated_at = older.created_at;
+    older.score!.strain = 1;
+    world.cycles.splice(place, 0, older);
+
+    const loaded = await history(world, { days: 2 });
+
+    expect(loaded.days.filter((day) => day.date === "2026-04-14")).toHaveLength(1);
+    expect(outline(loaded)[1]).toEqual(["2026-04-14", 64, 8.0731]);
+  });
+
+  it("keep sleep and recovery when the cycle record itself is broken", async () => {
+    const world = regularWorld();
+    world.cycles[1]!.score!.strain = -1;
+
+    const [, yesterday] = daysInRange(await history(world, { days: 2 }));
+
+    expect(yesterday?.values).toMatchObject({
+      date: "2026-04-14",
+      cycle_id: -5001,
+      cycle_complete: null,
+      recovery_score: 64,
+      asleep_hours: 6.88,
+      day_strain: null,
+      steps: null,
+    });
+  });
+
+  it("keep the recovery WHOOP ties to the shorter part of a split night", async () => {
+    const world = regularWorld();
+    const whole = world.sleeps[1]!;
+    const awakening = new Date(Date.parse(whole.start) + 2 * 3_600_000).toISOString();
+    world.sleeps.push({ ...structuredClone(whole), id: "second-part", start: awakening });
+    whole.end = awakening;
+
+    expect(outline(await history(world, { days: 2 }))[1]).toEqual(["2026-04-14", 64, 8.0731]);
+  });
+
+  it("do not include a recovery without its sleep when all sleeps were read", async () => {
+    const world = regularWorld();
+    // Recoveries are found by their sleep, so it has to exist somewhere: as a nap.
+    world.sleeps[1]!.nap = true;
+
+    expect(outline(await history(world, { days: 2 }))[1]).toEqual(["2026-04-14", null, 8.0731]);
+  });
+
+  it("do not include a recovery whose sleep belongs to no cycle that was read", async () => {
+    const world = regularWorld();
+    world.recoveries[1]!.sleep_id = world.sleeps[2]!.id;
+
+    expect(outline(await history(world, { days: 2 }))[1]).toEqual(["2026-04-14", null, 8.0731]);
+  });
+});
+
+describe("averages and trends", () => {
+  it("leave out strain and steps of the open cycle, but not its sleep and recovery", async () => {
+    const days = daysInRange(await history(regularWorld(), { days: 2 }));
+
+    expect(measured(days, "day_strain")).toEqual([8.0731]);
+    expect(measured(days, "steps")).toEqual([7288]);
+    expect(measured(days, "recovery_score")).toEqual([71, 64]);
+    expect(measured(days, "asleep_hours")).toEqual([7.23, 6.88]);
+  });
+
+  it("find every night of 90 days when each day has a nap as well", async () => {
+    const days = daysInRange(await history(dailyNapsWorld(), { days: 90 }));
+
+    expect(measured(days, "asleep_hours")).toHaveLength(90);
+  });
+});
+
+describe("today", () => {
+  // 19:30 UTC on Sunday is 05:30 on Monday in Sydney: a new day and a new week.
+  const SYDNEY_MONDAY = new Date("2026-04-12T19:30:00.000Z");
+
+  it("follows the offset of the latest record, not UTC", async () => {
+    const loaded = await history(farEastWorld(), { days: 1, now: SYDNEY_MONDAY });
+
+    expect(loaded.today).toBe("2026-04-13");
+    expect(loaded.range).toEqual({ start: "2026-04-13", end: "2026-04-13" });
+  });
+
+  // Monday 05:00 UTC is still Sunday evening on Hawaii.
+  const HAWAII_SUNDAY = new Date("2026-04-13T05:00:00.000Z");
+
+  it.each([
+    ["last week", "+10:00", SYDNEY_MONDAY],
+    ["this week", "-10:00", HAWAII_SUNDAY],
+  ])("decides which seven days %s means at %s", async (expression, offset, now) => {
+    vi.setSystemTime(now);
+    const world = farEastWorld();
+    for (const record of [...world.cycles, ...world.sleeps]) record.timezone_offset = offset;
+
+    const loaded = await loadDayHistory(
+      createFakeWhoop(world),
+      {
+        rangeFor: (localNow) => {
+          const start = resolveDateExpression(expression, localNow).start.slice(0, 10);
+          return { start, end: addDays(start, 6) };
+        },
+      },
+      now
+    );
+
+    expect(loaded.range).toEqual({ start: "2026-04-06", end: "2026-04-12" });
+    expect(daysInRange(loaded)).toHaveLength(7);
+  });
+
+  it("is a UTC day while an account has no records", async () => {
+    expect((await history(emptyWorld())).today).toBe("2026-04-15");
+  });
+});
+
+describe("workouts", () => {
+  it("belong to the cycle they started in, otherwise to their own local day", async () => {
+    const world = regularWorld();
+    const loaded = await history(world, { days: 2 });
+    const dates = workoutsInRange(loaded).map((workout) => workout.start.slice(0, 10));
+    expect(dates).toEqual(["2026-04-14"]);
+
+    const withoutCycles = await history({ ...world, outages: ["/v2/cycle"] }, { days: 2 });
+    expect(workoutsInRange(withoutCycles)).toHaveLength(1);
+  });
+
+  it("after midnight still count for the day that is not over", async () => {
+    const world = regularWorld();
+    const late = structuredClone(world.workouts[0]!);
+    // Yesterday's cycle ends at 23:50 local; make it end at 02:00 and train at 00:30.
+    world.cycles[1]!.end = "2026-04-15T00:00:00.000Z";
+    world.cycles[0]!.start = "2026-04-15T00:00:00.000Z";
+    Object.assign(late, {
+      id: "late",
+      start: "2026-04-14T22:30:00.000Z",
+      end: "2026-04-14T23:00:00.000Z",
+    });
+    world.workouts = [late];
+
+    expect(workoutsInRange(await history(world, { days: 1 }))).toEqual([]);
+    expect(workoutsInRange(await history(world, { days: 2 }))).toHaveLength(1);
+  });
+});
+
+describe("missing data", () => {
+  it("is said in plain words, without WHOOP's own error text", async () => {
+    const loaded = await history(outageWorld("/v2/activity/sleep", "/v2/activity/workout"));
+
+    const { warnings, data_quality } = evidence(loaded, "test-1");
+
+    expect(warnings).toEqual([
+      "sleep: the WHOOP request failed, so its values are missing.",
+      "workout: the WHOOP request failed, so its values are missing.",
+    ]);
+    expect(data_quality.sources.sleep?.status).toBe("fetch_failed");
+  });
+
+  it("is counted anew each time it is asked about", async () => {
+    const loaded = await history(regularWorld());
+    const first = JSON.stringify(evidence(loaded, "test-1"));
+
+    expect(JSON.stringify(evidence(loaded, "test-1"))).toBe(first);
+  });
+
+  it("names records that broke the contract and history that was cut", async () => {
+    const world = regularWorld();
+    world.cycles[1]!.score!.strain = -1;
+    const whole = createFakeWhoop(world);
+    // A cursor that never moves on: the server must notice and say so.
+    const client: WhoopClient = {
+      get: async <T>(path: string): Promise<T> => {
+        const page = await whole.get<Record<string, unknown>>(path.replace(/&nextToken=.*/, ""));
+        return (path.startsWith("/v2/recovery") ? { ...page, next_token: "x" } : page) as T;
+      },
+    };
+
+    const loaded = await loadDayHistory(
+      client,
+      { rangeFor: (localNow) => lastDays(localNow, 7), sources: ["recovery"] },
+      GOLDEN_NOW
+    );
+
+    expect(evidence(loaded, "test-1").warnings).toEqual([
+      "cycle: 1 record did not match WHOOP's documented format and was left out.",
+      "recovery: not all of the history could be read, so days may be missing.",
+    ]);
+  });
+
+  it("is not claimed when everything was read", async () => {
+    const { warnings, data_quality } = evidence(await history(regularWorld()), "test-1");
+
+    expect(warnings).toBeUndefined();
+    expect(data_quality).toMatchObject({
+      requested_period: { start: "2026-04-09", end: "2026-04-15" },
+      observed_period: { start: "2026-04-09", end: "2026-04-15" },
+      method_version: "test-1",
+      sources: {
+        cycle: { status: "available", records_used: 6, exclusions: { open_cycle: 1 } },
+        sleep: { status: "available", records_used: 7 },
+        recovery: { status: "available", records_used: 7 },
+        workout: { status: "available", records_used: 5 },
+      },
+    });
+  });
+
+  it("still allows an answer without cycles, from the sleeps", async () => {
+    const loaded = await history(outageWorld("/v2/cycle"), { days: 2 });
+
+    expect(outline(loaded)).toEqual([
+      ["2026-04-15", 71, null],
+      ["2026-04-14", 64, null],
+    ]);
+  });
+
+  it("is an error when nothing can date a day, and the error is WHOOP's own", async () => {
+    await expect(history(outageWorld("/v2/cycle", "/v2/activity/sleep"))).rejects.toMatchObject({
+      name: "WhoopApiError",
+      statusCode: 500,
+    });
+  });
+});
+
+describe("requests", () => {
+  it("are not made for days that have not come", async () => {
+    const get = vi.fn();
+
+    const loaded = await loadDayHistory(
+      { get },
+      { rangeFor: () => ({ start: "2026-05-01", end: "2026-05-07" }) },
+      GOLDEN_NOW
+    );
+
+    expect(get).not.toHaveBeenCalled();
+    expect(loaded.days).toEqual([]);
+  });
+
+  it("ask only for the collections a tool needs", async () => {
+    const get = vi.fn().mockResolvedValue({ records: [], next_token: null });
+
+    await loadDayHistory({ get }, { rangeFor: (localNow) => lastDays(localNow, 7) }, GOLDEN_NOW);
+
+    const paths = get.mock.calls.map(([path]) => String(path).split("?")[0]);
+    expect(paths.sort()).toEqual(["/v2/activity/sleep", "/v2/cycle"]);
+  });
+
+  it("do not count a cycle that stayed open for days as the current one", async () => {
+    const loaded = await history(bandOffWorld(), { days: 7 });
+
+    expect(measured(daysInRange(loaded), "day_strain")).toEqual([]);
+  });
+});

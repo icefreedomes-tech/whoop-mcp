@@ -3545,7 +3545,10 @@
                 "maximum": 9007199254740991
               },
               "cycle_complete": {
-                "type": "boolean"
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "recovery_score": {
                 "type": [
@@ -3889,7 +3892,10 @@
                   "maximum": 9007199254740991
                 },
                 "cycle_complete": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "recovery_score": {
                   "type": [
@@ -4293,6 +4299,12 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "disclaimer": {
           "type": "string"

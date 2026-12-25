@@ -1,0 +1,289 @@
+/**
+ * Days of WHOOP history for the analytical tools: which local days a request
+ * means, the records behind each of them, and what is missing.
+ *
+ * A day is the local calendar day you woke up in, for every tool alike. The
+ * offset that defines "today" is known only from the records, so a little more
+ * than the range is read and the exact days are chosen afterwards.
+ */
+
+import type { z } from "zod";
+import type { WhoopClient } from "../api/client.js";
+import {
+  ENDPOINT_CYCLE,
+  ENDPOINT_RECOVERY,
+  ENDPOINT_SLEEP,
+  ENDPOINT_WORKOUT,
+} from "../api/endpoints.js";
+import {
+  cycleRecordSchema,
+  recoveryRecordSchema,
+  sleepRecordSchema,
+  workoutRecordSchema,
+} from "../api/record-schemas.js";
+import {
+  addDays,
+  exclude,
+  finishQuality,
+  HOUR_MS,
+  loadAnalyticsSource,
+  localDay,
+  localTime,
+  observedPeriod,
+  sourceQuality,
+  unscoredReason,
+  warningsOf,
+  type AnalyticsSource,
+  type DataQuality,
+  type SourceQuality,
+} from "./analytics-utils.js";
+import { joinByCycle, type CycleDay, type WorkoutRecord } from "./daily-rows.js";
+import {
+  completeSource,
+  dayValues,
+  settledValue,
+  type DayMetric,
+  type DayValues,
+} from "./day-values.js";
+import { resolveDateExpression } from "./date-utils.js";
+
+// ---------------------------------------------------------------------------
+// Ranges
+// ---------------------------------------------------------------------------
+
+/** Local days YYYY-MM-DD, both included. */
+export interface DayRange {
+  start: string;
+  end: string;
+}
+
+/** Chooses the days, given a Date whose UTC fields show the local wall clock. */
+export type RangeFor = (localNow: Date) => DayRange;
+
+/** The last days up to and including today. */
+export function lastDays(localNow: Date, days: number): DayRange {
+  const today = localNow.toISOString().slice(0, 10);
+  return { start: addDays(today, 1 - days), end: today };
+}
+
+/** Days from a date or expression such as "last month" on, but none after today. */
+export function daysSince(expression: string, days: number, localNow: Date): DayRange {
+  const start = resolveDateExpression(expression, localNow).start.slice(0, 10);
+  const today = localNow.toISOString().slice(0, 10);
+  const end = addDays(start, days - 1);
+  return { start, end: end < today ? end : today };
+}
+
+function within(range: DayRange, date: string): boolean {
+  return date >= range.start && date <= range.end;
+}
+
+// ---------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------
+
+export type DaySource = "cycle" | "sleep" | "recovery" | "workout";
+
+/** One cycle with its records and the figures taken from them. */
+export type HistoryDay = CycleDay & { values: DayValues };
+
+export interface DayHistory {
+  now: Date;
+  /** Local day of `now`, by the offset of the latest record (UTC without one). */
+  today: string;
+  range: DayRange;
+  /** Every cycle that was read, newest first, with the days around the range. */
+  days: HistoryDay[];
+  workouts: WorkoutRecord[];
+  /** Quality of the collections that were asked for, everything read counted as used. */
+  sources: Partial<Record<DaySource, SourceQuality>>;
+}
+
+export interface HistoryRequest {
+  rangeFor: RangeFor;
+  /** Collections to read besides cycles and sleeps, which define the days. */
+  sources?: DaySource[];
+  /** Days of history to read before the range, for norms. */
+  daysBefore?: number;
+}
+
+/** The widest span of UTC time the range can mean, whatever the local offset is. */
+function readingPeriod({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): DayRange {
+  const behindUtc = rangeFor(new Date(now.getTime() - 12 * HOUR_MS));
+  const aheadOfUtc = rangeFor(new Date(now.getTime() + 14 * HOUR_MS));
+  const start = behindUtc.start < aheadOfUtc.start ? behindUtc.start : aheadOfUtc.start;
+  const end = behindUtc.end > aheadOfUtc.end ? behindUtc.end : aheadOfUtc.end;
+  // Two more days on either side: a night starts the evening before its day,
+  // and a cycle ends the evening after it.
+  const until = Date.parse(`${addDays(end, 3)}T00:00:00Z`);
+  return {
+    start: `${addDays(start, -2 - daysBefore)}T00:00:00.000Z`,
+    end: new Date(Math.min(now.getTime(), until)).toISOString(),
+  };
+}
+
+/** Offset of the latest record: where the person was last seen. */
+function latestOffset(records: Array<{ start: string; timezone_offset: string }>): string {
+  const latest = records.reduce<(typeof records)[number] | undefined>(
+    (found, record) =>
+      found && Date.parse(found.start) >= Date.parse(record.start) ? found : record,
+    undefined
+  );
+  return latest?.timezone_offset ?? "Z";
+}
+
+/**
+ * Read the days a tool is asked about.
+ *
+ * @throws The error of the cycle request when neither cycles nor sleeps can be
+ *   read, since nothing else tells which day a value belongs to.
+ */
+export async function loadDayHistory(
+  client: WhoopClient,
+  request: HistoryRequest,
+  now: Date
+): Promise<DayHistory> {
+  const period = readingPeriod(request, now);
+  const wanted = new Set<DaySource>(["cycle", "sleep", ...(request.sources ?? [])]);
+  const load = async <T>(
+    name: DaySource,
+    endpoint: string,
+    schema: z.ZodType<T>
+  ): Promise<AnalyticsSource<T>> =>
+    wanted.has(name) && period.start < period.end
+      ? loadAnalyticsSource(client, endpoint, period, schema)
+      : { records: [], quality: sourceQuality() };
+
+  const [cycle, sleep, recovery, workout] = await Promise.all([
+    load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
+    load("sleep", ENDPOINT_SLEEP, sleepRecordSchema),
+    load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
+    load("workout", ENDPOINT_WORKOUT, workoutRecordSchema),
+  ]);
+  if (cycle.quality.status === "fetch_failed" && sleep.quality.status === "fetch_failed")
+    throw cycle.error;
+
+  const offset = latestOffset(cycle.records.length ? cycle.records : sleep.records);
+  const localNow = localTime(now.toISOString(), offset);
+  const complete = {
+    sleep: completeSource(sleep.quality),
+    workout: completeSource(workout.quality),
+  };
+  const records = {
+    cycles: cycle.records,
+    sleeps: sleep.records,
+    recoveries: recovery.records,
+    workouts: workout.records,
+  };
+  const loaded = { cycle, sleep, recovery, workout };
+  for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
+  return {
+    now,
+    today: localNow.toISOString().slice(0, 10),
+    range: request.rangeFor(localNow),
+    days: joinByCycle(records, now, complete.sleep).map((day) => ({
+      ...day,
+      values: dayValues(day, complete),
+    })),
+    workouts: workout.records,
+    sources: Object.fromEntries([...wanted].map((name) => [name, loaded[name].quality])),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Choosing
+// ---------------------------------------------------------------------------
+
+/**
+ * The days of the range, newest first and one per date. A date on which WHOOP
+ * opened two cycles is told by the one with the longer sleep.
+ */
+export function daysInRange({ days, range }: DayHistory): HistoryDay[] {
+  const chosen = new Map<string, HistoryDay>();
+  const asleep = (day: HistoryDay): number => day.values.asleep_hours ?? 0;
+  for (const day of days) {
+    if (!within(range, day.date)) continue;
+    const known = chosen.get(day.date);
+    if (!known || asleep(day) > asleep(known)) chosen.set(day.date, day);
+  }
+  return [...chosen.values()].sort((left, right) => right.date.localeCompare(left.date));
+}
+
+/** Workouts of the range, each on the day of its cycle or else on its own local day. */
+export function workoutsInRange({ days, workouts, range }: DayHistory): WorkoutRecord[] {
+  const dayOf = new Map(days.flatMap((day) => day.workouts.map(({ id }) => [id, day.date])));
+  return workouts.filter((workout) =>
+    within(range, dayOf.get(workout.id) ?? localDay(workout.start, workout.timezone_offset))
+  );
+}
+
+/** Values of a metric that can be averaged, in the order of the days. */
+export function measured(days: HistoryDay[], metric: DayMetric): number[] {
+  return days
+    .map((day) => settledValue(day.values, metric))
+    .filter((value): value is number => value !== null);
+}
+
+// ---------------------------------------------------------------------------
+// Evidence
+// ---------------------------------------------------------------------------
+
+const LIMITATIONS = [
+  "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+  "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+  "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+  "Records fetched include the days around the period; records used and exclusions do not.",
+];
+
+type Scored = { score_state: string; score?: unknown; updated_at: string };
+
+/** Count the scored records as used and say why each of the others was not. */
+function tally(quality: SourceQuality | undefined, records: Array<Scored | undefined>): void {
+  if (!quality) return;
+  const used: Scored[] = [];
+  for (const record of records) {
+    if (record?.score_state === "SCORED" && record.score) used.push(record);
+    else if (record) exclude(quality, unscoredReason(record));
+  }
+  finishQuality(quality, used);
+}
+
+/** What an answer rests on: the same block in every tool built on days. */
+export function evidence(
+  history: DayHistory,
+  methodVersion: string
+): { warnings?: string[]; data_quality: DataQuality } {
+  const sources = structuredClone(history.sources);
+  const chosen = daysInRange(history);
+  const inRange = history.days.filter((day) => within(history.range, day.date));
+  const open = chosen.filter((day) => day.values.cycle_complete === false);
+  if (sources.cycle) {
+    exclude(sources.cycle, "second_cycle_same_day", inRange.length - chosen.length);
+    exclude(sources.cycle, "open_cycle", open.length);
+  }
+  tally(
+    sources.cycle,
+    chosen.filter((day) => !open.includes(day)).map((day) => day.cycle)
+  );
+  tally(
+    sources.sleep,
+    chosen.map((day) => day.sleep)
+  );
+  tally(
+    sources.recovery,
+    chosen.map((day) => day.recovery)
+  );
+  if (sources.workout) finishQuality(sources.workout, workoutsInRange(history));
+
+  return {
+    ...warningsOf(sources),
+    data_quality: {
+      evaluated_at: history.now.toISOString(),
+      requested_period: history.range,
+      observed_period: observedPeriod(chosen.map((day) => day.date)),
+      sources,
+      method_version: methodVersion,
+      limitations: LIMITATIONS,
+    },
+  };
+}

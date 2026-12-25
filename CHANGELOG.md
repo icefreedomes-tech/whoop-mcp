@@ -22,9 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Upgrade existing production and development dependencies to security-fixed versions without `--force`. Vitest 5 requires Node 22.12+ or 24, so the Node 20 CI leg and package support are retired; current Railway Node 22 image is retained.
+- `get_daily_metrics` reports a day whose cycle record is missing or invalid from its sleep and recovery, with `cycle_complete: null`; one broken cycle used to remove the whole day. When the sleep source fails, recovery is found by its cycle, and `warnings` says in plain words what is missing.
+- `get_daily_metrics` norms cover the 30 days before the last day of the period. That day was part of the norm it was shown against, so the norms disagreed with the flags in the rows.
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- A page cursor that WHOOP hands out twice ends the reading and is reported as truncated, and a record served on two pages is counted once.
+- `get_daily_metrics` reports WHOOP's own error when nothing can be read. A WHOOP outage used to say "Check your internet connection".
 - A request with an unparsable path such as `GET //` is answered with 400. It ended the server process without authentication, and the first-run OAuth callback server the same way. Any other error while handling a request is answered with 500 and logged.
 - `get_weekly_summary` orders recoveries by date before fitting the trend, as `get_trend` already does. A week of rising recovery read as declining, and a falling one as improving.
 - Null SpO2, respiratory rate and sleep performance, efficiency or consistency are accepted as missing measurements. One null failed the whole collection, dropped the record from `get_today`, `get_daily_metrics` and `get_baselines`, and counted as zero in the `get_weekly_summary` averages. A week without a single performance or efficiency measurement reports null there instead of 0%.
