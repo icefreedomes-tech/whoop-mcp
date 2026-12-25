@@ -106,3 +106,32 @@ describe("an MCP session", () => {
     expect(await statusOf(send("codex:1", "ping", codex))).toBe(200);
   });
 });
+
+describe("the Origin of a request", () => {
+  // Anthropic warns that strict checks turn its own requests away, and does not
+  // say what they carry. So look first, and refuse once it is known.
+  it("is noted once for each origin that is not on the list, and refused nowhere", async () => {
+    const { logger, send } = await serve();
+    const from = (origin: string): Promise<number> =>
+      statusOf(send("claude:1", "initialize", undefined, { origin }));
+    expect(await from("https://a.example")).toBe(200);
+    expect(await from("https://a.example")).toBe(200);
+    expect(await from("https://b.example")).toBe(200);
+    await statusOf(send("claude:1", "initialize"));
+
+    const noted = logger.warn.mock.calls.filter(([message]) => /origin/.test(String(message)));
+    expect(noted.map(([, extra]) => (extra as { origin: string }).origin)).toEqual([
+      "https://a.example",
+      "https://b.example",
+    ]);
+  });
+
+  it("is not noted for strangers without a token", async () => {
+    const { logger, http } = await serve();
+    const address = http.server.address() as { port: number };
+    await statusOf(
+      fetch(`http://127.0.0.1:${address.port}/mcp`, { headers: { origin: "https://x.example" } })
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+});

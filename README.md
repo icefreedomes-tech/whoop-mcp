@@ -866,7 +866,7 @@ Required env vars (HTTP mode):
 | `WHOOP_CLIENT_SECRET`   | **yes**  | —            | From your WHOOP developer app.                              |
 | `MCP_PORT`              | no       | `3000`       | Listen port. Wins over a platform-injected `PORT`; must match the port your host routes to. |
 | `MCP_HOST`              | no       | `0.0.0.0`    | Listen interface.                                           |
-| `MCP_ALLOWED_ORIGINS`   | no       | (none)       | Comma-separated CORS allowlist.                             |
+| `MCP_ALLOWED_ORIGINS`   | no       | (none)       | Comma-separated CORS allowlist. An `Origin` that is not on it is logged once when it comes with a valid token, and not refused. |
 | `MCP_TRUST_PROXY`       | no       | `0`          | Set `1` when behind a reverse proxy (Fly/Railway).          |
 | `LOG_LEVEL`             | no       | `info`       | `debug`/`info`/`warn`/`error`.                              |
 | `LOG_FORMAT`            | no       | `json`       | `json` for prod, `pretty` for local dev.                    |

@@ -12,6 +12,7 @@ import { safeTokenCompare, type BearerVerdict } from "./bearer-auth.js";
 export { safeTokenCompare } from "./bearer-auth.js";
 import { CallRefusedError, createCallQueue } from "./call-queue.js";
 import { createMcpSessions, type SessionOptions } from "./mcp-sessions.js";
+import { createOriginWatch } from "./origin-watch.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Logger } from "../logging/logger.js";
 
@@ -362,6 +363,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   }
 
   const sessions = createMcpSessions(createMcpServer, options);
+  const noteOrigin = createOriginWatch(allowedOrigins, logger);
 
   function sessionIdOf(req: IncomingMessage): string | undefined {
     const raw = req.headers["mcp-session-id"];
@@ -438,6 +440,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
         sendJson(res, 401, { error: "Unauthorized" });
         return;
       }
+
+      noteOrigin(req.headers.origin);
 
       // Clients such as claude.ai report a rejected request as a failed tool
       // call, and the response body is gone by the time anyone investigates.

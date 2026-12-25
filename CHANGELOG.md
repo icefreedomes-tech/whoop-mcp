@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Every approved agent has its own connection, kept in `connections.json` beside the WHOOP tokens and apart from them. The owner lists connections at `GET /connections` and ends one with `DELETE /connections/{id}`; an agent ends its own at `/revoke` (RFC 7009). The other agents and the WHOOP authorization are not touched. Tokens issued earlier go on working and get a connection with their next refresh.
+- A web origin that is not in `MCP_ALLOWED_ORIGINS` is logged once when it calls with a valid token. Nothing is refused by it yet: hosted clients do not document the Origin they send.
 - RFC 8628 device authorization for headless trusted agents: one-time user code, explicit password approval, bounded grants, rate-limited polling, and read-only resource-bound tokens. Existing browser OAuth remains unchanged.
 - Dynamic OAuth client registration for trusted MCP agents, including native loopback and official ChatGPT callbacks. Legacy Claude configuration stays valid, dynamic grants remain resource-bound, and no new WHOOP scopes are requested.
 - Direct read-only WHOOP lookups for cycle sleep, cycle recovery and historical activity ID mapping. Standard mode exposes 20 tools; aggregate mode remains unchanged.
