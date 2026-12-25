@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- Logs hide tokens, passwords, authorization codes and e-mail addresses wherever they stand: in the message, in nested fields and in error texts. Only a few top-level fields were hidden before.
 - A refreshed WHOOP token is checked before it replaces the stored one. If it cannot be written to the disk, the server goes on with it in memory and repeats the write, never the refresh: WHOOP accepts a refresh token once. A failed write at startup used to start a new authorization.
 - A WHOOP outage no longer starts a new authorization. The server starts with the last known token and refreshes it once WHOOP is back. Only a refusal by WHOOP itself asks for consent; wrong client credentials are named as such.
 - Refreshing asks for `offline` access, as WHOOP documents, and gives up after 60 seconds. The token file is on the disk before it replaces the old one.

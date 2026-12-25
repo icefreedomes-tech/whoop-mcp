@@ -244,6 +244,60 @@ describe("Logger", () => {
       expect(raw).not.toContain("rt-secret");
       expect(raw).toContain("[REDACTED]");
     });
+
+    const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl";
+
+    it.each([
+      ["a bearer header", "sent Bearer abc.DEF-123~x to it", "abc.DEF-123"],
+      ["a JWT", `token ${JWT} refused`, JWT],
+      ["an e-mail address", "profile of jane.doe+x@mail.example loaded", "jane.doe"],
+      ["a form field", "body refresh_token=s3cr3t&scope=offline", "s3cr3t"],
+      ["a JSON field", 'got {"access_token": "s3cr3t", "expires_in": 1}', "s3cr3t"],
+      ["a code in an address", "GET /callback?code=s3cr3t&state=1", "s3cr3t"],
+    ])("removes %s from any text, wherever it stands", (_what, text, secret) => {
+      const logger = createLogger({ level: "info", format: "json" });
+      logger.warn(text);
+      logger.warn("failed", { error: text });
+      logger.warn("failed", { error: new Error(text) });
+      logger.warn("failed", { details: { list: [text] } });
+      const pretty = createLogger({ level: "info", format: "pretty" });
+      pretty.warn(text, { error: text });
+      expect(stderrOutput).toHaveLength(5);
+      for (const line of stderrOutput) {
+        expect(line).not.toContain(secret);
+        expect(line).toContain("[REDACTED]");
+      }
+    });
+
+    it("hides sensitive fields at any depth and however they are written", () => {
+      const logger = createLogger({ level: "info", format: "json" });
+      logger.info("x", { headers: { Authorization: "Basic s3cr3t" }, list: [{ Email: "s3cr3t" }] });
+      logger.info("x", { device_code: "s3cr3t", codeVerifier: "s3cr3t" });
+      expect(stderrOutput.join("")).not.toContain("s3cr3t");
+    });
+
+    it("leaves what helps to find a fault", () => {
+      const logger = createLogger({ level: "info", format: "json" });
+      const extra = {
+        status: 500,
+        code: "ENOSPC",
+        tool: null,
+        rpcMethods: ["tools/call"],
+        ok: true,
+      };
+      logger.info("token refresh failed (code: ENOSPC)", extra);
+      expect(getLastEntry()).toMatchObject({
+        msg: "token refresh failed (code: ENOSPC)",
+        ...extra,
+      });
+    });
+
+    it("survives a value that contains itself", () => {
+      const logger = createLogger({ level: "info", format: "json" });
+      const loop: Record<string, unknown> = {};
+      loop.self = loop;
+      expect(() => logger.info("x", { loop })).not.toThrow();
+    });
   });
 
   // ---------------------------------------------------------------------------

@@ -8,6 +8,8 @@
  * Zero runtime dependencies — just JSON.stringify + process.stderr.
  */
 
+import { redactFields, redactText } from "./redact.js";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -49,35 +51,6 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
 };
 
 // ---------------------------------------------------------------------------
-// Sensitive field redaction
-// ---------------------------------------------------------------------------
-
-const SENSITIVE_KEYS = new Set([
-  "token",
-  "accessToken",
-  "access_token",
-  "refreshToken",
-  "refresh_token",
-  "secret",
-  "clientSecret",
-  "client_secret",
-  "password",
-  "authorization",
-]);
-
-function redactSensitive(extra: Record<string, unknown>): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(extra)) {
-    if (SENSITIVE_KEYS.has(key)) {
-      result[key] = "[REDACTED]";
-    } else {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
-// ---------------------------------------------------------------------------
 // Formatters
 // ---------------------------------------------------------------------------
 
@@ -117,13 +90,13 @@ function buildLogger(options: LogOptions, baseExtra?: Record<string, unknown>): 
     if (!shouldLog(level, configuredLevel)) return;
 
     const merged = { ...baseExtra, ...extra };
-    const redacted = redactSensitive(merged);
+    const redacted = redactFields(merged);
 
     // Build entry with only defined fields
     const entry: LogEntry = {
       ts: new Date().toISOString(),
       level,
-      msg,
+      msg: redactText(msg),
     };
 
     for (const [key, value] of Object.entries(redacted)) {
