@@ -541,7 +541,12 @@ components of WHOOP sleep need, recovery, steps and activity totals, 30-day pers
 `data_quality` describing source failures, invalid records, truncation and observed dates.
 A null nap/workout total means incomplete data, not zero activity. The current open cycle is
 never compared against completed cycles for step count or strain. Missing dates are not replaced
-with old records. Historical queries include only the selected range plus baseline and boundary padding.
+with old records. A recent open cycle outside the default requested range is returned in
+`current_cycle`, with its original wake date, separately from `days`; it is not counted twice.
+This field is null for historical queries, stale cycles, or when the cycle is already in `days`.
+Historical queries include only the selected range plus baseline and boundary padding.
+WHOOP v2 cycle IDs may be negative; the three direct cycle lookups accept signed integers.
+A null recovery skin temperature preserves the other valid measurements.
 
 For supported feature boundaries and official API references see [WHOOP API coverage](docs/api-coverage-2026-12-25.md).
 

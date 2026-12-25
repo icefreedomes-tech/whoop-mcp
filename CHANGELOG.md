@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- Preserve scored recovery records when WHOOP sends null skin temperature. Accept signed v2 cycle IDs in all direct cycle lookups.
+- Keep recent open cycles visible across midnight without changing wake dates or counting rows twice; correct the personal norm notation.
+- Show the validated OAuth callback destination and application type on the consent page, without changing token or grant validation.
 - Daily metrics distinguish failed, invalid or truncated activity sources from confirmed zero counts; stale records no longer shift the requested period. Historical requests no longer read all newer rows. Open cycles do not affect completed-cycle step or strain comparisons.
 - Accept the documented `Z` timezone offset. Honor the WHOOP rate-limit reset header and stop retrying if its reset exceeds the bounded wait.
 - The HTTP transport serves concurrent MCP sessions with one transport and server per session id. A single shared transport served one session only, so the claude.ai connector's second client got 400.

@@ -74,9 +74,14 @@ const stringIdSchema = z.object({
     .describe("The record ID to look up."),
 });
 
-/** Input schema for numeric ID lookup (cycle) */
+/** Legacy v1 activity IDs are positive. */
 const numericIdSchema = z.object({
   id: z.number().int().positive().describe("The record ID to look up."),
+});
+
+/** WHOOP v2 cycle IDs can be negative, unlike legacy activity IDs. */
+const cycleIdSchema = z.object({
+  id: z.number().int().describe("The signed numeric WHOOP cycle ID."),
 });
 
 /** Reusable ISO 8601 date/datetime string with schema-level validation */
@@ -388,10 +393,10 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     {
       description:
         "Get a single physiological cycle by its ID. Returns strain, calories, and heart rate data.",
-      inputSchema: numericIdSchema,
+      inputSchema: cycleIdSchema,
       annotations: { readOnlyHint: true },
     },
-    async (args: z.infer<typeof numericIdSchema>) => safeTool(() => getCycleById(client, args.id))
+    async (args: z.infer<typeof cycleIdSchema>) => safeTool(() => getCycleById(client, args.id))
   );
 
   // -------------------------------------------------------------------------
@@ -402,7 +407,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     {
       description:
         "Read the sleep associated with a physiological cycle ID directly from WHOOP API v2.",
-      inputSchema: numericIdSchema,
+      inputSchema: cycleIdSchema,
       annotations: { readOnlyHint: true },
     },
     (args) => safeTool(() => getSleepForCycle(client, args.id))
@@ -412,7 +417,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     {
       description:
         "Read the recovery associated with a physiological cycle ID directly from WHOOP API v2.",
-      inputSchema: numericIdSchema,
+      inputSchema: cycleIdSchema,
       annotations: { readOnlyHint: true },
     },
     (args) => safeTool(() => getRecoveryForCycle(client, args.id))
@@ -577,7 +582,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_daily_metrics",
     {
       description:
-        "Every daily WHOOP metric in one table, one row per day: recovery (score, HRV, resting HR, SpO2, skin temperature), sleep (stages, need, performance, efficiency, consistency, respiratory rate, cycles, disturbances), naps, day strain, energy in kJ and kcal, heart rate, steps and workouts. Each row is a WHOOP cycle labelled with the local day you woke up, and each metric is flagged high or low against your own previous 30 days. Use it for any per-day question, comparison, chart or export.",
+        "Every daily WHOOP metric in one table, one row per day: recovery (score, HRV, resting HR, SpO2, skin temperature), sleep (stages, need, performance, efficiency, consistency, respiratory rate, cycles, disturbances), naps, day strain, energy in kJ and kcal, heart rate, steps and workouts. Each row is a WHOOP cycle labelled with the local day you woke up, and each metric is flagged high or low against your own previous 30 days. A recent open cycle outside the default calendar range is returned separately as current_cycle, never relabelled. Use it for any per-day question, comparison, chart or export.",
       inputSchema: dailyMetricsInputSchema,
       annotations: { readOnlyHint: true },
     },

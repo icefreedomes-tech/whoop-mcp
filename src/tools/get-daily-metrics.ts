@@ -130,6 +130,7 @@ export const dailyRowSchema = z.object({
 export const dailyMetricsOutputSchema = z.object({
   period: z.object({ start: z.string(), end: z.string(), days: z.number().int() }),
   days: z.array(dailyRowSchema),
+  current_cycle: dailyRowSchema.nullable(),
   norms: z.record(normMetricSchema, normSchema.nullable()),
   method: z.string(),
   truncated: z.boolean(),
@@ -152,7 +153,7 @@ const KJ_PER_KCAL = 4.184;
 
 const METHOD =
   `Rows are WHOOP cycles labelled with the local day you woke up. A metric is "high" or ` +
-  `"low" when it falls outside mean В± ${NORM_SD_MULTIPLE} SD of the previous ` +
+  `"low" when it falls outside mean \u00B1 ${NORM_SD_MULTIPLE} SD of the previous ` +
   `${NORM_WINDOW_DAYS} days, given at least ${NORM_MIN_SAMPLES} of them; calibrating ` +
   `recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.`;
 
@@ -290,6 +291,21 @@ function normFor(
   };
 }
 
+function flagRow(
+  row: Omit<DailyRow, "out_of_norm">,
+  allRows: Omit<DailyRow, "out_of_norm">[]
+): DailyRow {
+  const outOfNorm: DailyRow["out_of_norm"] = {};
+  for (const metric of NORM_METRICS) {
+    const current = normValue(row, metric);
+    const norm = current === null ? null : normFor(allRows, row.date, metric);
+    if (current === null || !norm) continue;
+    if (current < norm.low) outOfNorm[metric] = "low";
+    else if (current > norm.high) outOfNorm[metric] = "high";
+  }
+  return { ...row, out_of_norm: outOfNorm };
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -355,8 +371,16 @@ export async function getDailyMetrics(
   const today = localDay(now.toISOString(), latestCycle?.timezone_offset ?? "Z");
   const rangeStart = requestedStart ?? addDays(today, -(days - 1));
   const rangeEnd = requestedStart ? [addDays(requestedStart, days - 1), today].sort()[0]! : today;
+  // An open physiological cycle can cross midnight before WHOOP records another sleep.
+  // Treat old, never-closed records as stale rather than assuming permanent freshness.
+  const activeCycle = !requestedStart && latestCycle && latestCycle.end == null &&
+    now.getTime() >= Date.parse(latestCycle.start) &&
+    now.getTime() - Date.parse(latestCycle.start) <= 2 * DAY_MS
+      ? allRows.find((row) => row.cycle_id === latestCycle.id)
+      : undefined;
   if (
     !requestedStart &&
+    !activeCycle &&
     allRows.length &&
     !allRows.some((row) => row.date === today) &&
     sources.cycle.status === "available"
@@ -364,19 +388,12 @@ export async function getDailyMetrics(
     sources.cycle.status = "stale";
   }
 
-  const rows: DailyRow[] = allRows
+  const rows = allRows
     .filter((row) => row.date >= rangeStart && row.date <= rangeEnd)
-    .map((row) => {
-      const outOfNorm: DailyRow["out_of_norm"] = {};
-      for (const metric of NORM_METRICS) {
-        const current = normValue(row, metric);
-        const norm = current === null ? null : normFor(allRows, row.date, metric);
-        if (current === null || !norm) continue;
-        if (current < norm.low) outOfNorm[metric] = "low";
-        else if (current > norm.high) outOfNorm[metric] = "high";
-      }
-      return { ...row, out_of_norm: outOfNorm };
-    });
+    .map((row) => flagRow(row, allRows));
+  const currentCycle = activeCycle && !rows.some((row) => row.cycle_id === activeCycle.cycle_id)
+    ? flagRow(activeCycle, allRows)
+    : null;
 
   const normDate = rows[0] ? addDays(rows[0].date, 1) : addDays(rangeEnd, 1);
   const norms = Object.fromEntries(
@@ -386,6 +403,7 @@ export async function getDailyMetrics(
   return {
     period: { start: rangeStart, end: rangeEnd, days: rows.length },
     days: rows,
+    current_cycle: currentCycle,
     norms,
     method: METHOD,
     truncated: [cycles, sleeps, recoveries, workouts].some((source) => source.quality.truncated),
@@ -395,11 +413,12 @@ export async function getDailyMetrics(
       requested_period: { start: rangeStart, end: rangeEnd },
       observed_period: observedPeriod(rows.map((row) => row.date)),
       sources,
-      method_version: "daily-metrics-2",
+      method_version: "daily-metrics-3",
       limitations: [
         "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
         "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
         "The returned row count is the observed count, not the number of requested calendar days.",
+        "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
         "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent).",
       ],
     },

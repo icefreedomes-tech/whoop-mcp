@@ -53,7 +53,7 @@ export interface RecoveryScore {
   resting_heart_rate: number;
   hrv_rmssd_milli: number;
   spo2_percentage?: number;
-  skin_temp_celsius?: number;
+  skin_temp_celsius?: number | null;
 }
 
 /** A single recovery record */

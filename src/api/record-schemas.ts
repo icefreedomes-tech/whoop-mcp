@@ -29,7 +29,7 @@ export const recoveryRecordSchema = z
         resting_heart_rate: nonnegative,
         hrv_rmssd_milli: nonnegative,
         spo2_percentage: percentage.optional(),
-        skin_temp_celsius: z.number().finite().optional(),
+        skin_temp_celsius: z.number().finite().nullish(),
       })
       .passthrough()
       .nullish(),

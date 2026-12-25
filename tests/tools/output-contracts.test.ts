@@ -119,3 +119,14 @@ describe("collection output contracts", () => {
     expect(schema?.safeParse({ records: [record(101)] }).success).toBe(false);
   });
 });
+
+it("retains a scored recovery with missing skin temperature", () => {
+  const valid = recoveryFixture(1);
+  const missing = { ...recoveryFixture(0), score: { ...recoveryFixture(0).score, skin_temp_celsius: null } };
+  const page = { records: [missing, valid], next_token: null };
+  expect(outputSchemas.get_recovery_collection?.parse(page)).toEqual(page);
+  expect(outputSchemas.get_recovery_for_cycle?.parse(missing)).toEqual(missing);
+  expect(outputSchemas.get_recovery_collection?.safeParse({ records: [
+    { ...missing, score: { ...missing.score, skin_temp_celsius: "unknown" } }
+  ] }).success).toBe(false);
+});

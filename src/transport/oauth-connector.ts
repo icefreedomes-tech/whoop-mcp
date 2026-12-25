@@ -436,7 +436,17 @@ const AUTHORIZE_PARAMS = [
   "resource",
 ] as const;
 
-function renderPasswordPage(params: Record<string, string>, error?: string): string {
+function describeCallback(callback: URL | undefined): string {
+  if (!callback) return '<p>Unverified callback destination. Do not enter your password unless you initiated a trusted connection.</p>';
+  const type = callback.protocol === "http:" ? "Native application"
+    : callback.origin === "https://chatgpt.com" ? "ChatGPT callback"
+    : callback.origin === "https://claude.ai" ? "Claude callback"
+    : "Registered hosted application";
+  return '<p>Connection: <strong>' + type + '</strong><br>Callback destination: <code style="overflow-wrap:anywhere">' +
+    escapeHtml(callback.origin + callback.pathname) + '</code></p>';
+}
+
+function renderPasswordPage(params: Record<string, string>, callback: URL | undefined, error?: string): string {
   const hidden = AUTHORIZE_PARAMS.map((k) => {
     const v = params[k];
     if (v === undefined) return "";
@@ -474,6 +484,7 @@ function renderPasswordPage(params: Record<string, string>, error?: string): str
   <div class="card">
     <h1>Authorize WHOOP MCP connection</h1>
     <p>Enter the connector password to grant this client read-only access to your WHOOP data. Only approve a connection you initiated.</p>
+    ${describeCallback(callback)}
     ${errorBlock}
     <form method="POST" action="/authorize" autocomplete="off">
       ${hidden}
@@ -595,11 +606,15 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
   // GET /authorize — render password prompt with OAuth params as hidden fields
   // Allow the registered callback origin, including the native request-time port,
   // in the form redirect CSP. Never trust an unregistered redirect.
-  function originsFor(params: Record<string, unknown>): string[] {
+  function validatedCallback(params: Record<string, unknown>): URL | undefined {
     const { client_id, redirect_uri } = params;
     if (typeof client_id !== "string" || typeof redirect_uri !== "string"
-      || !provider.allowsRedirect(client_id, redirect_uri)) return redirectOrigins;
-    return [...new Set([...redirectOrigins, new URL(redirect_uri).origin])];
+      || !provider.allowsRedirect(client_id, redirect_uri)) return undefined;
+    return new URL(redirect_uri);
+  }
+
+  function originsFor(callback: URL | undefined): string[] {
+    return callback ? [...new Set([...redirectOrigins, callback.origin])] : redirectOrigins;
   }
 
   app.get("/authorize", authorizeLimiter, (req: Request, res: Response) => {
@@ -608,8 +623,9 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       const v = req.query[k];
       if (typeof v === "string") params[k] = v;
     }
-    applyAuthorizePageHeaders(res, originsFor(params));
-    res.status(200).send(renderPasswordPage(params));
+    const callback = validatedCallback(params);
+    applyAuthorizePageHeaders(res, originsFor(callback));
+    res.status(200).send(renderPasswordPage(params, callback));
   });
 
   // POST /authorize — verify password, then forward to SDK authorize handler
@@ -627,8 +643,9 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
           const v = body[k];
           if (typeof v === "string") params[k] = v;
         }
-        applyAuthorizePageHeaders(res, originsFor(params));
-        res.status(401).send(renderPasswordPage(params, "Incorrect password. Try again."));
+        const callback = validatedCallback(params);
+        applyAuthorizePageHeaders(res, originsFor(callback));
+        res.status(401).send(renderPasswordPage(params, callback, "Incorrect password. Try again."));
         return;
       }
 

@@ -30,6 +30,12 @@ All 12 documented non-partner GET operations are represented, plus eight existin
 - Default provider limits: 100 requests per minute and 10,000 per day. Use X-RateLimit-Reset from 429 responses and avoid retries for long resets. The daily report bounds collection windows and marks failed, invalid or incomplete data.
 - A daily norm is a statistical reference, not a medical normal range or diagnosis. Missing counts remain null. Open cycles are excluded from step and strain norm fitting. Data quality includes baseline padding and observed coverage.
 
+### Live provider observations (December 25)
+
+- WHOOP v2 returns signed cycle IDs. Direct cycle, sleep-for-cycle and recovery-for-cycle inputs must accept negative safe integers. Legacy activity ID mapping retains its positive-ID validation.
+- Recovery skin temperature may be explicitly null; preserve the scored recovery and report that field as unavailable.
+- Since physiological cycles cross midnight, the default daily table may have no observation for the new calendar day. Return a recent open cycle separately if its original wake date is outside the requested range. Never move the previous sleep into today or count the cycle twice.
+
 ## MCP connection
 
 The existing Railway Streamable HTTP endpoint can support multiple authenticated MCP sessions. Use a separate authorization for each client where supported; never expose or copy WHOOP provider tokens into chat. Before adding a new client, verify the client interface supports remote HTTP auth, and document exact redirect URI if OAuth configuration must change. Do not replace Claude's working connector or share its provider refresh token. Verify actual tool discovery and isolated read-only access before relying on data. No production authorization or deployment was changed during this update.

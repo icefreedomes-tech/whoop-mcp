@@ -265,6 +265,7 @@ it("does not silently rename old records as today's requested data", async () =>
   const result = await getDailyMetrics(clientFor(3), { days: 1 }, later);
   expect(result.period).toEqual({ start: "2026-11-25", end: "2026-11-25", days: 0 });
   expect(result.days).toEqual([]);
+  expect(result.current_cycle).toBeNull();
   expect(result.data_quality.sources.cycle?.status).toBe("stale");
 });
 
@@ -284,4 +285,42 @@ it("bounds a historical query to the requested dates and baseline padding", asyn
   );
   expect(result.days.map((row) => row.date)).toEqual(["2026-11-18"]);
   expect([...requested]).toEqual(["2026-11-21T00:00:00.000Z"]);
+});
+
+it("preserves recovery values when skin temperature is null", async () => {
+  const base = clientFor(2);
+  const record = dayRecords(0).recovery;
+  const client: WhoopClient = { get: async <T>(path: string): Promise<T> =>
+    path.startsWith("/v2/recovery?") ? { records: [
+      { ...record, score: { ...(record.score as object), skin_temp_celsius: null } },
+      dayRecords(1).recovery,
+    ] } as T : base.get<T>(path) };
+  const result = await getDailyMetrics(client, { days: 1 }, NOW);
+  expect(result.days[0]).toMatchObject({ recovery_score: 60, hrv_rmssd_milli: 62, skin_temp_celsius: null });
+  expect(result.data_quality.sources.recovery?.exclusions.invalid ?? 0).toBe(0);
+});
+
+it("keeps the active cycle visible across midnight without relabelling sleep", async () => {
+  const before = await getDailyMetrics(clientFor(3), { days: 1 }, new Date("2026-11-20T22:30:00Z"));
+  const after = await getDailyMetrics(clientFor(3), { days: 1 }, new Date("2026-11-20T23:30:00Z"));
+  expect(before.days[0]?.cycle_id).toBe(1000);
+  expect(before.current_cycle).toBeNull();
+  const longer = await getDailyMetrics(clientFor(3), { days: 2 }, new Date("2026-11-20T23:30:00Z"));
+  expect(longer.days.map((row) => row.cycle_id)).toEqual([1000]);
+  expect(longer.current_cycle).toBeNull();
+  expect(longer.data_quality.sources.cycle?.status).toBe("available");
+  expect(after.days).toEqual([]);
+  expect(after.current_cycle).toMatchObject({
+    date: "2026-11-20", cycle_id: 1000, cycle_complete: false, sleep_end: "2026-11-20T06:30:00.000Z",
+  });
+  expect(after.data_quality.sources.cycle?.status).toBe("available");
+  expect(after.current_cycle?.out_of_norm.steps).toBeUndefined();
+  expect(dailyMetricsOutputSchema.parse(after)).toEqual(after);
+  const history = await getDailyMetrics(clientFor(3), { start: "2026-11-18", days: 1 }, new Date("2026-11-20T23:30:00Z"));
+  expect(history.current_cycle).toBeNull();
+});
+
+it("explains personal norms with correctly encoded plus-minus", async () => {
+  const result = await getDailyMetrics(clientFor(1), { days: 1 }, NOW);
+  expect(result.method).toContain("mean \u00B1 2 SD");
 });

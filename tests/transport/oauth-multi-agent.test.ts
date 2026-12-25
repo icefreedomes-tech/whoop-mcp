@@ -75,8 +75,13 @@ describe("Multi-agent OAuth discovery and registration", () => {
       });
       const page = await fetch(`${ctx.base}/authorize?${form}`);
       expect(page.headers.get("content-security-policy")).toContain("http://127.0.0.1:49152");
+      const pageHtml = await page.text();
+      expect(pageHtml).toContain("Callback destination:");
+      expect(pageHtml).toContain("Native application");
+      expect(pageHtml).toContain(">http://127.0.0.1:49152/callback/demo<");
       const unauthorized = await fetch(`${ctx.base}/authorize`, { method: "POST", body: form, redirect: "manual" });
       expect(unauthorized.status).toBe(401);
+      expect(await unauthorized.text()).toContain(">http://127.0.0.1:49152/callback/demo<");
       form.set("connector_password", PASSWORD);
       const auth = await fetch(`${ctx.base}/authorize`, { method: "POST", body: form, redirect: "manual" });
       expect(auth.status).toBe(302);
@@ -150,4 +155,16 @@ describe("Multi-agent OAuth discovery and registration", () => {
       expect(ctx.provider.clientsStore.getClient(client.client_id)?.client_secret).toBe(client.client_secret);
     } finally { await ctx.stop(); }
   });
+});
+
+it("does not display an unregistered destination as a trusted callback", async () => {
+  const ctx = await start();
+  try {
+    const query = new URLSearchParams({ client_id: "legacy-claude", redirect_uri: "https://evil.example/redirect" });
+    const page = await fetch(ctx.base + "/authorize?" + query);
+    const html = await page.text();
+    expect(html).toContain("Unverified callback destination.");
+    expect(html).not.toContain(">https://evil.example/redirect<");
+    expect(page.headers.get("content-security-policy")).not.toContain("evil.example");
+  } finally { await ctx.stop(); }
 });
