@@ -534,7 +534,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_calendar",
     {
       description:
-        "Get a day-by-day grid of recovery, sleep, strain and steps for a date range. Perfect for weekly/monthly overviews. For every daily metric with personal norms, use get_daily_metrics.",
+        "Get a day-by-day grid of recovery, sleep, strain and steps. Days are local days, named by the day you woke up; sleep_hours is time asleep. While cycle_complete is false, strain and steps are the totals so far and stay out of the averages. warnings names any WHOOP source that could not be read in full. For every daily metric with personal norms, use get_daily_metrics.",
       inputSchema: z.object({
         days: z
           .number()
@@ -547,7 +547,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
           .string()
           .optional()
           .describe(
-            "ISO 8601 start date (YYYY-MM-DD). When provided, the calendar grid starts at this date and iterates forward for `days` days, clamped to today."
+            'First day to show: a date (YYYY-MM-DD) or an expression such as "last week". The grid then runs forward for `days` days, but not past today.'
           ),
       }),
       annotations: { readOnlyHint: true },

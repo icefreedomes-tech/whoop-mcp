@@ -2669,7 +2669,7 @@
   },
   {
     "name": "get_calendar",
-    "description": "Get a day-by-day grid of recovery, sleep, strain and steps for a date range. Perfect for weekly/monthly overviews. For every daily metric with personal norms, use get_daily_metrics.",
+    "description": "Get a day-by-day grid of recovery, sleep, strain and steps. Days are local days, named by the day you woke up; sleep_hours is time asleep. While cycle_complete is false, strain and steps are the totals so far and stay out of the averages. warnings names any WHOOP source that could not be read in full. For every daily metric with personal norms, use get_daily_metrics.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2680,7 +2680,7 @@
           "maximum": 90
         },
         "start": {
-          "description": "ISO 8601 start date (YYYY-MM-DD). When provided, the calendar grid starts at this date and iterates forward for `days` days, clamped to today.",
+          "description": "First day to show: a date (YYYY-MM-DD) or an expression such as \"last week\". The grid then runs forward for `days` days, but not past today.",
           "type": "string"
         }
       },
@@ -2699,7 +2699,9 @@
               "type": "string"
             },
             "days": {
-              "type": "number"
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -2744,6 +2746,12 @@
                   "null"
                 ]
               },
+              "time_in_bed_hours": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
               "sleep_performance_pct": {
                 "type": [
                   "number",
@@ -2761,6 +2769,12 @@
                   "number",
                   "null"
                 ]
+              },
+              "cycle_complete": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2768,9 +2782,11 @@
               "recovery_score",
               "recovery_zone",
               "sleep_hours",
+              "time_in_bed_hours",
               "sleep_performance_pct",
               "day_strain",
-              "steps"
+              "steps",
+              "cycle_complete"
             ],
             "additionalProperties": false
           }
@@ -2810,12 +2826,163 @@
             "steps"
           ],
           "additionalProperties": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data_quality": {
+          "type": "object",
+          "properties": {
+            "evaluated_at": {
+              "type": "string"
+            },
+            "requested_period": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string"
+                },
+                "end": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            },
+            "observed_period": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    },
+                    "end": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sources": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "available",
+                      "pending",
+                      "missing",
+                      "stale",
+                      "unscored",
+                      "calibrating",
+                      "invalid",
+                      "fetch_failed"
+                    ]
+                  },
+                  "fetched_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source_updated_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "cache_status": {
+                    "type": "string",
+                    "enum": [
+                      "hit",
+                      "miss",
+                      "unknown"
+                    ]
+                  },
+                  "records_fetched": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "records_used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "exclusions": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "status",
+                  "fetched_at",
+                  "source_updated_at",
+                  "cache_status",
+                  "records_fetched",
+                  "records_used",
+                  "exclusions",
+                  "truncated"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "method_version": {
+              "type": "string"
+            },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "evaluated_at",
+            "requested_period",
+            "observed_period",
+            "sources",
+            "method_version",
+            "limitations"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
         "period",
         "days",
-        "averages"
+        "averages",
+        "data_quality"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

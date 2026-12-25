@@ -520,16 +520,19 @@ a separate `output_capped` flag. Both tools include a statistical/medical discla
 
 ### `get_calendar`
 
-Get a day-by-day grid of recovery, sleep, and strain for a date range. Perfect for weekly/monthly overviews.
+Get a day-by-day grid of recovery, sleep, strain and steps, for an overview of a week or a month.
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `days` | number | No | Number of days to show (1–90). Default: 7. |
-| `start` | string | No | Start date — ISO 8601 or relative expression ("last 14 days", "this month"). Defaults to N days ago. |
+| `start` | string | No | First day: ISO 8601 or relative expression ("last 14 days", "this month"). The grid then runs forward, oldest day first, and ends today at the latest. Without it, the grid ends today, newest day first. |
 
-**Returns:** Per-day grid with recovery score + zone (green/yellow/red), sleep hours, sleep performance, and strain. Includes period averages.
+**Returns:** One row per local day with recovery score and zone (green/yellow/red), hours asleep, time in bed,
+sleep performance, strain and steps, plus averages. The values are those `get_daily_metrics` gives the same day.
+A day without data has nulls. While `cycle_complete` is false, strain and steps are the totals so far and stay
+out of the averages. On a day with two WHOOP cycles the row shows the one with the longer sleep.
 
 ---
 
@@ -574,8 +577,8 @@ Restart and reconnect after changing the process policy. Aggregate mode minimize
 disclosure; it is not anonymization, does not erase previously shared data, and
 still sends health aggregates to the assistant provider.
 
-`get_today`, `get_daily_metrics`, and recent analytical tools use recorded offsets for local-day
-attribution. The calendar groups cycle strain by wake day but its requested grid uses UTC date bounds; weekly-summary grouping remains UTC for compatibility.
+`get_today`, `get_daily_metrics`, `get_calendar`, `get_baselines` and `get_sleep_debt` use recorded offsets for
+local-day attribution. A day is the local day you woke up. Weekly-summary grouping remains UTC for now.
 An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
 
 ## Local Diagnostics

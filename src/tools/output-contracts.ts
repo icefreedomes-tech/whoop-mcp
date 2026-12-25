@@ -7,6 +7,7 @@ import {
 } from "../api/record-schemas.js";
 import { dataQualitySchema, periodSchema } from "./analytics-utils.js";
 import { baselinesOutputSchema } from "./get-baselines.js";
+import { calendarOutputSchema } from "./get-calendar.js";
 import { sleepDebtOutputSchema } from "./get-sleep-debt.js";
 import { dailyMetricsOutputSchema } from "./get-daily-metrics.js";
 
@@ -121,27 +122,6 @@ const today = z.object({
   summary: z.string(),
   data_quality: dataQualitySchema,
 });
-const calendar = z.object({
-  period,
-  days: z.array(
-    z.object({
-      date: z.string(),
-      recovery_score: nullable,
-      recovery_zone: z.enum(["green", "yellow", "red"]).nullable(),
-      sleep_hours: nullable,
-      sleep_performance_pct: nullable,
-      day_strain: nullable,
-      steps: nullable,
-    })
-  ),
-  averages: z.object({
-    recovery: nullable,
-    sleep_hours: nullable,
-    strain: nullable,
-    steps: nullable,
-  }),
-});
-
 export const outputSchemas: Record<string, z.ZodObject> = {
   get_profile: z
     .object({ user_id: number, email: z.string(), first_name: z.string(), last_name: z.string() })
@@ -163,7 +143,7 @@ export const outputSchemas: Record<string, z.ZodObject> = {
   compare_periods: comparison,
   get_trend: trend,
   get_today: today,
-  get_calendar: calendar,
+  get_calendar: calendarOutputSchema,
   get_baselines: baselinesOutputSchema,
   get_sleep_debt: sleepDebtOutputSchema,
   get_daily_metrics: dailyMetricsOutputSchema,
