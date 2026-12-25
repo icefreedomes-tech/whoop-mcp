@@ -46,8 +46,9 @@ export interface WeeklySummary {
   };
   sleep: {
     average_duration_hours: number;
-    average_performance_pct: number;
-    average_efficiency_pct: number;
+    /** Null when no night of the week has the measurement. */
+    average_performance_pct: number | null;
+    average_efficiency_pct: number | null;
   };
   workouts: {
     count: number;
@@ -222,8 +223,8 @@ export async function getWeeklySummary(
 
   const sleep = {
     average_duration_hours: sleepDurations.length > 0 ? mean(sleepDurations) : 0,
-    average_performance_pct: sleepPerformances.length > 0 ? mean(sleepPerformances) : 0,
-    average_efficiency_pct: sleepEfficiencies.length > 0 ? mean(sleepEfficiencies) : 0,
+    average_performance_pct: sleepPerformances.length > 0 ? mean(sleepPerformances) : null,
+    average_efficiency_pct: sleepEfficiencies.length > 0 ? mean(sleepEfficiencies) : null,
   };
 
   // --- Workout aggregation ---

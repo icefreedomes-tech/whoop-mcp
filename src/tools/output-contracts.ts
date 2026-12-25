@@ -36,8 +36,8 @@ const weekly = z.object({
   }),
   sleep: z.object({
     average_duration_hours: number,
-    average_performance_pct: number,
-    average_efficiency_pct: number,
+    average_performance_pct: nullable,
+    average_efficiency_pct: nullable,
   }),
   workouts: z.object({
     count: number,

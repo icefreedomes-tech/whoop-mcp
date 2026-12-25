@@ -15,6 +15,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
 import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
+import { aggregateOutputSchemas, outputSchemas } from "../../src/tools/output-contracts.js";
 import type { Recovery, Sleep, Workout, Cycle, PaginatedResponse } from "../../src/api/types.js";
 
 // ---------------------------------------------------------------------------
@@ -412,6 +413,28 @@ describe("getWeeklySummary", () => {
 
     expect(result.sleep.average_performance_pct).toBe(85);
     expect(result.sleep.average_efficiency_pct).toBe(88);
+  });
+
+  it("reports a sleep percentage with no measurements as null, not zero", async () => {
+    const unmeasured = makeSleep();
+    unmeasured.score!.sleep_performance_percentage = null;
+    delete unmeasured.score!.sleep_efficiency_percentage;
+    getMock
+      .mockResolvedValueOnce(paginated([]))
+      .mockResolvedValueOnce(paginated([unmeasured]))
+      .mockResolvedValueOnce(paginated([]))
+      .mockResolvedValueOnce(paginated([]));
+
+    const { sleep, ...rest } = await getWeeklySummary(client, {});
+
+    expect(sleep).toEqual({
+      average_duration_hours: 8,
+      average_performance_pct: null,
+      average_efficiency_pct: null,
+    });
+    for (const schemas of [outputSchemas, aggregateOutputSchemas]) {
+      expect(schemas.get_weekly_summary?.parse({ sleep, ...rest }).sleep).toEqual(sleep);
+    }
   });
 
   it("filters out unscored records (PENDING_SCORE, UNSCORABLE)", async () => {
