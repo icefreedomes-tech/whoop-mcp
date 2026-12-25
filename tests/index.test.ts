@@ -1,7 +1,7 @@
 /**
  * Tests for the entry point (src/index.ts).
  *
- * All dependencies are mocked — no real OAuth, no real fetch, no real filesystem.
+ * All dependencies are mocked вЂ” no real OAuth, no real fetch, no real filesystem.
  * Verifies env var validation, authentication wiring, client creation with
  * token refresh, MCP server creation, and stdio transport connection.
  */
@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
+// Mocks вЂ” must be declared before importing the module under test
 // ---------------------------------------------------------------------------
 
 const mockAuthenticate = vi.fn<() => Promise<string>>();
@@ -59,11 +59,11 @@ vi.mock("../src/transport/http.js", () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Import the module under test — must be after mocks
+// Import the module under test вЂ” must be after mocks
 // ---------------------------------------------------------------------------
 
 // We dynamically import so vi.mock() hoists above the import.
-// Note: ESM import() caches — every call returns the same module.
+// Note: ESM import() caches вЂ” every call returns the same module.
 // This works because main() reads process.env at call time, not import time.
 async function importMain(): Promise<{ main: () => Promise<void> }> {
   const mod = await import("../src/index.js");
@@ -82,7 +82,14 @@ function setupHappyPath(): void {
   const mockServer = { connect: mockConnect };
   mockCreateWhoopServer.mockReturnValue({ server: mockServer });
   mockConnect.mockResolvedValue(undefined);
-  MockStdioServerTransport.mockReturnValue(mockStdioTransportInstance);
+  MockStdioServerTransport.mockImplementation(
+    class {
+      _mock = true;
+      constructor() {
+        return mockStdioTransportInstance;
+      }
+    }
+  );
 }
 
 // ---------------------------------------------------------------------------
