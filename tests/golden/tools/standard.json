@@ -3594,7 +3594,7 @@
   },
   {
     "name": "get_baselines",
-    "description": "Personal rolling distributions for HRV, RHR, sleep and recovery. Excludes latest observations from baselines; not medical advice.",
+    "description": "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. The latest observation is not part of its own baseline. warnings names any WHOOP source that could not be read in full. Not medical advice.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3916,6 +3916,12 @@
         "truncated": {
           "type": "boolean"
         },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "disclaimer": {
           "type": "string"
         }
@@ -3940,7 +3946,7 @@
   },
   {
     "name": "get_sleep_debt",
-    "description": "Observed nightly sleep deficits, standing debt and local clock consistency. Deficit sum is not outstanding debt or a recovery prediction.",
+    "description": "Observed nightly sleep deficits, standing debt and local clock consistency over whole local days, today included. Deficit sum is not outstanding debt or a recovery prediction. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4076,6 +4082,12 @@
         },
         "summary": {
           "type": "string"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "disclaimer": {
           "type": "string"

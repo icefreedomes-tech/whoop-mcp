@@ -185,48 +185,6 @@ export async function loadAnalyticsSource<T>(
   }
 }
 
-export function mainSleeps(
-  records: Sleep[],
-  period: { start: string; end: string },
-  quality: SourceQuality
-): Sleep[] {
-  const selected = new Map<string, Sleep>();
-  for (const record of records) {
-    const duration = Date.parse(record.end) - Date.parse(record.start);
-    if (
-      duration <= 0 ||
-      Date.parse(record.end) < Date.parse(period.start) ||
-      Date.parse(record.end) >= Date.parse(period.end)
-    ) {
-      exclude(quality, "outside_window_or_invalid_duration");
-      continue;
-    }
-    if (record.nap) {
-      exclude(quality, "nap");
-      continue;
-    }
-    if (record.score_state !== "SCORED" || !record.score) {
-      exclude(quality, unscoredReason(record));
-      continue;
-    }
-    const key = localDay(record.end, record.timezone_offset);
-    const previous = selected.get(key);
-    if (previous) {
-      exclude(quality, "duplicate_day");
-      const previousDuration = Date.parse(previous.end) - Date.parse(previous.start);
-      if (
-        duration < previousDuration ||
-        (duration === previousDuration &&
-          (Date.parse(record.end) < Date.parse(previous.end) ||
-            (record.end === previous.end && record.id >= previous.id)))
-      )
-        continue;
-    }
-    selected.set(key, record);
-  }
-  return [...selected.values()].sort((left, right) => Date.parse(right.end) - Date.parse(left.end));
-}
-
 export function finishQuality(quality: SourceQuality, records: { updated_at: string }[]): void {
   quality.records_used = records.length;
   quality.source_updated_at =

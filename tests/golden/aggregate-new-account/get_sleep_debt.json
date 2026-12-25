@@ -1,6 +1,6 @@
 {
   "period": {
-    "start": "2026-04-01",
+    "start": "2026-04-02",
     "end": "2026-04-15"
   },
   "nights_analyzed": 0,
@@ -18,11 +18,18 @@
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
-      "start": "2026-04-01",
+      "start": "2026-04-02",
       "end": "2026-04-15"
     },
-    "method_version": "sleep-debt-1",
+    "method_version": "sleep-debt-2",
     "sources": {
+      "cycle": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
       "sleep": {
         "status": "missing",
         "records_fetched": 0,

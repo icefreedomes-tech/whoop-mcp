@@ -1,7 +1,7 @@
 {
   "period": {
-    "start": "2026-03-26",
-    "end": "2026-04-13"
+    "start": "2026-03-27",
+    "end": "2026-04-14"
   },
   "metrics": {
     "hrv": {
@@ -76,13 +76,15 @@
       "start": "2026-03-16",
       "end": "2026-04-15"
     },
-    "method_version": "baselines-1",
+    "method_version": "baselines-2",
     "sources": {
-      "recovery": {
+      "cycle": {
         "status": "available",
         "records_fetched": 20,
-        "records_used": 20,
-        "exclusions": {},
+        "records_used": 19,
+        "exclusions": {
+          "open_cycle": 1
+        },
         "truncated": false
       },
       "sleep": {
@@ -92,7 +94,7 @@
         "exclusions": {},
         "truncated": false
       },
-      "cycle": {
+      "recovery": {
         "status": "available",
         "records_fetched": 20,
         "records_used": 20,
@@ -102,5 +104,8 @@
     }
   },
   "truncated": false,
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
   "disclaimer": "Statistical observation from your data, not medical advice."
 }

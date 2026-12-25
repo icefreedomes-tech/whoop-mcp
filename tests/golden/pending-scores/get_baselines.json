@@ -1,12 +1,12 @@
 {
   "period": {
-    "start": "2026-03-26T22:15:00.000Z",
-    "end": "2026-04-13T05:05:00.000Z"
+    "start": "2026-03-27",
+    "end": "2026-04-13"
   },
   "metrics": {
     "hrv": {
       "sample_size": 18,
-      "mean": 54.65436666666666,
+      "mean": 54.65436666666667,
       "median": 55.6613,
       "std_dev": 10.51624624981113,
       "p10": 39.69688,
@@ -34,9 +34,9 @@
     },
     "respiratory_rate": {
       "sample_size": 18,
-      "mean": 16.015633333333334,
+      "mean": 16.01563333333333,
       "median": 16.04005,
-      "std_dev": 0.36538175317817334,
+      "std_dev": 0.3653817531781734,
       "p10": 15.3809,
       "p25": 15.8203,
       "p50": 16.04005,
@@ -48,23 +48,23 @@
     },
     "sleep_hours": {
       "sample_size": 18,
-      "mean": 7.033825802469137,
-      "median": 7.0681497222222225,
-      "std_dev": 0.5780816225128633,
-      "p10": 6.347617333333333,
-      "p25": 6.740479861111112,
-      "p50": 7.0681497222222225,
-      "p75": 7.550115208333334,
-      "p90": 7.737359333333333,
-      "latest": 6.88281,
-      "latest_percentile": 33.333333333333336,
+      "mean": 7.032777777777777,
+      "median": 7.0649999999999995,
+      "std_dev": 0.57793507474221,
+      "p10": 6.344,
+      "p25": 6.7425,
+      "p50": 7.0649999999999995,
+      "p75": 7.550000000000001,
+      "p90": 7.7379999999999995,
+      "latest": 6.88,
+      "latest_percentile": 36.111111111111114,
       "constant_baseline": false
     },
     "recovery_score": {
       "sample_size": 18,
       "mean": 63.388888888888886,
       "median": 67,
-      "std_dev": 19.779728368230632,
+      "std_dev": 19.779728368230636,
       "p10": 35.3,
       "p25": 49,
       "p50": 67,
@@ -105,23 +105,23 @@
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
-      "start": "2026-03-16T13:00:00.000Z",
-      "end": "2026-04-15T13:00:00.000Z"
+      "start": "2026-03-16",
+      "end": "2026-04-15"
     },
     "observed_period": {
-      "start": "2026-03-26T22:15:00.000Z",
-      "end": "2026-04-13T05:05:00.000Z"
+      "start": "2026-03-27",
+      "end": "2026-04-15"
     },
     "sources": {
-      "recovery": {
+      "cycle": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-14T05:53:00.000Z",
+        "source_updated_at": "2026-04-14T10:45:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
         "records_used": 19,
         "exclusions": {
-          "pending": 1
+          "open_cycle": 1
         },
         "truncated": false
       },
@@ -137,19 +137,25 @@
         },
         "truncated": false
       },
-      "cycle": {
+      "recovery": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-14T10:45:00.000Z",
+        "source_updated_at": "2026-04-14T05:53:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
         "records_used": 19,
-        "exclusions": {},
+        "exclusions": {
+          "pending": 1
+        },
         "truncated": false
       }
     },
-    "method_version": "baselines-1",
+    "method_version": "baselines-2",
     "limitations": [
+      "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
       "Descriptive personal distributions, not population norms or diagnosis.",
       "Latest observation and current local day are excluded from each baseline."
     ]

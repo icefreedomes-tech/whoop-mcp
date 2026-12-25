@@ -16,7 +16,7 @@ import {
   warningsOf,
 } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
-import { daysSince, lastDays, loadDayHistory } from "./day-history.js";
+import { daysSince, lastDays, loadDayHistory, onePerDate } from "./day-history.js";
 import { dayValuesSchema, round, settledValue, type DayValues } from "./day-values.js";
 import { mean, standardDeviation } from "./stats-utils.js";
 
@@ -168,9 +168,10 @@ export async function getDailyMetrics(
   );
   const { range, today, sources } = history;
   const allRows = history.days.map((day) => day.values);
+  const normRows = onePerDate(history.days).map((day) => day.values);
   const rows = allRows
     .filter((row) => row.date >= range.start && row.date <= range.end)
-    .map((row) => flagRow(row, allRows));
+    .map((row) => flagRow(row, normRows));
 
   // An open physiological cycle can cross midnight before WHOOP records another sleep.
   // Treat old, never-closed records as stale rather than assuming permanent freshness.
@@ -194,10 +195,10 @@ export async function getDailyMetrics(
     days: rows,
     current_cycle:
       active && !rows.some((row) => row.cycle_id === active.cycle_id)
-        ? flagRow(active, allRows)
+        ? flagRow(active, normRows)
         : null,
     norms: Object.fromEntries(
-      NORM_METRICS.map((metric) => [metric, normFor(allRows, range.end, metric)])
+      NORM_METRICS.map((metric) => [metric, normFor(normRows, range.end, metric)])
     ) as DailyMetrics["norms"],
     method: METHOD,
     truncated: Object.values(sources).some((quality) => quality.truncated),
@@ -214,7 +215,7 @@ export async function getDailyMetrics(
         "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
         "The returned row count is the observed count, not the number of requested calendar days.",
         "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
-        "Norms cover the 30 days before the last day of the period, which is never part of its own norm.",
+        "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
         "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent).",
       ],
     },

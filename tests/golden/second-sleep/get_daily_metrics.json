@@ -187,67 +187,67 @@
   "current_cycle": null,
   "norms": {
     "recovery_score": {
-      "mean": 62.45,
-      "sd": 19.24,
-      "low": 23.98,
-      "high": 100.92,
-      "samples": 20
+      "mean": 63.42,
+      "sd": 19.25,
+      "low": 24.92,
+      "high": 101.93,
+      "samples": 19
     },
     "hrv_rmssd_milli": {
-      "mean": 54.75,
-      "sd": 10.02,
-      "low": 34.71,
-      "high": 74.79,
-      "samples": 20
+      "mean": 54.56,
+      "sd": 10.24,
+      "low": 34.07,
+      "high": 75.04,
+      "samples": 19
     },
     "resting_heart_rate": {
-      "mean": 53,
-      "sd": 4.31,
-      "low": 44.37,
-      "high": 61.63,
-      "samples": 20
+      "mean": 53.11,
+      "sd": 4.4,
+      "low": 44.31,
+      "high": 61.9,
+      "samples": 19
     },
     "spo2_pct": {
-      "mean": 95.73,
-      "sd": 1.06,
-      "low": 93.6,
-      "high": 97.85,
-      "samples": 20
+      "mean": 95.7,
+      "sd": 1.09,
+      "low": 93.53,
+      "high": 97.88,
+      "samples": 19
     },
     "skin_temp_celsius": {
-      "mean": 33.64,
+      "mean": 33.65,
       "sd": 0.38,
       "low": 32.89,
-      "high": 34.4,
-      "samples": 20
+      "high": 34.42,
+      "samples": 19
     },
     "respiratory_rate": {
-      "mean": 16.01,
-      "sd": 0.35,
+      "mean": 16.02,
+      "sd": 0.36,
       "low": 15.31,
-      "high": 16.71,
-      "samples": 20
+      "high": 16.73,
+      "samples": 19
     },
     "asleep_hours": {
-      "mean": 6.86,
-      "sd": 0.9,
-      "low": 5.07,
-      "high": 8.66,
-      "samples": 20
+      "mean": 7.02,
+      "sd": 0.56,
+      "low": 5.9,
+      "high": 8.15,
+      "samples": 19
     },
     "day_strain": {
-      "mean": 10.25,
-      "sd": 3.48,
-      "low": 3.3,
-      "high": 17.2,
-      "samples": 20
+      "mean": 10.55,
+      "sd": 3.31,
+      "low": 3.92,
+      "high": 17.17,
+      "samples": 19
     },
     "steps": {
-      "mean": 9505.55,
-      "sd": 4429.79,
-      "low": 645.97,
-      "high": 18365.13,
-      "samples": 20
+      "mean": 9861.11,
+      "sd": 4257.64,
+      "low": 1345.83,
+      "high": 18376.38,
+      "samples": 19
     }
   },
   "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
@@ -311,7 +311,7 @@
       "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
       "The returned row count is the observed count, not the number of requested calendar days.",
       "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
-      "Norms cover the 30 days before the last day of the period, which is never part of its own norm.",
+      "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
       "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent)."
     ]
   }

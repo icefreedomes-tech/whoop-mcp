@@ -141,7 +141,7 @@ const AGGREGATE: Call[] = [
 
 const SCENARIOS: Record<string, Scenario> = {
   regular: { world: regularWorld(), calls: [...RECORDS, ...analytics(), ...REGULAR_VARIANTS] },
-  // The two tools that read at most 100 sleep records, naps included.
+  // Ninety days with a nap each: 180 sleep records, once cut off at 100.
   "daily-naps": {
     world: dailyNapsWorld(),
     calls: [

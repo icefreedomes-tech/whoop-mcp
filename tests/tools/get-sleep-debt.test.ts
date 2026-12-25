@@ -10,7 +10,7 @@ describe("getSleepDebt", () => {
       { start: "yesterday", days: 3 },
       new Date("2026-08-10T12:00:00Z")
     );
-    expect(result.period.start).toBe("2026-08-09T00:00:00.000Z");
+    expect(result.period.start).toBe("2026-08-09");
   });
 
   it.each([{ records: "invalid" }, {}, { records: [], next_token: 42 }])(
@@ -72,6 +72,24 @@ describe("getSleepDebt", () => {
     expect(result.consistency.social_jetlag_minutes).toBeNull();
   });
 
+  it("measures social jetlag across midnight the short way round", async () => {
+    // Weekday nights centre on 23:30, the weekend night on 00:30.
+    const records = [1, 2, 4].map((index) => sleepFixture(index));
+    for (const record of records) {
+      const day = record.end.slice(0, 10);
+      const weekend = new Date(record.end).getUTCDay() % 6 === 0;
+      record.end = `${day}T0${weekend ? 4 : 3}:30:00.000Z`;
+      record.start = new Date(Date.parse(record.end) - 8 * 3_600_000).toISOString();
+    }
+    const result = await getSleepDebt(
+      analyticsClient(0, { "/v2/activity/sleep": { records } }),
+      {},
+      ANALYTICS_NOW
+    );
+    expect(result.nights.map((night) => night.date)).toContain("2026-09-06");
+    expect(result.consistency.social_jetlag_minutes).toBeCloseTo(60);
+  });
+
   it("rejects invalid needs and preserves missing-night counts", async () => {
     const invalid = sleepFixture(1);
     invalid.score!.sleep_needed.need_from_recent_nap_milli = -100_000_000;
@@ -108,8 +126,8 @@ describe("getSleepDebt", () => {
       ANALYTICS_NOW
     );
     expect(result.period).toEqual({
-      start: "2026-09-01T00:00:00.000Z",
-      end: "2026-09-04T00:00:00.000Z",
+      start: "2026-09-01",
+      end: "2026-09-03",
     });
   });
 });

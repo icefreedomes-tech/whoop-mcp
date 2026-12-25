@@ -514,16 +514,17 @@ asleep hours and recovery score. `baseline_days` is an integer from 14 to 180
 (default 30). Each band includes mean, median, standard deviation, percentiles,
 sample size and the latest observation's midrank percentile.
 
-The latest observation and current local day are excluded from each baseline.
-Calibrating, unscored, invalid and unjoinable observations are excluded. A metric
-needs 14 historical points after exclusions; otherwise its band is null with an
-insufficient-data status. Constant distributions are labeled explicitly.
+A baseline covers the local days before today, the same days and values as `get_daily_metrics`; a day with two WHOOP
+cycles counts once, by the longer sleep. The latest observation is excluded too. Calibrating, unscored and invalid
+observations are excluded, and so is a recovery that cannot be tied to its night. A metric needs 14 historical points
+after exclusions; otherwise its band is null with an insufficient-data status. Constant distributions are labeled
+explicitly. `warnings` names each source that is not whole, in aggregate mode too.
 
 ### `get_sleep_debt`
 
-Analyzes scored main sleeps using `days` (3-90, default 14) and optional `start`
-(ISO or a supported relative expression). With `start`, the window extends forward
-for `days` calendar days, clamped to evaluation time. Resolved bounds are returned.
+Analyzes scored main sleeps of the last `days` local days (3-90, default 14), today included. With `start`
+(ISO or a supported relative expression) the period runs forward from that day instead and ends today at the
+latest. The first and last day are returned as dates, and a failed source is named in `warnings`.
 
 `total_debt_hours` sums observed nightly deficits. Need excludes WHOOP's accumulated
 debt component and preserves the signed nap adjustment; achieved sleep is light +
@@ -563,7 +564,7 @@ components of WHOOP sleep need, recovery, steps and activity totals, 30-day pers
 A null nap/workout total means incomplete data, not zero activity, and `warnings` names each source
 that is not whole. A day whose cycle record could not be read keeps its sleep and recovery, with
 `cycle_complete: null`. The norms cover the 30 days before the last day of the period, which is
-never part of its own norm. The current open cycle is
+never part of its own norm; a day with two cycles counts once, by the longer sleep. The current open cycle is
 never compared against completed cycles for step count or strain. Missing dates are not replaced
 with old records. A recent open cycle outside the default requested range is returned in
 `current_cycle`, with its original wake date, separately from `days`; it is not counted twice.
@@ -623,8 +624,8 @@ live check. POSIX private permissions are checked; Windows ACL privacy is not ve
 
 All collection tools, `week_start` of `get_weekly_summary` and `start` of `get_calendar`, `get_daily_metrics` and
 `get_sleep_debt` accept natural language date expressions (case-insensitive). `compare_periods` takes ISO 8601 dates only.
-Collection tools read the days below as UTC days. `get_weekly_summary`, `get_calendar` and `get_daily_metrics` read them
-as local days, by the offset of your latest WHOOP record.
+Collection tools read the days below as UTC days, analytical tools as local days, by the offset of your latest WHOOP
+record.
 
 | Expression | Example Result |
 |------------|----------------|

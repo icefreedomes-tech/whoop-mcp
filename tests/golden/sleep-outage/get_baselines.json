@@ -1,7 +1,7 @@
 {
   "period": {
-    "start": "2026-03-26T22:15:00.000Z",
-    "end": "2026-04-13T22:15:00.000Z"
+    "start": "2026-03-27",
+    "end": "2026-04-14"
   },
   "metrics": {
     "hrv": {
@@ -79,22 +79,24 @@
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
-      "start": "2026-03-16T13:00:00.000Z",
-      "end": "2026-04-15T13:00:00.000Z"
+      "start": "2026-03-16",
+      "end": "2026-04-15"
     },
     "observed_period": {
-      "start": "2026-03-26T22:15:00.000Z",
-      "end": "2026-04-13T22:15:00.000Z"
+      "start": "2026-03-27",
+      "end": "2026-04-15"
     },
     "sources": {
-      "recovery": {
+      "cycle": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "source_updated_at": "2026-04-14T10:45:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
-        "records_used": 20,
-        "exclusions": {},
+        "records_used": 19,
+        "exclusions": {
+          "open_cycle": 1
+        },
         "truncated": false
       },
       "sleep": {
@@ -107,10 +109,10 @@
         "exclusions": {},
         "truncated": false
       },
-      "cycle": {
+      "recovery": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-15T10:30:00.000Z",
+        "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
         "records_used": 20,
@@ -118,12 +120,19 @@
         "truncated": false
       }
     },
-    "method_version": "baselines-1",
+    "method_version": "baselines-2",
     "limitations": [
+      "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
       "Descriptive personal distributions, not population norms or diagnosis.",
       "Latest observation and current local day are excluded from each baseline."
     ]
   },
   "truncated": false,
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
   "disclaimer": "Statistical observation from your data, not medical advice."
 }

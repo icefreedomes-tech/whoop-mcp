@@ -40,9 +40,9 @@
       "start": "2026-03-16",
       "end": "2026-04-15"
     },
-    "method_version": "baselines-1",
+    "method_version": "baselines-2",
     "sources": {
-      "recovery": {
+      "cycle": {
         "status": "missing",
         "records_fetched": 0,
         "records_used": 0,
@@ -56,7 +56,7 @@
         "exclusions": {},
         "truncated": false
       },
-      "cycle": {
+      "recovery": {
         "status": "missing",
         "records_fetched": 0,
         "records_used": 0,

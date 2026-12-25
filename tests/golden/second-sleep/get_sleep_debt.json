@@ -1,7 +1,7 @@
 {
   "period": {
-    "start": "2026-04-08T13:00:00.000Z",
-    "end": "2026-04-15T13:00:00.000Z"
+    "start": "2026-04-09",
+    "end": "2026-04-15"
   },
   "nights_analyzed": 7,
   "status": "available",
@@ -65,29 +65,44 @@
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
-      "start": "2026-04-08T13:00:00.000Z",
-      "end": "2026-04-15T13:00:00.000Z"
+      "start": "2026-04-09",
+      "end": "2026-04-15"
     },
     "observed_period": {
-      "start": "2026-04-09T05:45:00.000Z",
-      "end": "2026-04-15T05:30:00.000Z"
+      "start": "2026-04-09",
+      "end": "2026-04-15"
     },
     "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T10:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 10,
+        "records_used": 6,
+        "exclusions": {
+          "second_cycle_same_day": 1,
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
       "sleep": {
         "status": "available",
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 8,
+        "records_fetched": 10,
         "records_used": 7,
-        "exclusions": {
-          "duplicate_day": 1
-        },
+        "exclusions": {},
         "truncated": false
       }
     },
-    "method_version": "sleep-debt-1",
+    "method_version": "sleep-debt-2",
     "limitations": [
+      "Days are local days, named by the day of waking up; recorded offsets define them. A cycle whose sleep is unknown is dated by its start.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
       "One recorded offset cannot reconstruct within-sleep DST changes.",
       "Deficit totals do not predict recovery or prescribe repayment."
     ]

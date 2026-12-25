@@ -70,7 +70,7 @@ describe("getBaselines", () => {
       status: "insufficient_data",
     });
   });
-  it("excludes calibration and missing cycle context without affecting sleep", async () => {
+  it("excludes calibration, and ties recoveries to sleeps when cycles are missing", async () => {
     const records = Array.from({ length: 20 }, (_, index) => recoveryFixture(index));
     records[1]!.score!.user_calibrating = true;
     const result = await getBaselines(
@@ -78,10 +78,29 @@ describe("getBaselines", () => {
       {},
       ANALYTICS_NOW
     );
-    expect(result.metrics.hrv).toBeNull();
-    expect(result.metrics.sleep_hours?.mean).toBe(7);
-    expect(result.data_quality.sources.recovery?.exclusions.calibrating).toBe(1);
-    expect(result.data_quality.sources.recovery?.exclusions.missing_join).toBe(19);
+    // Twenty nights without the latest and the calibrating one.
+    expect(result.metrics.hrv).toMatchObject({ sample_size: 18, mean: 40, latest: 100 });
+    expect(result.metrics.sleep_hours).toMatchObject({ sample_size: 19, mean: 7 });
+    expect(result.data_quality.sources.recovery).toMatchObject({
+      records_used: 19,
+      exclusions: { calibrating: 1 },
+    });
+  });
+  it("says that WHOOP is calibrating when no other recovery exists", async () => {
+    const records = Array.from({ length: 20 }, (_, index) => recoveryFixture(index));
+    for (const record of records) record.score!.user_calibrating = true;
+
+    const result = await getBaselines(
+      analyticsClient(20, { "/v2/recovery": { records } }),
+      {},
+      ANALYTICS_NOW
+    );
+
+    expect(result.metric_status.hrv.sample_size).toBe(0);
+    expect(result.data_quality.sources.recovery).toMatchObject({
+      status: "calibrating",
+      records_used: 0,
+    });
   });
   it("retains sleep baselines when recovery fetching fails", async () => {
     const result = await getBaselines(

@@ -200,18 +200,22 @@ export async function loadDayHistory(
 // ---------------------------------------------------------------------------
 
 /**
- * The days of the range, newest first and one per date. A date on which WHOOP
- * opened two cycles is told by the one with the longer sleep.
+ * One day per date, newest first. A date on which WHOOP opened two cycles is
+ * told by the one with the longer sleep.
  */
-export function daysInRange({ days, range }: DayHistory): HistoryDay[] {
+export function onePerDate(days: HistoryDay[]): HistoryDay[] {
   const chosen = new Map<string, HistoryDay>();
   const asleep = (day: HistoryDay): number => day.values.asleep_hours ?? 0;
   for (const day of days) {
-    if (!within(range, day.date)) continue;
     const known = chosen.get(day.date);
     if (!known || asleep(day) > asleep(known)) chosen.set(day.date, day);
   }
   return [...chosen.values()].sort((left, right) => right.date.localeCompare(left.date));
+}
+
+/** The days of the range, newest first and one per date. */
+export function daysInRange({ days, range }: DayHistory): HistoryDay[] {
+  return onePerDate(days.filter((day) => within(range, day.date)));
 }
 
 /** Workouts of the range, each on the day of its cycle or else on its own local day. */

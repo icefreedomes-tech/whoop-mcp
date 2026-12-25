@@ -1,25 +1,29 @@
+/**
+ * Tool: get_baselines
+ *
+ * Personal distributions of five metrics over the days before today, the days
+ * and values being those of get_daily_metrics, and where the latest value lies.
+ */
+
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY, ENDPOINT_SLEEP } from "../api/endpoints.js";
-import {
-  cycleRecordSchema,
-  recoveryRecordSchema,
-  sleepRecordSchema,
-} from "../api/record-schemas.js";
 import {
   dataQualitySchema,
-  DAY_MS,
   DISCLAIMER,
   exclude,
-  finishQuality,
-  loadAnalyticsSource,
-  localDay,
-  mainSleeps,
   observedPeriod,
   periodSchema,
-  unscoredReason,
-  asleepHours,
 } from "./analytics-utils.js";
+import {
+  daysInRange,
+  evidence,
+  lastDays,
+  loadDayHistory,
+  pointsOf,
+  type DayHistory,
+  type DayPoint,
+} from "./day-history.js";
+import type { DayMetric } from "./day-values.js";
 import { mean, median, percentile, standardDeviation } from "./stats-utils.js";
 
 export const baselinesInputSchema = z.object({
@@ -59,167 +63,121 @@ export const baselinesOutputSchema = z.object({
   ),
   data_quality: dataQualitySchema,
   truncated: z.boolean(),
+  warnings: z.array(z.string()).optional(),
   disclaimer: z.string(),
 });
 export type BaselineReport = z.infer<typeof baselinesOutputSchema>;
 type Metric = z.infer<typeof metricNameSchema>;
-type Observation = { value: number; timestamp: string; offset: string };
+type Band = z.infer<typeof bandSchema>;
 
+const DEFAULT_BASELINE_DAYS = 30;
+const MIN_SAMPLES = 14;
+
+/** The daily figure behind each metric; WHOOP still learns while it calibrates recovery. */
+const METRICS: Record<Metric, { value: DayMetric; unit: string; calibrated: boolean }> = {
+  hrv: { value: "hrv_rmssd_milli", unit: "ms", calibrated: true },
+  rhr: { value: "resting_heart_rate", unit: "bpm", calibrated: true },
+  respiratory_rate: { value: "respiratory_rate", unit: "breaths/min", calibrated: false },
+  sleep_hours: { value: "asleep_hours", unit: "hours", calibrated: false },
+  recovery_score: { value: "recovery_score", unit: "%", calibrated: true },
+};
+
+interface Observations {
+  latest: DayPoint | undefined;
+  /** Every day before that of the latest observation, so never today. */
+  history: DayPoint[];
+}
+
+function observationsOf(metric: Metric, history: DayHistory): Observations {
+  const { value, calibrated } = METRICS[metric];
+  const days = daysInRange(history).filter((day) => !(calibrated && day.values.user_calibrating));
+  const points = pointsOf(days, value);
+  return { latest: points.at(-1), history: points.slice(0, -1) };
+}
+
+/** Share of the values below this one, equal values counted half. */
+function midrankPercentile(values: number[], value: number): number {
+  const below = values.filter((other) => other < value).length;
+  const equal = values.filter((other) => other === value).length;
+  return (100 * (below + 0.5 * equal)) / values.length;
+}
+
+function bandOf({ latest, history }: Observations): Band | null {
+  if (history.length < MIN_SAMPLES) return null;
+  const values = history.map((point) => point.value);
+  return {
+    sample_size: values.length,
+    mean: mean(values),
+    median: median(values),
+    std_dev: standardDeviation(values),
+    p10: percentile(values, 10),
+    p25: percentile(values, 25),
+    p50: percentile(values, 50),
+    p75: percentile(values, 75),
+    p90: percentile(values, 90),
+    latest: latest?.value ?? null,
+    latest_percentile: latest ? midrankPercentile(values, latest.value) : null,
+    constant_baseline: standardDeviation(values) === 0,
+  };
+}
+
+/** What the bands rest on, calibrating recoveries left out. */
+function baselineEvidence(history: DayHistory, truncated: boolean): ReturnType<typeof evidence> {
+  const { data_quality, ...rest } = evidence(history, "baselines-2");
+  const calibrating = daysInRange(history).filter((day) => day.values.user_calibrating).length;
+  const recovery = data_quality.sources.recovery;
+  if (recovery && calibrating) {
+    exclude(recovery, "calibrating", calibrating);
+    recovery.records_used -= calibrating;
+    if (!recovery.records_used) recovery.status = "calibrating";
+  }
+  const limitations = [
+    ...data_quality.limitations,
+    "Descriptive personal distributions, not population norms or diagnosis.",
+    "Latest observation and current local day are excluded from each baseline.",
+    ...(truncated ? ["Partial history: upstream pagination limit reached."] : []),
+  ];
+  return { ...rest, data_quality: { ...data_quality, limitations } };
+}
+
+function byMetric<T>(build: (metric: Metric) => T): Record<Metric, T> {
+  return Object.fromEntries(
+    metricNameSchema.options.map((metric) => [metric, build(metric)])
+  ) as Record<Metric, T>;
+}
+
+/**
+ * Distributions over the given number of days before today.
+ *
+ * @throws WHOOP's error when neither cycles nor sleeps can be read
+ */
 export async function getBaselines(
   client: WhoopClient,
   params: z.infer<typeof baselinesInputSchema> = {},
   now: Date = new Date()
 ): Promise<BaselineReport> {
-  const { baseline_days = 30 } = baselinesInputSchema.parse(params);
-  const period = {
-    start: new Date(now.getTime() - baseline_days * DAY_MS).toISOString(),
-    end: now.toISOString(),
-  };
-  const [recovery, sleep, cycle] = await Promise.all([
-    loadAnalyticsSource(client, ENDPOINT_RECOVERY, period, recoveryRecordSchema),
-    loadAnalyticsSource(client, ENDPOINT_SLEEP, period, sleepRecordSchema),
-    loadAnalyticsSource(client, ENDPOINT_CYCLE, period, cycleRecordSchema),
-  ]);
-  if ([recovery, sleep, cycle].every((source) => source.quality.status === "fetch_failed"))
-    throw recovery.error;
-  const observations: Record<Metric, Observation[]> = {
-    hrv: [],
-    rhr: [],
-    respiratory_rate: [],
-    sleep_hours: [],
-    recovery_score: [],
-  };
-  const cycles = new Map(cycle.records.map((record) => [`${record.user_id}:${record.id}`, record]));
-  const usedRecoveries: typeof recovery.records = [];
-  const usedCycles: typeof cycle.records = [];
-  const seenCycles = new Set<string>();
-  for (const record of recovery.records) {
-    if (record.score_state !== "SCORED" || !record.score) {
-      exclude(recovery.quality, unscoredReason(record));
-      continue;
-    }
-    if (record.score.user_calibrating) {
-      exclude(recovery.quality, "calibrating");
-      continue;
-    }
-    const key = `${record.user_id}:${record.cycle_id}`;
-    const context = cycles.get(key);
-    if (!context) {
-      exclude(recovery.quality, "missing_join");
-      continue;
-    }
-    if (
-      Date.parse(context.start) < Date.parse(period.start) ||
-      Date.parse(context.start) >= now.getTime()
-    ) {
-      exclude(recovery.quality, "outside_window");
-      continue;
-    }
-    if (seenCycles.has(key)) {
-      exclude(recovery.quality, "duplicate_cycle");
-      continue;
-    }
-    seenCycles.add(key);
-    usedRecoveries.push(record);
-    usedCycles.push(context);
-    for (const [metric, value] of [
-      ["hrv", record.score.hrv_rmssd_milli],
-      ["rhr", record.score.resting_heart_rate],
-      ["recovery_score", record.score.recovery_score],
-    ] as const) {
-      observations[metric].push({
-        value,
-        timestamp: context.start,
-        offset: context.timezone_offset,
-      });
-    }
-  }
-  const nights = mainSleeps(sleep.records, period, sleep.quality);
-  for (const night of nights) {
-    observations.sleep_hours.push({
-      value: asleepHours(night),
-      timestamp: night.end,
-      offset: night.timezone_offset,
-    });
-    if (typeof night.score?.respiratory_rate === "number")
-      observations.respiratory_rate.push({
-        value: night.score.respiratory_rate,
-        timestamp: night.end,
-        offset: night.timezone_offset,
-      });
-  }
-  const metrics = {} as BaselineReport["metrics"];
-  const metricStatus = {} as BaselineReport["metric_status"];
-  const usedTimestamps: string[] = [];
-  const units: Record<Metric, string> = {
-    hrv: "ms",
-    rhr: "bpm",
-    recovery_score: "%",
-    respiratory_rate: "breaths/min",
-    sleep_hours: "hours",
-  };
-  for (const metric of metricNameSchema.options) {
-    const sorted = observations[metric].sort(
-      (left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp)
-    );
-    const latest = sorted[0];
-    const historical = sorted
-      .slice(1)
-      .filter(
-        (item) => localDay(item.timestamp, item.offset) !== localDay(now.toISOString(), item.offset)
-      );
-    const values = historical.map((item) => item.value);
-    usedTimestamps.push(...historical.map((item) => item.timestamp));
-    metricStatus[metric] = {
-      status: values.length >= 14 ? "available" : "insufficient_data",
-      sample_size: values.length,
-      unit: units[metric],
-    };
-    metrics[metric] =
-      values.length < 14
-        ? null
-        : {
-            sample_size: values.length,
-            mean: mean(values),
-            median: median(values),
-            std_dev: standardDeviation(values),
-            p10: percentile(values, 10),
-            p25: percentile(values, 25),
-            p50: percentile(values, 50),
-            p75: percentile(values, 75),
-            p90: percentile(values, 90),
-            latest: latest?.value ?? null,
-            latest_percentile: latest
-              ? (100 *
-                  (values.filter((value) => value < latest.value).length +
-                    0.5 * values.filter((value) => value === latest.value).length)) /
-                values.length
-              : null,
-            constant_baseline: standardDeviation(values) === 0,
-          };
-  }
-  finishQuality(recovery.quality, usedRecoveries);
-  finishQuality(sleep.quality, nights);
-  finishQuality(cycle.quality, usedCycles);
-  const observed = observedPeriod(usedTimestamps);
-  const truncated = [recovery, sleep, cycle].some((source) => source.quality.truncated);
+  const { baseline_days = DEFAULT_BASELINE_DAYS } = baselinesInputSchema.parse(params);
+  const history = await loadDayHistory(
+    client,
+    // Today brings the latest observation and is not part of its own baseline.
+    { rangeFor: (localNow) => lastDays(localNow, baseline_days + 1), sources: ["recovery"] },
+    now
+  );
+  const observations = byMetric((metric) => observationsOf(metric, history));
+  const truncated = Object.values(history.sources).some((quality) => quality.truncated);
   return {
-    period: observed,
-    metrics,
-    metric_status: metricStatus,
+    period: observedPeriod(
+      Object.values(observations).flatMap(({ history: points }) => points.map(({ date }) => date))
+    ),
+    metrics: byMetric((metric) => bandOf(observations[metric])),
+    metric_status: byMetric((metric) => ({
+      status:
+        observations[metric].history.length >= MIN_SAMPLES ? "available" : "insufficient_data",
+      sample_size: observations[metric].history.length,
+      unit: METRICS[metric].unit,
+    })),
     truncated,
     disclaimer: DISCLAIMER,
-    data_quality: {
-      evaluated_at: now.toISOString(),
-      requested_period: period,
-      observed_period: observed,
-      sources: { recovery: recovery.quality, sleep: sleep.quality, cycle: cycle.quality },
-      method_version: "baselines-1",
-      limitations: [
-        "Descriptive personal distributions, not population norms or diagnosis.",
-        "Latest observation and current local day are excluded from each baseline.",
-        ...(truncated ? ["Partial history: upstream pagination limit reached."] : []),
-      ],
-    },
+    ...baselineEvidence(history, truncated),
   };
 }

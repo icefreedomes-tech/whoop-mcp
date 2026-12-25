@@ -562,7 +562,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_baselines",
     {
       description:
-        "Personal rolling distributions for HRV, RHR, sleep and recovery. Excludes latest observations from baselines; not medical advice.",
+        "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. The latest observation is not part of its own baseline. warnings names any WHOOP source that could not be read in full. Not medical advice.",
       inputSchema: baselinesInputSchema,
       annotations: { readOnlyHint: true },
     },
@@ -572,7 +572,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_sleep_debt",
     {
       description:
-        "Observed nightly sleep deficits, standing debt and local clock consistency. Deficit sum is not outstanding debt or a recovery prediction.",
+        "Observed nightly sleep deficits, standing debt and local clock consistency over whole local days, today included. Deficit sum is not outstanding debt or a recovery prediction. warnings names any WHOOP source that could not be read in full.",
       inputSchema: sleepDebtInputSchema,
       annotations: { readOnlyHint: true },
     },
