@@ -921,6 +921,38 @@ describe("getToday around midnight", () => {
     expect(night.summary).not.toContain("Last recorded night");
   });
 
+  it("keeps a sleep that is over today, though its approximate date is tomorrow", async () => {
+    const world = regularWorld();
+    // Slept from 14:00 in Madrid; without the sleep its cycle is dated by 02:00 the next day.
+    world.cycles[0]!.start = "2026-04-15T12:00:00.000Z";
+    world.outages = ["/v2/activity/sleep"];
+
+    const result = await at(world, HALF_PAST_ELEVEN);
+
+    expect(result).toMatchObject({
+      date: "2026-04-15",
+      recovery: { score: 71 },
+      last_recorded_night: null,
+    });
+  });
+
+  it("tells the day by a workout recorded after a flight", async () => {
+    const world = regularWorld();
+    world.workouts.unshift({
+      ...structuredClone(world.workouts[0]!),
+      id: "00000000-0000-4000-8000-000000009001",
+      start: "2026-04-15T20:00:00.000Z",
+      end: "2026-04-15T21:00:00.000Z",
+      timezone_offset: "-04:00",
+    });
+
+    // Past midnight in Madrid, still the evening of the 15th in New York.
+    expect(await at(world, HALF_PAST_MIDNIGHT)).toMatchObject({
+      date: "2026-04-15",
+      recovery: { score: 71 },
+    });
+  });
+
   it("dates the last night before the band came off", async () => {
     const result = await at(bandOffWorld(), GOLDEN_NOW);
 

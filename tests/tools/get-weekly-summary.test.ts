@@ -188,8 +188,8 @@ describe("get_weekly_summary figures", () => {
     const world = regularWorld();
     const pending = world.workouts.find((workout) => workout.start.startsWith("2026-04-0"))!;
     const { strain } = pending.score!;
+    // The old score still on the record is not final and does not count.
     pending.score_state = "PENDING_SCORE";
-    delete pending.score;
 
     const { workouts } = await week(world, LAST_WEEK);
 
