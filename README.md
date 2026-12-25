@@ -621,6 +621,7 @@ Set `WHOOP_MCP_PRIVACY_MODE=aggregate` in the server process environment to expo
 only `get_weekly_summary`, `compare_periods`, `get_trend`, `get_baselines`, and
 `get_sleep_debt`. Per-record arrays, latest observations, standing debt, identity
 fields and exact activity timestamps are omitted. Period bounds are date-only.
+The notes on method in `data_quality.limitations` stay: they are the same for everyone.
 Raw resources and all five existing prompts are unavailable in this mode because
 their workflows require raw tools/resources. Tool arguments cannot override the policy.
 

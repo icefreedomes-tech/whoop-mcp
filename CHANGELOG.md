@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_baselines` rests on the days and values of `get_daily_metrics`: 30 days are the 30 local days before today, where a rolling window gave 29, and stay so while today has no value yet. `latest_date` dates the latest value. When cycles cannot be read, recoveries are tied to their sleeps instead of being dropped. `period` holds dates, and `warnings` names a source that is not whole.
 - **Breaking:** `workouts.total_strain` of `get_weekly_summary` is replaced by `average_strain` and `max_strain`. WHOOP strain is not a linear scale, so a sum of strains means nothing. The `workout_recap` prompt no longer asks for total strain.
 - **Breaking:** `strain.change_pct` of `compare_periods` is replaced by `strain.change_points`, the difference in points, for the same reason. `direction` is the sign of that difference, without a threshold.
-- The notes in `data_quality` and the README say which figures are WHOOP's and which are this server's own statistics.
+- The notes in `data_quality` and the README say which figures are WHOOP's and which are this server's own statistics. Aggregate mode keeps these notes, where it used to drop them.
 - `get_weekly_summary`, `get_calendar`, `compare_periods` and `get_trend` say with `measured_days` on how many days each average rests.
 - Today is told by the offset of the latest cycle, sleep or workout that was read; the offset of an open cycle begun before a flight used to win. A day taken twelve hours after the start of a cycle, when its sleep is unknown, is called approximate.
 - A day with two WHOOP cycles counts once in the norms of `get_daily_metrics` and in `get_baselines`, by the longer sleep, as in the other averages.

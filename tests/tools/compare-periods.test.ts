@@ -189,6 +189,7 @@ describe("compare_periods change", () => {
     [6, 8, 2, "increased"],
     [8, 6, -2, "decreased"],
     [8, 8.01, 0.01, "increased"],
+    [8, 8.004, 0, "unchanged"],
     [8, 7.996, 0, "unchanged"],
     [0, 5, 5, "increased"],
     [0, 0, 0, "unchanged"],

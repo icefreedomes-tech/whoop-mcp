@@ -287,6 +287,12 @@
             "method_version": {
               "type": "string"
             },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "sources": {
               "type": "object",
               "propertyNames": {
@@ -332,6 +338,7 @@
             "evaluated_at",
             "requested_period",
             "method_version",
+            "limitations",
             "sources"
           ],
           "additionalProperties": false
@@ -641,6 +648,12 @@
             "method_version": {
               "type": "string"
             },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "sources": {
               "type": "object",
               "propertyNames": {
@@ -686,6 +699,7 @@
             "evaluated_at",
             "requested_period",
             "method_version",
+            "limitations",
             "sources"
           ],
           "additionalProperties": false
@@ -888,6 +902,12 @@
             "method_version": {
               "type": "string"
             },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "sources": {
               "type": "object",
               "propertyNames": {
@@ -933,6 +953,7 @@
             "evaluated_at",
             "requested_period",
             "method_version",
+            "limitations",
             "sources"
           ],
           "additionalProperties": false
@@ -1143,6 +1164,12 @@
             "method_version": {
               "type": "string"
             },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "sources": {
               "type": "object",
               "propertyNames": {
@@ -1188,6 +1215,7 @@
             "evaluated_at",
             "requested_period",
             "method_version",
+            "limitations",
             "sources"
           ],
           "additionalProperties": false
@@ -1353,6 +1381,12 @@
             "method_version": {
               "type": "string"
             },
+            "limitations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "sources": {
               "type": "object",
               "propertyNames": {
@@ -1398,6 +1432,7 @@
             "evaluated_at",
             "requested_period",
             "method_version",
+            "limitations",
             "sources"
           ],
           "additionalProperties": false

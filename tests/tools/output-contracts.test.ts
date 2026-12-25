@@ -1,6 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { outputSchemas } from "../../src/tools/output-contracts.js";
+import type { WhoopClient } from "../../src/api/client.js";
+import { comparePeriods } from "../../src/tools/compare-periods.js";
+import { OWN_STATISTICS } from "../../src/tools/day-history.js";
+import { getBaselines } from "../../src/tools/get-baselines.js";
+import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
+import { getTrend } from "../../src/tools/get-trend.js";
+import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
+import {
+  aggregateOutputSchemas,
+  outputSchemas,
+  projectAggregateDates,
+} from "../../src/tools/output-contracts.js";
 import { cycleFixture, recoveryFixture, sleepFixture } from "../helpers/analytics-fixtures.js";
+import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
+import { farEastWorld, GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
 
 /** A workout shaped the way the live WHOOP API returns strength training. */
 const STRENGTH_WORKOUT = {
@@ -149,3 +162,48 @@ it.each(["skin_temp_celsius", "spo2_percentage"])(
     ).toBe(false);
   }
 );
+
+describe("aggregate mode notes", () => {
+  const PERIODS = {
+    period_a_start: "2026-04-06",
+    period_a_end: "2026-04-12",
+    period_b_start: "2026-04-13",
+    period_b_end: "2026-04-15",
+  };
+  const CALLS: Record<string, (client: WhoopClient) => Promise<Record<string, unknown>>> = {
+    get_weekly_summary: (client) => getWeeklySummary(client, {}, GOLDEN_NOW),
+    compare_periods: (client) => comparePeriods(client, PERIODS, GOLDEN_NOW),
+    get_trend: (client) => getTrend(client, { metric: "strain" }, GOLDEN_NOW),
+    get_baselines: (client) => getBaselines(client, {}, GOLDEN_NOW),
+    get_sleep_debt: (client) => getSleepDebt(client, {}, GOLDEN_NOW),
+  };
+
+  /** What aggregate mode hands out of the notes of a tool. */
+  async function notesOf(tool: string, world: WhoopWorld): Promise<string[]> {
+    const answer = await CALLS[tool]!(createFakeWhoop(world));
+    const parsed = aggregateOutputSchemas[tool]!.parse(answer);
+    const { data_quality } = projectAggregateDates(parsed) as {
+      data_quality: { limitations: string[] };
+    };
+    return data_quality.limitations;
+  }
+
+  it("are checked for every tool of the mode", () => {
+    expect(Object.keys(CALLS).sort()).toEqual(Object.keys(aggregateOutputSchemas).sort());
+  });
+
+  it.each(Object.keys(CALLS))(
+    "say what is computed here and how strain reads: %s",
+    async (tool) => {
+      const notes = await notesOf(tool, regularWorld());
+
+      expect(notes).toContain(OWN_STATISTICS);
+      expect(notes.join(" ")).toContain("strain is not a linear scale");
+    }
+  );
+
+  it.each(Object.keys(CALLS))("say nothing about the person: %s", async (tool) => {
+    // Another account in another part of the world gets the same words.
+    expect(await notesOf(tool, regularWorld())).toEqual(await notesOf(tool, farEastWorld()));
+  });
+});

@@ -64,20 +64,19 @@ const aggregateBand = z.object({
   p90: number,
   constant_baseline: z.boolean(),
 });
-const aggregateQuality = dataQualitySchema
-  .omit({ sources: true, limitations: true, observed_period: true })
-  .extend({
-    sources: z.record(
-      z.string(),
-      z.object({
-        status: z.string(),
-        records_fetched: number,
-        records_used: number,
-        exclusions: z.record(z.string(), number),
-        truncated: z.boolean(),
-      })
-    ),
-  });
+/** Limitations stay: they are fixed sentences about the method and tell nothing of the person. */
+const aggregateQuality = dataQualitySchema.omit({ sources: true, observed_period: true }).extend({
+  sources: z.record(
+    z.string(),
+    z.object({
+      status: z.string(),
+      records_fetched: number,
+      records_used: number,
+      exclusions: z.record(z.string(), number),
+      truncated: z.boolean(),
+    })
+  ),
+});
 export const aggregateOutputSchemas: Record<string, z.ZodObject> = {
   get_weekly_summary: weeklySummaryOutputSchema.extend({
     workouts: weeklySummaryOutputSchema.shape.workouts.omit({ sport_breakdown: true }),

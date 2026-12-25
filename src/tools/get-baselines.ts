@@ -148,7 +148,7 @@ function baselineEvidence(history: DayHistory, truncated: boolean): ReturnType<t
   const limitations = [
     ...data_quality.limitations,
     "Descriptive personal distributions, not population norms or diagnosis.",
-    "Each baseline covers the days before today, like the norms of get_daily_metrics. The latest observation can be older than today, see latest_date; it is then one of those days and is compared with the others.",
+    "Each baseline covers the days before today, like the norms of get_daily_metrics. While today has no value, the newest observation is one of those days and is compared with the others.",
     ...(truncated ? ["Partial history: upstream pagination limit reached."] : []),
   ];
   return { ...rest, data_quality: { ...data_quality, limitations } };
