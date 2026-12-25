@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- RFC 8628 device authorization for headless trusted agents: one-time user code, explicit password approval, bounded grants, rate-limited polling, and read-only resource-bound tokens. Existing browser OAuth remains unchanged.
 - Dynamic OAuth client registration for trusted MCP agents, including native loopback and official ChatGPT callbacks. Legacy Claude configuration stays valid, dynamic grants remain resource-bound, and no new WHOOP scopes are requested.
 - Direct read-only WHOOP lookups for cycle sleep, cycle recovery and historical activity ID mapping. Standard mode exposes 20 tools; aggregate mode remains unchanged.
 - Daily metrics include missing sleep-recording time, individual sleep-need components, cycle completion and per-source quality.

@@ -22,7 +22,10 @@ the legacy Claude client. Dynamic registrations are signed, public metadata, and
 password consent, PKCE and a resource-bound mcp grant. Native loopback ports may vary;
 ChatGPT callbacks are restricted to official paths. Other hosted callbacks belong in
 MCP_DYNAMIC_REDIRECT_URIS, not the static Claude allowlist. Set MCP_DYNAMIC_CLIENTS=false
-to disable dynamic registration. Desktop MCP is not proof of hosted Dot access.
+to disable dynamic registration and device grants. Desktop MCP is not proof of hosted Dot access.
+For a callback-free cloud client, RFC 8628 device authorization at /device_authorization
+and /device requires the connector password and a one-time grant. MCP_DEVICE_AUTH=false
+disables only the device client; keep credentials and device codes out of logs.
 
 ## Commands
 

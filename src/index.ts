@@ -220,6 +220,7 @@ export async function main(): Promise<void> {
           redirectUris: parseAllowedRedirectUris(allowedRedirectUris),
         },
         dynamicClients: process.env.MCP_DYNAMIC_CLIENTS !== "false",
+        deviceAuth: process.env.MCP_DEVICE_AUTH !== "false",
         dynamicRedirectUris: parseAllowedRedirectUris(process.env.MCP_DYNAMIC_REDIRECT_URIS),
         trustProxy: trustProxy ? 1 : false,
       });

@@ -803,7 +803,8 @@ Required env vars (HTTP mode):
 | `ALLOWED_REDIRECT_URIS` | no       | —            | Comma-separated exact-match list of OAuth redirect URIs.    |
 | `MCP_JWT_SECRET`        | no       | (HKDF)       | Override JWT signing key. Defaults to HKDF derivation from `MCP_AUTH_TOKEN`. |
 | `MCP_OAUTH_CLIENT_ID`   | no       | `whoop-mcp-connector` | OAuth client identifier advertised by the connector. |
-| `MCP_DYNAMIC_CLIENTS` | no | `true` | Set `false` to disable dynamic client registration and retain the configured static connector. |
+| `MCP_DYNAMIC_CLIENTS` | no | `true` | Set `false` to disable dynamic client registration and device authorization, retaining the configured static connector. |
+| `MCP_DEVICE_AUTH` | no | `true` | Set `false` to disable device authorization and revoke device-client access without affecting normal browser OAuth. |
 | `MCP_DYNAMIC_REDIRECT_URIS` | no | (none) | Comma-separated exact HTTPS callbacks for additional trusted agents; keeps static Claude allowlist unchanged. |
 | `WHOOP_REDIRECT_URI`    | cloud    | `http://localhost:3000/callback` | Must match the redirect URI in your WHOOP app. In the cloud, `https://<your-domain>/callback`. |
 | `CALLBACK_HOST`         | cloud    | `127.0.0.1`  | Interface for the first-run OAuth callback. Set `0.0.0.0` behind a proxy, or the callback returns 502. |
@@ -928,6 +929,21 @@ client registration IDs survive a server restart as long as the signing key
 remains unchanged; confidential client secrets are derived separately. No new
 WHOOP permissions or dependencies are required. Set `MCP_DYNAMIC_CLIENTS=false`
 to disable dynamic clients, including existing dynamic OAuth tokens, and restore static-client-only mode.
+
+### Browser approval from a headless client (device authorization)
+
+For a trusted cloud client with no reachable browser callback, use RFC 8628:
+send a form-encoded POST to `/device_authorization` with
+`client_id=whoop-device`, `scope=mcp` and the MCP resource URL.
+Visit the returned HTTPS verification URI, verify the displayed user code and
+enter the existing connector password. The device polls `/token`
+using grant type `urn:ietf:params:oauth:grant-type:device_code`,
+the client ID and the private device code, respecting the returned interval
+and slow-down error. No password is passed to the polling client. On approval,
+it receives resource-bound read-only access and refresh tokens. Pending code
+records expire after ten minutes, are consumed once, and do not survive restart.
+The static Claude and normal DCR/OAuth grants remain unchanged.
+Set `MCP_DEVICE_AUTH=false` to disable this flow and its device-client tokens.
 
 ## Development
 

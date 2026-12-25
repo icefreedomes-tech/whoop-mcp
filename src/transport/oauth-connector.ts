@@ -23,7 +23,8 @@ import type {
   AuthorizationParams,
 } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import { DynamicClientsStore } from "./oauth-clients.js";
-import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
+import { DEVICE_CLIENT_ID, DEVICE_GRANT_TYPE, mountDeviceAuthorization } from "./oauth-device.js";
+import { createOAuthMetadata, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type {
@@ -62,7 +63,8 @@ class ConnectorClientsStore implements OAuthRegisteredClientsStore {
   private readonly client: OAuthClientInformationFull;
   readonly registerClient?: NonNullable<OAuthRegisteredClientsStore["registerClient"]>;
 
-  constructor(config: ConnectorClientConfig, private readonly dynamic?: DynamicClientsStore) {
+  constructor(config: ConnectorClientConfig, private readonly dynamic?: DynamicClientsStore, private readonly deviceEnabled = false) {
+    if (deviceEnabled && config.clientId === DEVICE_CLIENT_ID) throw new Error("Reserved device client ID");
     if (dynamic) this.registerClient = (input) => dynamic.registerClient(input);
     this.client = {
       client_id: config.clientId,
@@ -76,7 +78,12 @@ class ConnectorClientsStore implements OAuthRegisteredClientsStore {
   }
 
   getClient(clientId: string): OAuthClientInformationFull | undefined {
-    return clientId === this.client.client_id ? this.client : this.dynamic?.getClient(clientId);
+    if (clientId === this.client.client_id) return this.client;
+    if (this.deviceEnabled && clientId === DEVICE_CLIENT_ID) return {
+      client_id: DEVICE_CLIENT_ID, redirect_uris: [], token_endpoint_auth_method: "none",
+      grant_types: [DEVICE_GRANT_TYPE, "refresh_token"], response_types: [],
+    };
+    return this.dynamic?.getClient(clientId);
   }
 
   isDynamic(clientId: string): boolean {
@@ -109,6 +116,7 @@ export interface OAuthConnectorOptions {
   resourceUrl?: URL;
   dynamicClients?: boolean;
   dynamicRedirectUris?: string[];
+  deviceAuth?: boolean;
   /** Consumed-jti store for refresh-token rotation reuse detection */
   usedJtiStore?: UsedJtiStore;
 }
@@ -120,6 +128,7 @@ export interface OAuthConnectorOptions {
 export class OAuthConnectorProvider implements OAuthServerProvider {
   private readonly _clientsStore: ConnectorClientsStore;
   private readonly _resourceUrl: URL | undefined;
+  readonly deviceEnabled: boolean;
   private readonly _authCodes: AuthCodeStore;
   private readonly _usedJtis: UsedJtiStore;
   private readonly _allowedRedirectUris: string[];
@@ -130,7 +139,8 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     this._resourceUrl = options.resourceUrl;
     const dynamic = options.resourceUrl && options.dynamicClients !== false
       ? new DynamicClientsStore(options.jwtSecret, options.dynamicRedirectUris ?? []) : undefined;
-    this._clientsStore = new ConnectorClientsStore(options.client, dynamic);
+    this.deviceEnabled = !!dynamic && options.deviceAuth !== false && options.scopes.includes("mcp");
+    this._clientsStore = new ConnectorClientsStore(options.client, dynamic, this.deviceEnabled);
     this._authCodes = options.authCodeStore ?? new AuthCodeStore();
     this._usedJtis = options.usedJtiStore ?? new UsedJtiStore();
     this._allowedRedirectUris = options.allowedRedirectUris;
@@ -307,6 +317,12 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
       throw new Error("resource indicator does not match the original grant");
     }
     return this._issueTokens(client.client_id, newScopes, verified.resource);
+  }
+
+  /** Only mounted device grant handler calls this after consuming owner-approved code. */
+  async issueDeviceTokens(): Promise<OAuthTokens> {
+    if (!this.deviceEnabled || !this._resourceUrl) throw new Error("Device authorization disabled");
+    return this._issueTokens(DEVICE_CLIENT_ID, ["mcp"], this._resourceUrl.href);
   }
 
   /**
@@ -510,6 +526,7 @@ export interface CreateOAuthAppOptions {
   dynamicClients?: boolean;
   /** Extra exact HTTPS redirects for hosted agents; does not change legacy client. */
   dynamicRedirectUris?: string[];
+  deviceAuth?: boolean;
 }
 
 export interface CreateOAuthAppResult {
@@ -547,6 +564,7 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       jwtSecret: options.jwtSecret,
       scopes: options.scopes,
       resourceUrl: new URL("/mcp", publicUrl),
+      ...(options.deviceAuth !== undefined && { deviceAuth: options.deviceAuth }),
       ...(options.dynamicRedirectUris !== undefined && { dynamicRedirectUris: options.dynamicRedirectUris }),
       ...(options.dynamicClients !== undefined && { dynamicClients: options.dynamicClients }),
     });
@@ -619,6 +637,19 @@ export function createOAuthApp(options: CreateOAuthAppOptions): CreateOAuthAppRe
       next();
     }
   );
+
+  if (provider.deviceEnabled) {
+    mountDeviceAuthorization(app, {
+      publicUrl, verifyPassword: (password) => comparePassword(password, options.connectorPassword),
+      issueTokens: () => provider.issueDeviceTokens(),
+    });
+    app.get("/.well-known/oauth-authorization-server", (_req, res) => {
+      const metadata = createOAuthMetadata({ provider, issuerUrl: publicUrl, scopesSupported: options.scopes });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ...metadata, device_authorization_endpoint: new URL("/device_authorization", publicUrl).href,
+        grant_types_supported: [...(metadata.grant_types_supported ?? []), DEVICE_GRANT_TYPE] });
+    });
+  }
 
   // Apply a separate token rate limit before the SDK router handles /token
   app.post("/token", tokenLimiter);

@@ -330,6 +330,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
       (pathname === "/authorize" ||
         pathname === "/token" ||
         pathname === "/register" ||
+        pathname === "/device_authorization" ||
+        pathname === "/device" ||
         pathname.startsWith("/.well-known/"))
     ) {
       oauthHandler(req, res);
