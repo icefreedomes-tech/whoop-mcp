@@ -5,7 +5,7 @@ An MCP (Model Context Protocol) server that wraps the WHOOP REST API, enabling A
 ## Tech Stack
 
 - **Language:** TypeScript ~5.x (strict mode, no `any`)
-- **Runtime:** Node.js >= 18 (native `fetch`)
+- **Runtime:** Node.js 22.12+, 24 or >=26 (native `fetch`). CI tests 22 and 24.
 - **MCP SDK:** `@modelcontextprotocol/sdk` (latest)
 - **Validation:** Zod (for MCP tool input schemas)
 - **Test Framework:** Vitest
@@ -13,7 +13,7 @@ An MCP (Model Context Protocol) server that wraps the WHOOP REST API, enabling A
 - **Formatter:** Prettier
 - **Build:** `tsc` (no bundler)
 - **Package Manager:** npm
-- **No other runtime dependencies.** Keep the dependency tree minimal.
+- **Runtime dependencies:** MCP SDK, Zod, Express, express-rate-limit and jose. Keep the dependency tree minimal.
 
 ## Commands
 
@@ -120,8 +120,8 @@ export async function getRecoveryCollection(
 - **Base URL:** `https://api.prod.whoop.com/developer`
 - **OAuth Auth URL:** `https://api.prod.whoop.com/oauth/oauth2/auth`
 - **OAuth Token URL:** `https://api.prod.whoop.com/oauth/oauth2/token`
-- **Required Scopes:** `read:recovery read:cycles read:workout read:sleep read:profile read:body_measurement`
-- **All endpoints use v2.** Date params use ISO 8601. Collections default `limit=10` (max 25).
+- **Required Scopes:** `offline read:recovery read:cycles read:workout read:sleep read:profile read:body_measurement`
+- **Personal data endpoints use v2.** The legacy ID mapping utility is under v1. Date params use ISO 8601. Collections default `limit=10` (max 25). See [API coverage](docs/api-coverage-2026-12-25.md).
 
 | MCP Tool | Endpoint | Method |
 |----------|----------|--------|
@@ -131,6 +131,12 @@ export async function getRecoveryCollection(
 | `get_workout_collection` | `/v2/activity/workout` | GET |
 | `get_cycle_collection` | `/v2/cycle` | GET |
 | `get_body_measurement` | `/v2/user/measurement/body` | GET |
+| `get_sleep_by_id` | `/v2/activity/sleep/{sleepId}` | GET |
+| `get_workout_by_id` | `/v2/activity/workout/{workoutId}` | GET |
+| `get_cycle_by_id` | `/v2/cycle/{cycleId}` | GET |
+| `get_sleep_for_cycle` | `/v2/cycle/{cycleId}/sleep` | GET |
+| `get_recovery_for_cycle` | `/v2/cycle/{cycleId}/recovery` | GET |
+| `get_activity_id_mapping` | `/v1/activity-mapping/{activityV1Id}` | GET |
 
 ## Boundaries
 
@@ -142,9 +148,9 @@ export async function getRecoveryCollection(
 - Build in small, verifiable increments: implement → test → verify → commit
 
 ### Ask First
-- Adding any runtime dependency beyond `@modelcontextprotocol/sdk` and `zod`
+- Adding any runtime dependency beyond the five listed above
 - Changing the token storage location or format
-- Adding WHOOP API endpoints not in the MVP 6 tools
+- Adding further WHOOP API endpoints beyond the current documented read-only surface
 - Changing the OAuth flow
 - Database schema changes
 
@@ -158,7 +164,7 @@ export async function getRecoveryCollection(
 
 ## Implementation Status
 
-> **Current phase:** Shipped. All 10 tasks complete. 212 tests passing, typecheck clean, build clean, lint clean.
+> **Current phase:** v0.7.0 plus unreleased improvements. The standard server exposes 20 read-only tools. The original 10-task MVP completed in April 2026; its original test count is historical. See the latest test output, rather than a fixed count here.
 > ✅ **MCP Inspector tested** (2026-04-12) — OAuth grant flow + `get_profile` returning real data.
 > ✅ **Claude Desktop tested** (2026-04-12) — server connected, OAuth completed, tools accessible from chat.
 > ✅ **Published to npm** (2026-04-12) — `whoop-ai-mcp@0.1.0` at https://www.npmjs.com/package/whoop-ai-mcp
@@ -179,7 +185,9 @@ export async function getRecoveryCollection(
 9. ✅ Entry point + CLI (`src/index.ts`) — env var validation, auth wiring, client w/ token refresh, stdio transport — 14 tests
 10. ✅ Docs + publish prep — README, LICENSE, CHANGELOG, CONTRIBUTING, package.json metadata
 
-## Known Issues from Code Review
-- Callback server tests use random port range (flaky in CI) — use port `0` instead
-- Refresh failure silently swallowed in `authenticate()` — should log/differentiate errors
-- `openBrowser` has shell injection vector — should use `spawn` with arg arrays
+## Earlier code review issues (resolved)
+- Callback server tests use port `0` for ephemeral test listeners.
+- Refresh failures are logged and network errors are distinguished from invalid grants.
+- `openBrowser` validates HTTP(S) URLs and uses `spawn` with argument arrays.
+
+See `docs/api-coverage-2026-12-25.md` for current compatibility boundaries.

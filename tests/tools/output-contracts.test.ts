@@ -62,8 +62,8 @@ describe("collection output contracts", () => {
   });
 
   // Nested score objects silently dropped every field the schema did not name,
-  // so anything WHOOP sends beyond its documented contract — strength-trainer
-  // detail on a workout, say — could never be seen by the client.
+  // so anything WHOOP sends beyond its documented contract РІР‚вЂќ strength-trainer
+  // detail on a workout, say РІР‚вЂќ could never be seen by the client.
   it("keeps undocumented fields inside workout, sleep and recovery scores", () => {
     const workout = {
       ...STRENGTH_WORKOUT,
@@ -108,21 +108,14 @@ describe("collection output contracts", () => {
     expect(recoveries.records[0]?.score.undocumented_metric).toBe(3);
   });
 
-  // WHOOP's percent_recorded is a 0–1 fraction. Reject a 0–100 value outright so
-  // a scale change surfaces in the contract diagnostics instead of turning into
-  // a silent 10000% downstream.
-  it("get_workout_collection rejects percent_recorded outside 0–1", () => {
-    const misScaled = {
+  it("accepts the documented percent scale and rejects values above 100", () => {
+    const record = (value: number): typeof STRENGTH_WORKOUT => ({
       ...STRENGTH_WORKOUT,
-      score: { ...STRENGTH_WORKOUT.score, percent_recorded: 100 },
-    };
-
-    const result = outputSchemas.get_workout_collection?.safeParse({
-      records: [misScaled],
-      next_token: null,
+      score: { ...STRENGTH_WORKOUT.score, percent_recorded: value },
     });
-
-    expect(result?.success).toBe(false);
-    expect(JSON.stringify(result?.error?.issues)).toContain("percent_recorded");
+    const schema = outputSchemas.get_workout_collection;
+    expect(schema?.safeParse({ records: [record(100)] }).success).toBe(true);
+    expect(schema?.safeParse({ records: [record(0.9991369)] }).success).toBe(true);
+    expect(schema?.safeParse({ records: [record(101)] }).success).toBe(false);
   });
 });

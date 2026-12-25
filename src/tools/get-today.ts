@@ -67,7 +67,7 @@ export interface TodayLastWorkout {
   sport_name: string;
   strain: number;
   occurred_at: string;
-  /** 0–100, converted from WHOOP's 0–1 fraction. */
+  /** 0–100, normalizing the observed 0–1 legacy representation. */
   percent_recorded: number;
 }
 
@@ -171,9 +171,7 @@ export async function getToday(
     );
   }
 
-  function unpack<T>(
-    result: PromiseSettledResult<{ records: T[]; next_token?: string | null }>
-  ): {
+  function unpack<T>(result: PromiseSettledResult<{ records: T[]; next_token?: string | null }>): {
     records: T[];
     quality: SourceQuality;
   } {
@@ -332,7 +330,10 @@ export async function getToday(
             sport_name: workout.sport_name,
             strain: workout.score.strain,
             occurred_at: workout.start,
-            percent_recorded: workout.score.percent_recorded * 100,
+            percent_recorded:
+              workout.score.percent_recorded <= 1
+                ? workout.score.percent_recorded * 100
+                : workout.score.percent_recorded,
           };
         }
       }
@@ -372,6 +373,7 @@ export async function getToday(
       limitations: [
         "Recorded offsets define local days; latest workout may be historical.",
         "Fetch time and cache status are not available from the client.",
+        "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation.",
       ],
     },
   };

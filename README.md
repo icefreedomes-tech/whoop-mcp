@@ -4,7 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dw/whoop-ai-mcp.svg)](https://www.npmjs.com/package/whoop-ai-mcp)
 [![GitHub stars](https://img.shields.io/github/stars/shashankswe2020-ux/whoop-mcp.svg)](https://github.com/shashankswe2020-ux/whoop-mcp/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
+[![Node.js 22.12+](https://img.shields.io/badge/node-22.12%2B-brightgreen.svg)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
 [![MCP](https://img.shields.io/badge/MCP-compatible-purple.svg)](https://modelcontextprotocol.io/)
 
@@ -20,7 +20,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 > structured results, aggregate privacy and local diagnostics. See the
 > [changelog](CHANGELOG.md#070---2026-09-10) and [release checklist](docs/plans/task-17-v070-trustworthy-personal-analytics.md).
 
-- 🏋️ **17 health data tools:** recovery, sleep, workouts, cycles with steps, body measurements, profile, summaries, trends, comparisons, record lookups, today's snapshot, calendar, personal baselines, sleep debt, and a daily table of every metric with personal norms
+- 🏋️ **20 health data tools:** recovery, sleep, workouts, cycles with steps, body measurements, profile, summaries, trends, comparisons, record lookups, today's snapshot, calendar, personal baselines, sleep debt, and a daily table of every metric with personal norms
 - 📊 **4 MCP Resources** — ambient health context (latest recovery, sleep, cycle, profile) available without explicit tool calls
 - 💬 **5 MCP Prompts** — guided conversation starters for common health queries
 - 📅 **Rich natural date expressions** — use "last 7 days", "this week", "last 2 weeks", "last 3 months", "this quarter", "last year", "2026-05", and more
@@ -33,7 +33,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 - 🔄 **Resilient** — automatic retry on rate limits, token refresh on expiry, auto-pagination, clear error messages
 - 💾 **Secure token storage** — tokens stored at `~/.whoop-mcp/tokens.json` with `0600` permissions
 - ⚡ **Zero config** — just add your WHOOP app credentials and go
-- 📦 **Lightweight** — only two runtime dependencies (`@modelcontextprotocol/sdk` + `zod`)
+- 📦 **Lightweight** — five runtime dependencies (`@modelcontextprotocol/sdk`, `zod`, `express`, `express-rate-limit`, `jose`)
 
 ## SOTA scan (WHOOP MCP packages on npm)
 
@@ -98,7 +98,7 @@ Watch a detailed walkthrough of setting up and using whoop-ai-mcp with Claude De
 1. A [WHOOP](https://www.whoop.com/) account with an active membership
 2. A WHOOP Developer App — create one at [developer.whoop.com](https://developer.whoop.com)
    - Set the redirect URI to `http://localhost:3000/callback`
-3. [Node.js](https://nodejs.org/) >= 20
+3. [Node.js](https://nodejs.org/) 22.12+, 24 or >=26 (matching the package engine and supported test runner).
 
 ## Get a WHOOP
 
@@ -422,6 +422,13 @@ Get a single physiological cycle by ID. Returns strain, calories, and heart rate
 
 ---
 
+### Direct cycle and legacy activity lookups
+
+Each takes a positive integer `id`. `get_sleep_for_cycle` reads the sleep linked to a cycle;
+`get_recovery_for_cycle` reads the linked recovery. `get_activity_id_mapping` resolves a
+historical numeric v1 activity ID to its v2 UUID without returning the activity itself.
+All are read-only and use the existing server authorization. They are unavailable in aggregate mode.
+
 ### `get_weekly_summary`
 
 Get a summarized health report for a given week — average recovery, HRV, RHR, sleep duration and quality, workout count and strain, plus recovery trend direction.
@@ -526,6 +533,18 @@ Get a day-by-day grid of recovery, sleep, and strain for a date range. Perfect f
 
 ---
 
+### `get_daily_metrics`
+
+Returns up to 90 days of physiological cycles, labeled by local wake date. `days` defaults to 14;
+`start` optionally chooses the first date. The result includes sleep coverage gaps and the four
+components of WHOOP sleep need, recovery, steps and activity totals, 30-day personal norms, and
+`data_quality` describing source failures, invalid records, truncation and observed dates.
+A null nap/workout total means incomplete data, not zero activity. The current open cycle is
+never compared against completed cycles for step count or strain. Missing dates are not replaced
+with old records. Historical queries include only the selected range plus baseline and boundary padding.
+
+For supported feature boundaries and official API references see [WHOOP API coverage](docs/api-coverage-2026-12-25.md).
+
 ## Structured Results And Privacy
 
 All tools advertise `outputSchema` and return validated `structuredContent` alongside
@@ -539,7 +558,7 @@ fields and exact activity timestamps are omitted. Period bounds are date-only.
 Raw resources and all five existing prompts are unavailable in this mode because
 their workflows require raw tools/resources. Tool arguments cannot override the policy.
 
-The default is `standard`, retaining all 17 tools, four resources and five prompts.
+The default is `standard`, retaining all 20 tools, four resources and five prompts.
 The standard-mode resource and prompt lists later in this README do not apply to
 aggregate mode. To enable aggregation in a client configuration, add
 `"WHOOP_MCP_PRIVACY_MODE": "aggregate"` to the server's existing `env` object.
@@ -547,8 +566,8 @@ Restart and reconnect after changing the process policy. Aggregate mode minimize
 disclosure; it is not anonymization, does not erase previously shared data, and
 still sends health aggregates to the assistant provider.
 
-`get_today` and the two new analytics tools use recorded offsets for local-day
-attribution. Existing calendar and weekly-summary grouping remains UTC for compatibility.
+`get_today`, `get_daily_metrics`, and recent analytical tools use recorded offsets for local-day
+attribution. The calendar groups cycle strain by wake day but its requested grid uses UTC date bounds; weekly-summary grouping remains UTC for compatibility.
 An offset is not a timezone database and cannot reconstruct within-sleep DST changes.
 
 ## Local Diagnostics

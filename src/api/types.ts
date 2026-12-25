@@ -12,6 +12,10 @@
 /** Score state returned by all scorable entities */
 export type ScoreState = "SCORED" | "PENDING_SCORE" | "UNSCORABLE";
 
+export interface ActivityIdMapping {
+  v2_activity_id: string;
+}
+
 /** Generic paginated response shape used by all collection endpoints */
 export interface PaginatedResponse<T> {
   records: T[];
@@ -169,7 +173,7 @@ export interface WorkoutScore {
   average_heart_rate: number;
   max_heart_rate: number;
   kilojoule: number;
-  /** Despite the name, a 0–1 fraction of the workout with heart-rate data. */
+  /** Raw WHOOP recorded share: observed 0–1 fraction or documented 0–100 percentage. */
   percent_recorded: number;
   zone_durations: ZoneDurations;
   /** Null for workouts without movement, such as strength training. */

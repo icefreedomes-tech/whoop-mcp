@@ -26,3 +26,7 @@ describe("analytics primitives", () => {
     expect(localDay("2026-11-01T06:30:00Z", "-04:00")).toBe("2026-11-01");
   });
 });
+
+it("accepts the documented Z timezone designator", () => {
+  expect(localDay("2026-09-10T01:00:00Z", "Z")).toBe("2026-09-10");
+});

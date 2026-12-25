@@ -122,6 +122,14 @@ function delay(ms: number): Promise<void> {
  * Returns the delay in milliseconds (capped at MAX_RETRY_AFTER_MS),
  * or null if the header is missing/unparseable.
  */
+/** WHOOP documents the reset time as seconds until the active rate window clears. */
+function parseWhoopRateReset(response: Response): number | null {
+  const header = response.headers.get("X-RateLimit-Reset");
+  if (!header?.trim()) return null;
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+}
+
 function parseRetryAfter(response: Response): number | null {
   const header = response.headers.get("retry-after");
   if (header === null) {
@@ -278,7 +286,12 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
 
       // Only retry on 429 rate limit
       if (response.status === 429 && attempt < MAX_RETRIES) {
-        const retryAfterMs = parseRetryAfter(response);
+        const resetMs = parseWhoopRateReset(response);
+        if (resetMs !== null && resetMs > MAX_RETRY_AFTER_MS) {
+          logger?.warn("whoop rate reset exceeds retry budget", logExtras({ url, resetMs }));
+          throw apiError;
+        }
+        const retryAfterMs = resetMs ?? parseRetryAfter(response);
         logger?.warn(
           "whoop api rate limited",
           logExtras({ url, attempt, retryAfterMs: retryAfterMs ?? undefined })

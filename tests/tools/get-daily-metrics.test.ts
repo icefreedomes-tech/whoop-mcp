@@ -219,3 +219,69 @@ describe("getDailyMetrics", () => {
     expect(dailyMetricsOutputSchema.parse(result)).toEqual(result);
   });
 });
+
+describe("daily metric completeness", () => {
+  it("distinguishes an empty collection from a failed or invalid source", async () => {
+    const base = clientFor(3);
+    const available = await getDailyMetrics(base, { days: 1 }, NOW);
+    const failing: WhoopClient = {
+      get: async <T>(path: string): Promise<T> => {
+        if (path.startsWith("/v2/activity/workout?")) throw new Error("offline");
+        if (path.startsWith("/v2/activity/sleep?")) return { records: [null] } as T;
+        return base.get<T>(path);
+      },
+    };
+    const result = await getDailyMetrics(failing, { days: 1 }, NOW);
+    expect(available.days[0]?.workouts).toBe(0);
+    expect(result.days[0]?.workouts).toBeNull();
+    expect(result.days[0]?.workout_minutes).toBeNull();
+    expect(result.days[0]?.naps).toBeNull();
+    expect(result.data_quality.sources.workout?.status).toBe("fetch_failed");
+    expect(result.data_quality.sources.sleep?.status).toBe("invalid");
+  });
+
+  it("reports missing sleep data and the components of sleep need", async () => {
+    const result = await getDailyMetrics(clientFor(3), { days: 1 }, NOW);
+    expect(result.days[0]).toMatchObject({
+      sleep_no_data_hours: 0,
+      sleep_need_baseline_hours: 7.5,
+      sleep_need_debt_hours: 0.5,
+      sleep_need_recent_strain_hours: 0.25,
+      sleep_need_recent_nap_hours: -0.25,
+    });
+  });
+
+  it("does not compare an open cycle's steps or strain to completed days", async () => {
+    const result = await getDailyMetrics(clientFor(31, { 0: { steps: 100 } }), { days: 2 }, NOW);
+    expect(result.days[0]?.cycle_complete).toBe(false);
+    expect(result.days[0]?.out_of_norm.steps).toBeUndefined();
+    expect(result.days[0]?.out_of_norm.day_strain).toBeUndefined();
+    expect(result.days[1]?.cycle_complete).toBe(true);
+  });
+});
+
+it("does not silently rename old records as today's requested data", async () => {
+  const later = new Date("2026-11-25T09:30:00Z");
+  const result = await getDailyMetrics(clientFor(3), { days: 1 }, later);
+  expect(result.period).toEqual({ start: "2026-11-25", end: "2026-11-25", days: 0 });
+  expect(result.days).toEqual([]);
+  expect(result.data_quality.sources.cycle?.status).toBe("stale");
+});
+
+it("bounds a historical query to the requested dates and baseline padding", async () => {
+  const base = clientFor(3);
+  const requested = new Set<string>();
+  const client: WhoopClient = {
+    get: async <T>(path: string): Promise<T> => {
+      requested.add(new URLSearchParams(path.split("?")[1]).get("end")!);
+      return base.get<T>(path);
+    },
+  };
+  const result = await getDailyMetrics(
+    client,
+    { start: "2026-11-18", days: 1 },
+    new Date("2026-12-25T09:30:00Z")
+  );
+  expect(result.days.map((row) => row.date)).toEqual(["2026-11-18"]);
+  expect([...requested]).toEqual(["2026-11-21T00:00:00.000Z"]);
+});

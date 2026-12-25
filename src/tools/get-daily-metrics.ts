@@ -27,6 +27,11 @@ import {
   HOUR_MS,
   asleepHours,
   loadAnalyticsSource,
+  localDay,
+  dataQualitySchema,
+  finishQuality,
+  observedPeriod,
+  type SourceQuality,
 } from "./analytics-utils.js";
 import { resolveDateExpression } from "./date-utils.js";
 import { joinByCycle, type CycleDay } from "./daily-rows.js";
@@ -80,6 +85,7 @@ const normSchema = z.object({
 export const dailyRowSchema = z.object({
   date: z.string(),
   cycle_id: z.number().int(),
+  cycle_complete: z.boolean(),
   recovery_score: value,
   recovery_zone: z.enum(["green", "yellow", "red"]).nullable(),
   hrv_rmssd_milli: value,
@@ -95,24 +101,29 @@ export const dailyRowSchema = z.object({
   deep_hours: value,
   rem_hours: value,
   awake_hours: value,
+  sleep_no_data_hours: value,
   sleep_need_hours: value,
+  sleep_need_baseline_hours: value,
+  sleep_need_debt_hours: value,
+  sleep_need_recent_strain_hours: value,
+  sleep_need_recent_nap_hours: value,
   sleep_performance_pct: value,
   sleep_efficiency_pct: value,
   sleep_consistency_pct: value,
   respiratory_rate: value,
   sleep_cycles: value,
   disturbances: value,
-  naps: z.number().int(),
-  nap_hours: z.number().finite(),
+  naps: z.number().int().nullable(),
+  nap_hours: value,
   day_strain: value,
   energy_kj: value,
   energy_kcal: value,
   average_heart_rate: value,
   max_heart_rate: value,
   steps: value,
-  workouts: z.number().int(),
-  workout_minutes: z.number().finite(),
-  workout_sports: z.array(z.string()),
+  workouts: z.number().int().nullable(),
+  workout_minutes: value,
+  workout_sports: z.array(z.string()).nullable(),
   out_of_norm: z.partialRecord(normMetricSchema, z.enum(["high", "low"])),
 });
 
@@ -123,6 +134,7 @@ export const dailyMetricsOutputSchema = z.object({
   method: z.string(),
   truncated: z.boolean(),
   disclaimer: z.string(),
+  data_quality: dataQualitySchema,
 });
 
 export type DailyRow = z.infer<typeof dailyRowSchema>;
@@ -140,7 +152,7 @@ const KJ_PER_KCAL = 4.184;
 
 const METHOD =
   `Rows are WHOOP cycles labelled with the local day you woke up. A metric is "high" or ` +
-  `"low" when it falls outside mean ± ${NORM_SD_MULTIPLE} SD of the previous ` +
+  `"low" when it falls outside mean В± ${NORM_SD_MULTIPLE} SD of the previous ` +
   `${NORM_WINDOW_DAYS} days, given at least ${NORM_MIN_SAMPLES} of them; calibrating ` +
   `recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.`;
 
@@ -163,7 +175,18 @@ function recoveryZone(score: number): "green" | "yellow" | "red" {
   return "red";
 }
 
-function buildRow(day: CycleDay): Omit<DailyRow, "out_of_norm"> {
+type DailyCompleteness = { sleep: boolean; workout: boolean };
+
+function completeSource(quality: SourceQuality): boolean {
+  return (
+    quality.status !== "fetch_failed" &&
+    quality.status !== "invalid" &&
+    !quality.truncated &&
+    !(quality.exclusions.invalid ?? 0)
+  );
+}
+
+function buildRow(day: CycleDay, completeness: DailyCompleteness): Omit<DailyRow, "out_of_norm"> {
   const recovery = day.recovery?.score_state === "SCORED" ? (day.recovery.score ?? null) : null;
   const sleep = day.sleep?.score_state === "SCORED" ? (day.sleep.score ?? null) : null;
   const cycle = day.cycle.score_state === "SCORED" ? (day.cycle.score ?? null) : null;
@@ -179,6 +202,7 @@ function buildRow(day: CycleDay): Omit<DailyRow, "out_of_norm"> {
   return {
     date: day.date,
     cycle_id: day.cycle.id,
+    cycle_complete: day.cycle.end != null,
     recovery_score: recovery?.recovery_score ?? null,
     recovery_zone: recovery ? recoveryZone(recovery.recovery_score) : null,
     hrv_rmssd_milli: recovery?.hrv_rmssd_milli ?? null,
@@ -194,6 +218,11 @@ function buildRow(day: CycleDay): Omit<DailyRow, "out_of_norm"> {
     deep_hours: stages ? hours(stages.total_slow_wave_sleep_time_milli) : null,
     rem_hours: stages ? hours(stages.total_rem_sleep_time_milli) : null,
     awake_hours: stages ? hours(stages.total_awake_time_milli) : null,
+    sleep_no_data_hours: stages ? hours(stages.total_no_data_time_milli) : null,
+    sleep_need_baseline_hours: need ? hours(need.baseline_milli) : null,
+    sleep_need_debt_hours: need ? hours(need.need_from_sleep_debt_milli) : null,
+    sleep_need_recent_strain_hours: need ? hours(need.need_from_recent_strain_milli) : null,
+    sleep_need_recent_nap_hours: need ? hours(need.need_from_recent_nap_milli) : null,
     sleep_need_hours: need
       ? hours(
           need.baseline_milli +
@@ -208,19 +237,21 @@ function buildRow(day: CycleDay): Omit<DailyRow, "out_of_norm"> {
     respiratory_rate: sleep?.respiratory_rate ?? null,
     sleep_cycles: stages?.sleep_cycle_count ?? null,
     disturbances: stages?.disturbance_count ?? null,
-    naps: day.naps.length,
-    nap_hours: hours(day.naps.reduce((total, nap) => total + span(nap), 0)),
+    naps: completeness.sleep ? day.naps.length : null,
+    nap_hours: completeness.sleep
+      ? hours(day.naps.reduce((total, nap) => total + span(nap), 0))
+      : null,
     day_strain: cycle?.strain ?? null,
     energy_kj: cycle?.kilojoule ?? null,
     energy_kcal: cycle ? Math.round(cycle.kilojoule / KJ_PER_KCAL) : null,
     average_heart_rate: cycle?.average_heart_rate ?? null,
     max_heart_rate: cycle?.max_heart_rate ?? null,
     steps: day.cycle.step_count ?? null,
-    workouts: day.workouts.length,
-    workout_minutes: Math.round(
-      day.workouts.reduce((total, workout) => total + span(workout), 0) / 60_000
-    ),
-    workout_sports: sports,
+    workouts: completeness.workout ? day.workouts.length : null,
+    workout_minutes: completeness.workout
+      ? Math.round(day.workouts.reduce((total, workout) => total + span(workout), 0) / 60_000)
+      : null,
+    workout_sports: completeness.workout ? sports : null,
   };
 }
 
@@ -233,6 +264,7 @@ function normValue(row: Omit<DailyRow, "out_of_norm">, metric: NormMetric): numb
     metric === "spo2_pct" ||
     metric === "skin_temp_celsius";
   if (isRecoveryMetric && row.user_calibrating) return null;
+  if (!row.cycle_complete && (metric === "steps" || metric === "day_strain")) return null;
   return row[metric];
 }
 
@@ -281,7 +313,9 @@ export async function getDailyMetrics(
     start: new Date(
       Date.parse(`${firstDay}T00:00:00Z`) - (NORM_WINDOW_DAYS + 2) * DAY_MS
     ).toISOString(),
-    end: now.toISOString(),
+    end: new Date(
+      Math.min(now.getTime(), Date.parse(`${addDays(firstDay, days + 2)}T00:00:00Z`))
+    ).toISOString(),
   };
   const [cycles, sleeps, recoveries, workouts] = await Promise.all([
     loadAnalyticsSource(client, ENDPOINT_CYCLE, period, cycleRecordSchema),
@@ -292,17 +326,43 @@ export async function getDailyMetrics(
   if (cycles.quality.status === "fetch_failed")
     throw new WhoopNetworkError("Cycle source unavailable");
 
+  const sources = {
+    cycle: cycles.quality,
+    sleep: sleeps.quality,
+    recovery: recoveries.quality,
+    workout: workouts.quality,
+  };
+  finishQuality(sources.cycle, cycles.records);
+  finishQuality(sources.sleep, sleeps.records);
+  finishQuality(sources.recovery, recoveries.records);
+  finishQuality(sources.workout, workouts.records);
+  const completeness = {
+    sleep: completeSource(sources.sleep),
+    workout: completeSource(sources.workout),
+  };
+
   const allRows = joinByCycle(
     cycles.records,
     sleeps.records,
     recoveries.records,
     workouts.records,
     now
-  ).map(buildRow);
+  ).map((day) => buildRow(day, completeness));
 
-  const latest = allRows[0]?.date ?? now.toISOString().slice(0, 10);
-  const rangeStart = requestedStart ?? addDays(latest, -(days - 1));
-  const rangeEnd = requestedStart ? [addDays(requestedStart, days - 1), latest].sort()[0]! : latest;
+  const latestCycle = [...cycles.records].sort(
+    (a, b) => Date.parse(b.start) - Date.parse(a.start)
+  )[0];
+  const today = localDay(now.toISOString(), latestCycle?.timezone_offset ?? "Z");
+  const rangeStart = requestedStart ?? addDays(today, -(days - 1));
+  const rangeEnd = requestedStart ? [addDays(requestedStart, days - 1), today].sort()[0]! : today;
+  if (
+    !requestedStart &&
+    allRows.length &&
+    !allRows.some((row) => row.date === today) &&
+    sources.cycle.status === "available"
+  ) {
+    sources.cycle.status = "stale";
+  }
 
   const rows: DailyRow[] = allRows
     .filter((row) => row.date >= rangeStart && row.date <= rangeEnd)
@@ -318,7 +378,7 @@ export async function getDailyMetrics(
       return { ...row, out_of_norm: outOfNorm };
     });
 
-  const normDate = rows[0] ? addDays(rows[0].date, 1) : addDays(latest, 1);
+  const normDate = rows[0] ? addDays(rows[0].date, 1) : addDays(rangeEnd, 1);
   const norms = Object.fromEntries(
     NORM_METRICS.map((metric) => [metric, normFor(allRows, normDate, metric)])
   ) as DailyMetrics["norms"];
@@ -330,5 +390,18 @@ export async function getDailyMetrics(
     method: METHOD,
     truncated: [cycles, sleeps, recoveries, workouts].some((source) => source.quality.truncated),
     disclaimer: DISCLAIMER,
+    data_quality: {
+      evaluated_at: now.toISOString(),
+      requested_period: { start: rangeStart, end: rangeEnd },
+      observed_period: observedPeriod(rows.map((row) => row.date)),
+      sources,
+      method_version: "daily-metrics-2",
+      limitations: [
+        "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
+        "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
+        "The returned row count is the observed count, not the number of requested calendar days.",
+        "Source counts include baseline and boundary padding; latest recorded cycle offset defines today (UTC if absent).",
+      ],
+    },
   };
 }

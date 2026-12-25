@@ -18,6 +18,9 @@ import { getCycleCollection } from "./tools/get-cycle.js";
 import { getSleepById } from "./tools/get-sleep-by-id.js";
 import { getWorkoutById } from "./tools/get-workout-by-id.js";
 import { getCycleById } from "./tools/get-cycle-by-id.js";
+import { getSleepForCycle } from "./tools/get-sleep-for-cycle.js";
+import { getRecoveryForCycle } from "./tools/get-recovery-for-cycle.js";
+import { getActivityIdMapping } from "./tools/get-activity-id-mapping.js";
 import { getWeeklySummary } from "./tools/get-weekly-summary.js";
 import { comparePeriods } from "./tools/compare-periods.js";
 import { getTrend, type TrendMetric } from "./tools/get-trend.js";
@@ -326,7 +329,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_workout_collection",
     {
       description:
-        'Get workout records for a date range. Accepts ISO 8601 or relative dates ("today", "last 7 days", "this week"). Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is a 0–1 fraction (1 = fully recorded), not a percentage.',
+        'Get workout records for a date range. Accepts ISO 8601 or relative dates ("today", "last 7 days", "this week"). Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0–1 fractions, while WHOOP OpenAPI documents 0–100 percentages.',
       inputSchema: collectionInputSchema,
       annotations: { readOnlyHint: true },
     },
@@ -370,7 +373,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_workout_by_id",
     {
       description:
-        "Get a single workout record by its ID. Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is a 0–1 fraction (1 = fully recorded), not a percentage.",
+        "Get a single workout record by its ID. Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0–1 fractions, while WHOOP OpenAPI documents 0–100 percentages.",
       inputSchema: stringIdSchema,
       annotations: { readOnlyHint: true },
     },
@@ -389,6 +392,40 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
       annotations: { readOnlyHint: true },
     },
     async (args: z.infer<typeof numericIdSchema>) => safeTool(() => getCycleById(client, args.id))
+  );
+
+  // -------------------------------------------------------------------------
+  // Official direct cycle and historical activity lookups.
+  // -------------------------------------------------------------------------
+  registerTool(
+    "get_sleep_for_cycle",
+    {
+      description:
+        "Read the sleep associated with a physiological cycle ID directly from WHOOP API v2.",
+      inputSchema: numericIdSchema,
+      annotations: { readOnlyHint: true },
+    },
+    (args) => safeTool(() => getSleepForCycle(client, args.id))
+  );
+  registerTool(
+    "get_recovery_for_cycle",
+    {
+      description:
+        "Read the recovery associated with a physiological cycle ID directly from WHOOP API v2.",
+      inputSchema: numericIdSchema,
+      annotations: { readOnlyHint: true },
+    },
+    (args) => safeTool(() => getRecoveryForCycle(client, args.id))
+  );
+  registerTool(
+    "get_activity_id_mapping",
+    {
+      description:
+        "Resolve a historical v1 numeric sleep or workout activity ID to its v2 UUID. Does not read activity data.",
+      inputSchema: numericIdSchema,
+      annotations: { readOnlyHint: true },
+    },
+    (args) => safeTool(() => getActivityIdMapping(client, args.id))
   );
 
   // -------------------------------------------------------------------------

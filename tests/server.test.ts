@@ -238,7 +238,7 @@ describe("createWhoopServer", () => {
     it("returns all registered tools", async () => {
       const result = await client.listTools();
 
-      expect(result.tools).toHaveLength(17);
+      expect(result.tools).toHaveLength(20);
     });
 
     it("returns tools with the correct names", async () => {
@@ -247,6 +247,7 @@ describe("createWhoopServer", () => {
 
       expect(names).toEqual([
         "compare_periods",
+        "get_activity_id_mapping",
         "get_baselines",
         "get_body_measurement",
         "get_calendar",
@@ -255,9 +256,11 @@ describe("createWhoopServer", () => {
         "get_daily_metrics",
         "get_profile",
         "get_recovery_collection",
+        "get_recovery_for_cycle",
         "get_sleep_by_id",
         "get_sleep_collection",
         "get_sleep_debt",
+        "get_sleep_for_cycle",
         "get_today",
         "get_trend",
         "get_weekly_summary",

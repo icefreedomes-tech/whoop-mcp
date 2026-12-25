@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Direct read-only WHOOP lookups for cycle sleep, cycle recovery and historical activity ID mapping. Standard mode exposes 20 tools; aggregate mode remains unchanged.
+- Daily metrics include missing sleep-recording time, individual sleep-need components, cycle completion and per-source quality.
+- Scope and current API coverage documented from the official OpenAPI specification on December 25, 2026.
 - `WHOOP_REDIRECT_URI` is now honoured, and `CALLBACK_HOST` / `CALLBACK_TIMEOUT_MS` configure the first-run OAuth callback, so authorization can complete behind a cloud proxy.
 - A broken output contract names the mismatched fields — paths and type messages only, never values — instead of a bare "did not match" error.
 - Warnings are logged for every rejected `/mcp` request from an authenticated client (status, JSON-RPC method, session and protocol-version metadata) and for every tool call that ends in an error (tool name and error text). Params, results and health values are never logged.
@@ -16,16 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
 ### Changed
+- Upgrade existing production and development dependencies to security-fixed versions without `--force`. Vitest 5 requires Node 22.12+ or 24, so the Node 20 CI leg and package support are retired; current Railway Node 22 image is retained.
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- Daily metrics distinguish failed, invalid or truncated activity sources from confirmed zero counts; stale records no longer shift the requested period. Historical requests no longer read all newer rows. Open cycles do not affect completed-cycle step or strain comparisons.
+- Accept the documented `Z` timezone offset. Honor the WHOOP rate-limit reset header and stop retrying if its reset exceeds the bounded wait.
 - The HTTP transport serves concurrent MCP sessions with one transport and server per session id. A single shared transport served one session only, so the claude.ai connector's second client got 400.
 - An unknown or expired session id is answered with 404, as the Streamable HTTP spec requires, so clients start a new session after a restart instead of failing until reconnected.
 - Protected-resource metadata is served at `/.well-known/oauth-protected-resource/mcp` as well as the root path (RFC 9728).
 - The Docker entrypoint takes ownership of the token directory, pins `HOME`, and drops to the `node` user, so a root-owned volume works without running the server as root.
 - Collections whose last page carries `next_token: null` are handled: `get_baselines` and `get_sleep_debt` no longer mark every source invalid, the collection tools no longer fail on their last page, and pagination no longer reports false truncation.
 - Workouts with null `distance_meter` and altitude fields (e.g. strength training) are no longer rejected.
-- Workout `percent_recorded` is treated as the 0–1 fraction WHOOP sends; `get_today` reports it as 0–100.
+- Preserve both the live-observed 0–1 and official OpenAPI 0–100 workout recording scales; `get_today` normalizes them, and documents ambiguity at the boundary.
 - An unrecognised date argument returns the parser's message listing the accepted forms, instead of "An unexpected error occurred", so the model can correct the call rather than report the API as failing.
 - Dates without a timezone offset are resolved before querying WHOOP, which answers 404 to them. A date (`2026-09-13`) means that whole UTC day; a date-time without an offset is UTC, and one given to the minute is completed with seconds. This affected the collection tools, `get_weekly_summary` and `compare_periods` — the last failed on the `YYYY-MM-DD` form its own schema advertises.
 - WHOOP 400/404/422 responses tell the caller to check the IDs and dates instead of "Retry later or verify authorization", which made a rejected argument read as an outage.

@@ -42,3 +42,6 @@ export const ENDPOINT_WORKOUT = "/v2/activity/workout";
 
 /** GET — paginated cycle collection */
 export const ENDPOINT_CYCLE = "/v2/cycle";
+
+/** GET - legacy activity lookup returning a v2 UUID, not a v1 data endpoint. */
+export const ENDPOINT_ACTIVITY_MAPPING = "/v1/activity-mapping";

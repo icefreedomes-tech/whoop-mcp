@@ -2,9 +2,8 @@ import { z } from "zod";
 
 const nonnegative = z.number().finite().nonnegative();
 const percentage = nonnegative.max(100);
-const fraction = nonnegative.max(1);
 export const timestampSchema = z.string().datetime({ offset: true });
-export const offsetSchema = z.string().regex(/^[+-](?:0\d|1[0-4]):[0-5]\d$/);
+export const offsetSchema = z.string().regex(/^(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/);
 const common = {
   user_id: z.number().int(),
   created_at: timestampSchema,
@@ -105,8 +104,8 @@ export const workoutRecordSchema = z
         average_heart_rate: nonnegative,
         max_heart_rate: nonnegative,
         kilojoule: nonnegative,
-        // Despite the name, a 0–1 fraction (1 = fully recorded).
-        percent_recorded: fraction,
+        // The live API has returned 0–1; current OpenAPI documents 0–100. Keep raw values.
+        percent_recorded: percentage,
         zone_durations: z
           .object({
             zone_zero_milli: nonnegative,
