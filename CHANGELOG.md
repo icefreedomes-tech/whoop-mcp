@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Daily metrics distinguish failed, invalid or truncated activity sources from confirmed zero counts; stale records no longer shift the requested period. Historical requests no longer read all newer rows. Open cycles do not affect completed-cycle step or strain comparisons.
 - Accept the documented `Z` timezone offset. Honor the WHOOP rate-limit reset header and stop retrying if its reset exceeds the bounded wait.
 - The HTTP transport serves concurrent MCP sessions with one transport and server per session id. A single shared transport served one session only, so the claude.ai connector's second client got 400.
+- A normal start no longer reads as five errors in the log of a hosting platform: the lines go through the logger with their level, and "started on stdio" is gone, which was also printed over HTTP. A refreshed WHOOP token is logged once instead of twice.
+- `setup` says so when new WHOOP tokens could not be written to the disk. It used to end as if they were stored.
 - An unknown or expired session id is answered with 404, as the Streamable HTTP spec requires, so clients start a new session after a restart instead of failing until reconnected.
 - Protected-resource metadata is served at `/.well-known/oauth-protected-resource/mcp` as well as the root path (RFC 9728).
 - The Docker entrypoint takes ownership of the token directory, pins `HOME`, and drops to the `node` user, so a root-owned volume works without running the server as root.

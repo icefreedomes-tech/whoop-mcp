@@ -1,5 +1,8 @@
-/** What the program itself prints when it ends with an error, past the logger. */
-import { execFile } from "node:child_process";
+/** What the program itself prints, as a real process: when it starts and when it ends with an error. */
+import { execFile, spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 
@@ -20,6 +23,64 @@ it.each([
     expect(failed?.stderr).toContain(expected);
     expect(failed?.stderr).toContain("[REDACTED]");
     expect(failed?.stderr).not.toContain("s3cr3t");
+  },
+  15_000
+);
+
+/** Every line of a start with stored tokens, until the server says that it runs. */
+async function linesOfAStart(env: Record<string, string>): Promise<string[]> {
+  const home = await mkdtemp(join(tmpdir(), "whoop-start-"));
+  await mkdir(join(home, ".whoop-mcp"));
+  await writeFile(
+    join(home, ".whoop-mcp", "tokens.json"),
+    JSON.stringify({ access_token: "a", refresh_token: "r", expires_at: Date.now() + 3_600_000 })
+  );
+  const server = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
+    env: {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      WHOOP_CLIENT_ID: "id",
+      WHOOP_CLIENT_SECRET: "key",
+      LOG_LEVEL: "info",
+      LOG_FORMAT: "json",
+      ...env,
+    },
+  });
+  let said = "";
+  await new Promise<void>((resolve) => {
+    server.on("exit", () => resolve());
+    server.stderr.on("data", (chunk: Buffer) => {
+      said += chunk.toString();
+      if (/"transport":.*\n/.test(said)) resolve();
+    });
+  });
+  if (server.exitCode === null) {
+    const ended = new Promise((resolve) => server.once("exit", resolve));
+    server.kill();
+    await ended;
+  }
+  await rm(home, { recursive: true });
+  return said.trim().split("\n");
+}
+
+// Railway takes a plain line on stderr for an error, so five of them hid the real ones.
+it.each([
+  ["stdio", {}],
+  ["http", { MCP_AUTH_TOKEN: "test-bearer-token-32chars-aaaa", MCP_PORT: "0" }],
+])(
+  "starts over %s without a line that reads as an error",
+  async (transport, env) => {
+    const lines = await linesOfAStart({ MCP_TRANSPORT: transport, ...env });
+    const entries = lines.map((line) => {
+      try {
+        return JSON.parse(line) as { level: string; msg: string; transport?: string };
+      } catch {
+        return { level: "plain", msg: line, transport: undefined };
+      }
+    });
+    expect(entries.filter(({ level }) => level !== "info")).toEqual([]);
+    expect(entries.at(-1)).toMatchObject({ msg: "whoop mcp server started", transport });
   },
   15_000
 );

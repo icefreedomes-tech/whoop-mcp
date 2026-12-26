@@ -840,7 +840,7 @@ describe("authenticate", () => {
       json: () => Promise.resolve(MOCK_TOKEN_RESPONSE),
     });
 
-    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const token = await authenticate(TEST_CONFIG);
     const text = JSON.stringify(said.mock.calls);
     said.mockRestore();
@@ -933,6 +933,35 @@ describe("authenticate", () => {
     expect(await authenticate(TEST_CONFIG)).toBe("access-token-123");
     expect(mockFetch).toHaveBeenCalledOnce();
     expect(mockStartCallbackServer).not.toHaveBeenCalled();
+  });
+
+  // `setup` hands over no logger, and nothing else would tell its user.
+  it("says without a logger too that the tokens could not be stored", async () => {
+    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockIsTokenExpired.mockReturnValueOnce(true);
+    mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    mockSaveTokens.mockRejectedValueOnce(
+      Object.assign(new Error("no space left"), { code: "ENOSPC" })
+    );
+
+    const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await authenticate(TEST_CONFIG);
+    const text = said.mock.calls.map(([line]) => String(line)).join("");
+    said.mockRestore();
+    expect(text).toMatch(/not stored.*ENOSPC/);
+  });
+
+  it("tells the logger how the sign-in goes, a problem as a warning", async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    mockLoadTokens.mockResolvedValueOnce({ ...VALID_TOKENS, refresh_token: "" });
+    mockIsTokenExpired.mockReturnValueOnce(false);
+    const plain = vi.spyOn(console, "error");
+    await authenticate(TEST_CONFIG, { logger });
+    expect(plain).not.toHaveBeenCalled();
+    expect(logger.info.mock.calls).toEqual([["Using cached WHOOP tokens (not expired)."]]);
+    expect(logger.warn.mock.calls).toEqual([
+      ["They have no refresh token: authorize again before they run out."],
+    ]);
   });
 
   it("starts full OAuth flow when refresh fails with non-network error (e.g., invalid_grant)", async () => {

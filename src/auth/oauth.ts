@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import { redactText } from "../logging/redact.js";
+import { createLogger, type Logger } from "../logging/logger.js";
 import type { OAuthTokens } from "./token-store.js";
 import { loadTokens, saveTokens, isTokenExpired } from "./token-store.js";
 import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
@@ -40,6 +40,14 @@ export interface OAuthConfig {
   tokenDir?: string;
   /** Callback server port. Default: 3000 */
   port?: number;
+}
+
+/** What a sign-in uses beside its settings; `setup` leaves both out. */
+export interface SignInServices {
+  /** Told how the sign-in goes. Default: readable lines on stderr */
+  logger?: Pick<Logger, "info" | "warn" | "error">;
+  /** Holds the tokens. Default: one that lasts as long as the sign-in */
+  keeper?: TokenKeeper;
 }
 
 /** What fits into an Authorization header (RFC 6750). */
@@ -294,10 +302,14 @@ export function openBrowser(url: string): void {
  */
 export async function authenticate(
   config: OAuthConfig,
-  keeper: TokenKeeper = createTokenKeeper({
-    load: () => loadTokens(config.tokenDir),
-    save: (tokens) => saveTokens(tokens, config.tokenDir),
-  })
+  {
+    logger = createLogger({ level: "info", format: "pretty" }),
+    keeper = createTokenKeeper({
+      load: () => loadTokens(config.tokenDir),
+      save: (tokens) => saveTokens(tokens, config.tokenDir),
+      logger,
+    }),
+  }: SignInServices = {}
 ): Promise<string> {
   // Validate required credentials
   if (!config.clientId) {
@@ -309,27 +321,27 @@ export async function authenticate(
 
   const existing = await keeper.load();
   if (!existing) {
-    console.error("No cached tokens found, starting OAuth flow...");
+    logger.warn("No cached tokens found, starting OAuth flow...");
     return performOAuthFlow(config, keeper);
   }
   if (!isTokenExpired(existing)) {
-    console.error("Using cached WHOOP tokens (not expired).");
+    logger.info("Using cached WHOOP tokens (not expired).");
     if (!existing.refresh_token) {
-      console.error("They have no refresh token: authorize again before they run out.");
+      logger.warn("They have no refresh token: authorize again before they run out.");
     }
     return existing.access_token;
   }
 
-  console.error("Cached tokens expired, attempting refresh...");
+  logger.info("Cached tokens expired, attempting refresh...");
   try {
     const refreshed = await refreshAccessToken(existing.refresh_token, config);
     const tokens = toOAuthTokens(refreshed);
     await keeper.keep(tokens);
-    console.error("Token refresh successful.");
+    logger.info("Token refresh successful.");
     return tokens.access_token;
   } catch (error: unknown) {
     if (!(error instanceof WhoopTokenError) || error.kind !== "refused") throw error;
-    console.error(redactText(`Starting a new authorization: ${error.message}`));
+    logger.warn(`Starting a new authorization: ${error.message}`);
     return performOAuthFlow(config, keeper);
   }
 }
@@ -353,6 +365,7 @@ async function performOAuthFlow(config: OAuthConfig, keeper: TokenKeeper): Promi
   const authUrl = buildAuthorizationUrl(config, state, pkce.codeChallenge);
   openBrowser(authUrl);
 
+  // Not a log entry: a person has to act on it, whatever LOG_LEVEL says
   console.error(
     `\nWaiting for WHOOP authorization...\nIf the browser didn't open, visit:\n${authUrl}\n`
   );

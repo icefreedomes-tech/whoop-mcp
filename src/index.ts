@@ -121,8 +121,7 @@ async function firstAccessToken(
   logger: Logger
 ): Promise<string> {
   try {
-    const accessToken = await authenticate(config, keeper);
-    console.error("Authentication successful.");
+    const accessToken = await authenticate(config, { keeper, logger });
     logger.info("whoop authentication complete");
     return accessToken;
   } catch (error: unknown) {
@@ -158,7 +157,7 @@ export async function main(): Promise<void> {
   };
 
   // 3. Authenticate with WHOOP — uses cached tokens, refreshes, or runs full flow
-  console.error("Authenticating with WHOOP...");
+  logger.info("Authenticating with WHOOP...");
   const keeper = createTokenKeeper({
     load: () => loadTokens(),
     save: (tokens) => saveTokens(tokens),
@@ -184,8 +183,6 @@ export async function main(): Promise<void> {
     await keeper.keep(newTokens);
 
     cache.clear();
-    logger.info("whoop token refreshed");
-
     return newTokens.access_token;
   };
 
@@ -337,8 +334,6 @@ export async function main(): Promise<void> {
     process.once("SIGINT", () => void shutdown());
   }
 
-  // Existing tests assert this exact log line — keep it unchanged for compat
-  console.error("WHOOP MCP server started on stdio.");
   logger.info("whoop mcp server started", { transport: transportMode });
 }
 

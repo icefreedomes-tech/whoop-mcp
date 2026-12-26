@@ -214,7 +214,12 @@ describe("main() entry point", () => {
           clientId: "test-client-id",
           clientSecret: "test-client-secret",
         }),
-        expect.objectContaining({ load: expect.any(Function), keep: expect.any(Function) })
+        expect.objectContaining({
+          keeper: expect.objectContaining({
+            load: expect.any(Function),
+            keep: expect.any(Function),
+          }),
+        })
       );
     });
 
@@ -527,15 +532,39 @@ describe("main() entry point", () => {
   // -------------------------------------------------------------------------
 
   describe("stderr logging", () => {
+    /** The lines of the logger while `act` runs. */
+    async function logged(act: () => Promise<unknown>): Promise<string[]> {
+      process.env.LOG_LEVEL = "info";
+      const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      try {
+        await act();
+        return written.mock.calls.map(([line]) => String(line));
+      } finally {
+        written.mockRestore();
+      }
+    }
+
     it("logs startup message to stderr", async () => {
       setupHappyPath();
 
       const { main } = await importMain();
-      await main();
+      const lines = await logged(main);
 
-      // At least one call to console.error with startup info
-      const allMessages = consoleErrorSpy.mock.calls.map((c) => String(c[0])).join(" ");
-      expect(allMessages).toMatch(/whoop.*mcp.*start/i);
+      expect(lines.at(-1)).toMatch(/whoop.*mcp.*start.*"transport":"stdio"/i);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    it("leaves the message about a refreshed token to the client", async () => {
+      setupHappyPath();
+      mockLoadTokens.mockResolvedValue({ refresh_token: "old", expires_at: 0 });
+      mockToOAuthTokens.mockReturnValue({ access_token: "new", refresh_token: "r", expires_at: 1 });
+      const { main } = await importMain();
+      await logged(main);
+
+      const { onTokenRefresh } = mockCreateWhoopClient.mock.calls[0]![0] as {
+        onTokenRefresh: () => Promise<string>;
+      };
+      expect(await logged(onTokenRefresh)).toEqual([]);
     });
   });
 
