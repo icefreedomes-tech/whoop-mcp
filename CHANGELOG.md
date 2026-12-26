@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Errors and logs name the OAuth error of WHOOP by its standard name only. The free text of the answer was repeated in both.
 - A redirect URI at `[::1]` gets its answer. The server that waits for it listened at `127.0.0.1` only.
 - The token directory gets `0700` also when it was there before, such as a mounted volume.
-- A night whose sleep cannot be read is dated by the time its recovery was written; twelve hours after the start of a cycle could be the next day. While that day is only an estimate, `get_today` gives the recovery in `last_recorded_night` with `date_estimated: true`, not as today's.
+- A night whose sleep cannot be read is dated by the time its recovery was written; twelve hours after the start of a cycle could be the next day. While that day is only an estimate, `get_today` gives the recovery in `last_recorded_night` with `date_estimated: true`, not as today's. Rows of `get_calendar` and `get_daily_metrics` carry the same mark.
 - Every tool tells today by the same records, counts a record that came in two versions once, and leaves out records and ends of cycles from the future.
 - A longer sleep that WHOOP cannot score no longer hides the scored one of that night. One that still waits for its score does: a part must not pass for the night.
 - `get_today` keeps the last workout when no cycle can be shown.

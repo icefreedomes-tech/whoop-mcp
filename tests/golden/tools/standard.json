@@ -3612,6 +3612,10 @@
               "date": {
                 "type": "string"
               },
+              "date_estimated": {
+                "type": "boolean",
+                "const": true
+              },
               "recovery_score": {
                 "type": [
                   "number",
@@ -4644,6 +4648,10 @@
               "date": {
                 "type": "string"
               },
+              "date_estimated": {
+                "type": "boolean",
+                "const": true
+              },
               "cycle_id": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -4990,6 +4998,10 @@
               "properties": {
                 "date": {
                   "type": "string"
+                },
+                "date_estimated": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "cycle_id": {
                   "type": "integer",
