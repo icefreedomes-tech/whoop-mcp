@@ -34,7 +34,11 @@ import type { Logger } from "./logging/logger.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { getBaselines, baselinesInputSchema } from "./tools/get-baselines.js";
 import { getSleepDebt, sleepDebtInputSchema } from "./tools/get-sleep-debt.js";
-import { getDailyMetrics, dailyMetricsInputSchema } from "./tools/get-daily-metrics.js";
+import {
+  dailyMetricsInputSchema,
+  getDailyMetrics,
+  NORM_METRICS,
+} from "./tools/get-daily-metrics.js";
 import { AGGREGATE_RULE } from "./tools/aggregate-minimum.js";
 import {
   outputSchemas,
@@ -102,7 +106,7 @@ const collectionInputSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Return records before this time (exclusive). ISO 8601 format or relative expression. Defaults to now."
+      "Return records before this time (exclusive). ISO 8601 format or relative expression. A date or an expression takes in its whole last day; a time is used as given. Defaults to now."
     ),
   limit: z
     .number()
@@ -479,7 +483,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "compare_periods",
     {
       description:
-        "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. Averages without data are null, not zero, and then there is no change or direction. Recovery and sleep change in percent (change_pct); strain, which is not a linear scale, changes in points (change_points): never turn it into a percentage. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
+        "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. A time given for a bound counts for its date as written, but an end at exactly midnight closes the day before. Averages without data are null, not zero, and then there is no change or direction. Recovery and sleep change in percent (change_pct); strain, which is not a linear scale, changes in points (change_points): never turn it into a percentage. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
       inputSchema: z.object({
         period_a_start: isoDateString.describe("First day of the first period, YYYY-MM-DD."),
         period_a_end: isoDateString.describe("Last day of the first period, included."),
@@ -502,7 +506,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_trend",
     {
-      description: `Analyze one health metric over the last local days, today included: direction${aggregate ? " and variability" : ", variability and anomalies"} by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. ${aggregate ? "" : "Values and their dates run oldest first; "}sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than four measured days status is insufficient_data and trend is null${aggregate ? "" : ", while the values and their statistics stay"}; this limit is this server's rule, not a WHOOP standard. warnings names any WHOOP source that could not be read in full.`,
+      description: `Analyze one health metric over the last local days, today included: direction${aggregate ? " and variability" : ", variability and anomalies"} by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. ${aggregate ? "" : "Values and their dates run oldest first; "}sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than four measured days status is insufficient_data and trend is null${aggregate ? "" : ", while the values stay, and from two measured days on their statistics"}; the limit of four is this server's rule, not a WHOOP standard. warnings names any WHOOP source that could not be read in full.`,
       inputSchema: z.object({
         metric: z
           .enum([
@@ -596,8 +600,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_daily_metrics",
     {
-      description:
-        "Every daily WHOOP metric in one table, one row per day: recovery (score, HRV, resting HR, SpO2, skin temperature), sleep (stages, need, performance, efficiency, consistency, respiratory rate, cycles, disturbances), naps, day strain, energy in kJ and kcal, heart rate, steps and workouts. Each row is a WHOOP cycle labelled with the local day you woke up, and each metric is flagged high or low against your own previous 30 days. A recent open cycle outside the default calendar range is returned separately as current_cycle, never relabelled. Use it for any per-day question, comparison, chart or export.",
+      description: `Every daily WHOOP metric in one table, one row per WHOOP cycle, labelled with the local day you woke up: recovery (score, HRV, resting HR, SpO2, skin temperature), sleep (stages, need, performance, efficiency, consistency, respiratory rate, cycles, disturbances), naps, day strain, energy in kJ and kcal, heart rate, steps and workouts. A day on which two cycles end has two rows (get_calendar gives it one), so period.days counts rows, not calendar days. out_of_norm flags these metrics as high or low against your own previous 30 days: ${NORM_METRICS.join(", ")}. A recent open cycle outside the default calendar range is returned separately as current_cycle, never relabelled. Use it for any per-day question, comparison, chart or export.`,
       inputSchema: dailyMetricsInputSchema,
       annotations: { readOnlyHint: true },
     },

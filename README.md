@@ -142,11 +142,11 @@ MCP Inspector installation and UI are separate from this project.
 | Tool | Purpose |
 |---|---|
 | `get_today` | Today's recovery, sleep, current cycle and latest workout |
-| `get_daily_metrics` | Daily recovery, sleep, activity, steps and personal norms |
-| `get_calendar` | Local-day calendar for up to 90 days |
+| `get_daily_metrics` | Recovery, sleep, activity and steps, one row per WHOOP cycle, the main ones judged against personal norms |
+| `get_calendar` | Local-day calendar for up to 90 days, one row per day |
 | `get_weekly_summary` | Weekly sensor summaries with sample counts |
-| `compare_periods` | Compare two date ranges; strain changes in points |
-| `get_trend` | Describe the trend in a selected metric, 7 to 90 days |
+| `compare_periods` | Compare two date ranges, both bounds included; strain changes in points |
+| `get_trend` | Describe a selected metric over 7 to 90 days: statistics from two measured days on, a trend from four |
 | `get_baselines` | Personal distributions over 14 to 180 days |
 | `get_sleep_debt` | Nightly deficits, standing debt and sleep clock consistency |
 
@@ -172,7 +172,7 @@ MCP Inspector installation and UI are separate from this project.
 
 </details>
 
-Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements. A night whose day is only an estimate, because its sleep cannot be read, is marked `date_estimated`, and `get_today` never gives it as today's.
+Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. A date or an expression as `end` takes in its whole last day; a time is used as given, and WHOOP leaves out that very moment. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements. `records_used` in their `data_quality` counts scored records only: steps, naps and the length of workouts can come from a record that still waits for its score. A night whose day is only an estimate, because its sleep cannot be read, is marked `date_estimated`, and `get_today` never gives it as today's.
 
 Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources; a value other than `1`, `true`, `0` or `false` stops the server. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. In this mode a figure that rests on fewer than four measured days, nights or scored workouts is null, and only the number of them is told. That reduces what is shown; it is not anonymity: the highest and lowest values are still values of one day, average, median and spread of a few days taken together can give back the value of each, and somebody who asks about overlapping periods can work out more than either answer tells.
 

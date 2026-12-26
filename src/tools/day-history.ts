@@ -366,13 +366,18 @@ export const DAY_RULE =
 export const OWN_STATISTICS =
   "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.";
 
+/** What records_used means, for the notes of every tool that tells it. */
+export const RECORDS_USED =
+  "records_used counts only records that WHOOP has scored, and of sleeps only the main one of a cycle. Times of sleep, naps, steps, and the number and length of workouts are known before a score, so a source can be pending with no record used and still have given them.";
+
 const LIMITATIONS = [
   DAY_RULE,
   OWN_STATISTICS,
   "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
   "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
-  "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+  "A day with two WHOOP cycles is told by the one with the longest sleep that has or can still get a score; get_daily_metrics lists both.",
   "Records fetched include the days around the period; records used and exclusions do not.",
+  RECORDS_USED,
 ];
 
 type Scored = { score_state: string; score?: unknown; updated_at: string };
@@ -426,7 +431,7 @@ function assessedSources(
 /** Fewer measured days than this are described, but not called a trend. */
 export const MIN_TREND_DAYS = 4;
 
-export const TREND_RULE = `A trend is told from ${MIN_TREND_DAYS} measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard.`;
+export const TREND_RULE = `A trend is told from ${MIN_TREND_DAYS} measured days on. This is this server's rule, not a WHOOP standard.`;
 
 interface Evidence {
   warnings?: string[];

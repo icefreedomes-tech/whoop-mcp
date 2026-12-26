@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WHOOP_REDIRECT_URI` is now honoured, and `CALLBACK_HOST` / `CALLBACK_TIMEOUT_MS` configure the first-run OAuth callback, so authorization can complete behind a cloud proxy.
 - A broken output contract names the mismatched fields — paths and type messages only, never values — instead of a bare "did not match" error.
 - Warnings are logged for every rejected `/mcp` request from an authenticated client (status, JSON-RPC method, session and protocol-version metadata) and for every tool call that ends in an error (tool name and the kind of failure). Params, results and health values are not logged.
-- `get_daily_metrics`: one row per day with every daily metric WHOOP exposes (recovery with HRV, resting HR, SpO2 and skin temperature; sleep stages, need, performance, efficiency, consistency and respiratory rate; naps; day strain; energy in kJ and kcal; heart rate; steps; workouts). Each metric is flagged high or low against mean ± 2 SD of your previous 30 days.
+- `get_daily_metrics`: one row per WHOOP cycle, named by the day you woke up, with every daily metric WHOOP exposes (recovery with HRV, resting HR, SpO2 and skin temperature; sleep stages, need, performance, efficiency, consistency and respiratory rate; naps; day strain; energy in kJ and kcal; heart rate; steps; workouts). Nine main metrics are flagged high or low against mean ± 2 SD of your previous 30 days.
 - Steps: the cycle's `step_count` (added by WHOOP on 2026-09-23) is validated, shown in `get_today` and `get_calendar`, and available to `get_trend`.
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The notes in `data_quality` and the README say which figures are WHOOP's and which are this server's own statistics. Aggregate mode keeps these notes, where it used to drop them.
 - `get_weekly_summary`, `get_calendar`, `compare_periods` and `get_trend` say with `measured_days` on how many days each average rests.
 - Today is told by the offset of the latest cycle, sleep or workout that was read; the offset of an open cycle begun before a flight used to win. A day taken twelve hours after the start of a cycle, when its sleep is unknown, is called approximate.
-- A day with two WHOOP cycles counts once in the norms of `get_daily_metrics` and in `get_baselines`, by the longer sleep, as in the other averages.
+- A day with two WHOOP cycles counts once in the norms of `get_daily_metrics` and in `get_baselines`, by its main sleep, as in the other averages.
+- Descriptions and notes promise what the tools do. `get_daily_metrics` has one row per cycle, so `period.days` counts rows, and names the metrics it judges against a norm; `get_trend` has statistics from two measured days on; `compare_periods` says what a time as a bound means; a note tells that `records_used` counts scored records only. The values and the fields of the answers are the same.
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed

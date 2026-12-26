@@ -29,6 +29,17 @@ the [changelog](../../CHANGELOG.md) says why.
   of one cycle and for two cycles that end on one day. Only `get_today` differs for the latter:
   it shows the later one, which opened the current cycle, and says so. `get_daily_metrics` lists
   both cycles and takes one for its norms.
+- `get_daily_metrics` has one row per WHOOP cycle. Its `period.days` counts these rows, while the
+  same field of `get_calendar`, `compare_periods` and `get_trend` counts calendar days. Only the
+  metrics listed in `norms` are judged against the previous 30 days.
+- `records_used` counts the records that WHOOP has scored, and of sleeps only the main one of a
+  cycle. A record that waits for its score stands under `pending`, although its steps, times,
+  naps or length may be in the answer.
+- `get_trend` gives the values of any number of measured days, statistics from two on and a trend
+  from four on.
+- A date or an expression as the `end` of a collection is sent as the first moment of the next
+  day, because WHOOP leaves out the moment given. A time is sent as given. `compare_periods`
+  counts a time for its date as written, and an end at exactly midnight for the day before.
 - An interval that ends no later than it starts, a recovery from the future and a version of a
   record written in the future are left out and counted in `data_quality`.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or

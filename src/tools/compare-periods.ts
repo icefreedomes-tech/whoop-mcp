@@ -66,7 +66,7 @@ export const comparisonOutputSchema = z.object({
 
 export type PeriodComparison = z.infer<typeof comparisonOutputSchema>;
 
-/** Bounds as ISO 8601 dates or date-times, both days included. */
+/** Bounds as ISO 8601 dates or date-times, both days included; see daysBetween for midnight. */
 export interface ComparePeriodsParams {
   period_a_start: string;
   period_a_end: string;

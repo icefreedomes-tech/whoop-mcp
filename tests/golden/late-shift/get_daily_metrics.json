@@ -219,10 +219,11 @@
     "limitations": [
       "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
       "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
-      "The returned row count is the observed count, not the number of requested calendar days.",
+      "period.days counts the rows, one per WHOOP cycle, not calendar days: a date on which two cycles end has two rows, and a date without a record has none.",
       "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
-      "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
+      "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longest sleep that has or can still get a score.",
       "Records fetched include the days around the period and those of the norms; records used and exclusions are of the days shown.",
+      "records_used counts only records that WHOOP has scored, and of sleeps only the main one of a cycle. Times of sleep, naps, steps, and the number and length of workouts are known before a score, so a source can be pending with no record used and still have given them.",
       "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
       "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores."
     ]
