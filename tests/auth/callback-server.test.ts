@@ -224,6 +224,13 @@ describe("startCallbackServer", () => {
       await expect(ask("code=x&state=right-state")).rejects.toThrow();
     });
 
+    it("does not repeat an error name that is not of the standard", async () => {
+      const { result, ask } = await waiting();
+      const refused = expect(result).rejects.toThrow(/^OAuth error: (?!.*s3cr3t)/);
+      await ask("error=s3cr3t+of+a+member&state=right-state");
+      await refused;
+    });
+
     it("HTML-escapes error_description to prevent reflected XSS", async () => {
       const { result, ask } = await waiting();
       const payload = encodeURIComponent("<script>alert('XSS')</script>");
