@@ -11,12 +11,19 @@ set -e
 export HOME=/home/node
 TOKEN_DIR="$HOME/.whoop-mcp"
 
+# A JSON line as the server writes them: a hosting platform such as Railway
+# shows a plain line on stderr as an error.
+say() {
+  printf '{"ts":"%s","level":"info","msg":"entrypoint: %s, tokens at %s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$TOKEN_DIR" >&2
+}
+
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$TOKEN_DIR"
   chown -R node:node "$TOKEN_DIR"
-  echo "entrypoint: dropping root, running as node, tokens at $TOKEN_DIR" >&2
+  say "dropping root, running as node"
   exec su-exec node "$@"
 fi
 
-echo "entrypoint: already unprivileged (uid $(id -u)), tokens at $TOKEN_DIR" >&2
+say "already unprivileged (uid $(id -u))"
 exec "$@"
