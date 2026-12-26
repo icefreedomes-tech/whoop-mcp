@@ -45,13 +45,22 @@ export interface CycleDay {
   cycleId: number;
   /** Undefined when only the cycle's sleep could be read. */
   cycle: CycleRecord | undefined;
-  /** The cycle's main (non-nap) sleep, the longest if WHOOP records several. */
+  /**
+   * The cycle's main (non-nap) sleep. Of several, the longest that has a score or
+   * is waiting for one: the shorter part of a night must not pass for all of it
+   * while WHOOP is still scoring the rest.
+   */
   sleep: SleepRecord | undefined;
   naps: SleepRecord[];
   /** Recovery WHOOP scored from this cycle's main sleep. */
   recovery: RecoveryRecord | undefined;
   /** Workouts that started while this cycle was open. */
   workouts: WorkoutRecord[];
+}
+
+/** WHOOP will never score it, unlike a sleep whose score is still to come. */
+function isUnscorable(record: { score_state: string }): boolean {
+  return record.score_state === "UNSCORABLE";
 }
 
 function duration(record: { start: string; end: string }): number {
@@ -171,7 +180,11 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
     const own = sleeps.get(cycleId) ?? [];
     const main = own
       .filter((record) => !record.nap)
-      .sort((left, right) => duration(right) - duration(left));
+      .sort(
+        (left, right) =>
+          Number(isUnscorable(left)) - Number(isUnscorable(right)) ||
+          duration(right) - duration(left)
+      );
     const sleep = main[0];
     const opened = cycle ?? sleep;
     if (!opened) continue;
