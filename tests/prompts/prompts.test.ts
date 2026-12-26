@@ -129,12 +129,24 @@ describe("MCP Prompts", () => {
     expect(result.messages[0]!.role).toBe("user");
   });
 
-  it("prompts/get for health_check returns messages referencing resources", async () => {
-    const result = await client.getPrompt({ name: "health_check" });
-    expect(result.messages).toBeDefined();
-    expect(result.messages.length).toBeGreaterThan(0);
-    const text = JSON.stringify(result.messages);
-    expect(text).toContain("resource");
+  // The latest record can be of another day, and resources can be switched off.
+  it("health_check asks get_today, which dates what it tells, and no resource", async () => {
+    const { messages } = await client.getPrompt({ name: "health_check" });
+    const text = JSON.stringify(messages);
+    expect(text).toContain("get_today");
+    expect(text).toContain("last_recorded_night");
+    expect(text).not.toMatch(/resource|whoop:\/\//);
+  });
+
+  it("name only tools that the server has", async () => {
+    const tools = (await client.listTools()).tools.map((tool) => tool.name);
+    const { prompts } = await client.listPrompts();
+    for (const { name } of prompts) {
+      const { messages } = await client.getPrompt({ name });
+      const named = JSON.stringify(messages).match(/\*\*(\w+)\*\*/g) ?? [];
+      expect(named.length, name).toBeGreaterThan(0);
+      for (const tool of named) expect(tools, name).toContain(tool.replaceAll("*", ""));
+    }
   });
 
   it("prompt messages contain relevant tool/resource references", async () => {
