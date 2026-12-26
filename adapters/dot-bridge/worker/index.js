@@ -187,7 +187,7 @@ async function confirmTools(state,save) {
   });
 }
 /** A connection is worth no more than what its server has confirmed. */
-const authorized=(tools,more={})=>okResult({status:"authorized",available_tools:tools??[],...(!tools&&{advice:UNCONFIRMED}),...more,live_data_stored:false});
+const authorized=(tools,more={})=>okResult({status:"authorized",available_tools:tools??[],...(!tools?.length&&{advice:UNCONFIRMED}),...more,live_data_stored:false});
 /**
  * What tools/list offers this owner: everything the bridge can do while there is
  * no connection, and with one only what its server has confirmed to have. While
@@ -218,7 +218,7 @@ async function connectionAction(name,args,request,env) {
     if(unreadable)return name==="whoop_connection_status"?okResult({status:"unreadable",advice:UNREADABLE,live_data_stored:false}):errorResult(UNREADABLE);
     const asksStatus=name==="whoop_connection_status";
     if(asksStatus&&kind!=="connected")return okResult({status:kind==="pending"&&state?.expires_at>now?"authorization_required":"not_connected",live_data_stored:false});
-    if(asksStatus&&state?.tools)return authorized(state.tools);
+    if(asksStatus&&state?.tools?.length)return authorized(state.tools);
     if(name==="begin_whoop_connection"){
       if(kind==="connected")return okResult({status:"already_authorized"});
       if(kind==="pending"&&state?.expires_at>now)return viewPending(state);

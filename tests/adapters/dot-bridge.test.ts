@@ -118,16 +118,20 @@ function startBridge(address: string): {
   call: (name: string, args?: unknown) => Promise<{ isError: boolean; text: string }>;
   offered: () => Promise<Tool[]>;
   connect: () => Promise<string>;
-  /** Whether the server fails to say which tools it has. */
-  silent: { tools: boolean };
+  /** Whether the server fails to say which tools it has, or names none. */
+  silent: { tools: boolean | "none" };
 } {
   const direct = fetch;
   const asked: string[] = [];
-  const silent = { tools: false };
+  const silent: { tools: boolean | "none" } = { tools: false };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(new URL(url).pathname);
-    if (silent.tools && String(init?.body).includes('"tools/list"'))
-      return new Response("synthetic outage", { status: 503 });
+    if (silent.tools && String(init?.body).includes('"tools/list"')) {
+      const { id } = JSON.parse(String(init?.body)) as { id: number };
+      return silent.tools === "none"
+        ? Response.json({ jsonrpc: "2.0", id, result: { tools: [] } })
+        : new Response("synthetic outage", { status: 503 });
+    }
     return direct(url.replace(ORIGIN, address), init);
   });
   const env = { DB: storage(), BRIDGE_ENCRYPTION_KEY: randomBytes(32).toString("hex") };
@@ -246,6 +250,21 @@ describe("a connection through the bridge", () => {
 
       expect(await call("whoop_connection_status")).toMatchObject({ isError: true });
       expect((await call("whoop_connection_status")).text).toContain("not_connected");
+    } finally {
+      await stop();
+    }
+  });
+
+  it("asks again after the server named no tool at all", async () => {
+    const { address, stop } = await startServer(createConnectionStore());
+    const { call, connect, offered, silent } = startBridge(address);
+    try {
+      silent.tools = "none";
+      await connect();
+      expect(await offered()).toEqual([]);
+      silent.tools = false;
+      expect((await call("whoop_connection_status")).text).toContain('"get_today"');
+      expect(await offered()).toEqual(contractsOf("standard"));
     } finally {
       await stop();
     }
