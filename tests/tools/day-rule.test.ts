@@ -576,7 +576,9 @@ describe("today after days without synchronisation", () => {
 
       const { days, data_quality } = await getCalendar(createFakeWhoop(world), { days: 3 });
 
-      expect(days.map((day) => day.strain)).not.toContain(22);
+      const strains = days.map((day) => day.day_strain);
+      expect(strains).not.toContain(22);
+      expect(strains).toContain(8.0731);
       expect(data_quality.sources.cycle?.exclusions).toMatchObject({ invalid: 1 });
     });
 
