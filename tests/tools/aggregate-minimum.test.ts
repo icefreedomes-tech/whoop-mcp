@@ -147,6 +147,36 @@ describe("aggregate mode with fewer than four measured days", () => {
   });
 });
 
+describe("get_baselines in aggregate mode", () => {
+  /** Every date of an answer, so a day nobody asked about cannot hide in it. */
+  const datesIn = (answer: Answer): string[] => [
+    ...new Set(JSON.stringify(answer).match(/\d{4}-\d\d-\d\d/g)),
+  ];
+
+  /** The account with the nights of these numbers only, today's being number 0. */
+  function onlyNights(numbers: number[]): WhoopWorld {
+    const world = regularWorld();
+    const kept = <T>(records: T[]): T[] => numbers.map((night) => records[night]!);
+    return {
+      cycles: kept(world.cycles),
+      sleeps: kept(world.sleeps),
+      recoveries: kept(world.recoveries),
+      workouts: [],
+    };
+  }
+
+  it.each([[[6]], [[0, 6]], [[6, 9]], [[3, 6, 9]], [[]]])(
+    "tells the days asked about, not the measured ones: %j",
+    async (nights) => {
+      const answer = await ask(onlyNights(nights), "get_baselines", { baseline_days: 30 });
+
+      expect(answer.period).toEqual({ start: "2026-03-16", end: "2026-04-14" });
+      // The period, the same with today, and the time of the answer.
+      expect(datesIn(answer).sort()).toEqual(["2026-03-16", "2026-04-14", "2026-04-15"]);
+    }
+  );
+});
+
 describe("aggregate mode with four measured days", () => {
   it("answers as the standard mode does", async () => {
     const world = firstNights(4);

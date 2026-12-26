@@ -8,10 +8,10 @@
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
 import {
+  addDays,
   dataQualitySchema,
   DISCLAIMER,
   exclude,
-  observedPeriod,
   periodSchema,
 } from "./analytics-utils.js";
 import {
@@ -54,7 +54,8 @@ const bandSchema = z.object({
   constant_baseline: z.boolean(),
 });
 export const baselinesOutputSchema = z.object({
-  period: periodSchema.nullable(),
+  /** The days the baselines were asked for, measured or not. */
+  period: periodSchema,
   metrics: z.record(metricNameSchema, bandSchema.nullable()),
   metric_status: z.record(
     metricNameSchema,
@@ -137,7 +138,7 @@ function bandOf({ latest, baseline }: Observations): Band | null {
 
 /** What the bands rest on, calibrating recoveries left out. */
 function baselineEvidence(history: DayHistory, truncated: boolean): ReturnType<typeof evidence> {
-  const { data_quality, ...rest } = evidence(history, "baselines-2");
+  const { data_quality, ...rest } = evidence(history, "baselines-3");
   const calibrating = daysInRange(history).filter((day) => day.values.user_calibrating).length;
   const recovery = data_quality.sources.recovery;
   if (recovery && calibrating) {
@@ -180,9 +181,8 @@ export async function getBaselines(
   const observations = byMetric((metric) => observationsOf(metric, history));
   const truncated = Object.values(history.sources).some((quality) => quality.truncated);
   return {
-    period: observedPeriod(
-      Object.values(observations).flatMap(({ baseline }) => baseline.map(({ date }) => date))
-    ),
+    // The days asked about: the first and the last measured one would be dates of single values.
+    period: { start: history.range.start, end: addDays(history.today, -1) },
     metrics: byMetric((metric) => bandOf(observations[metric])),
     metric_status: byMetric((metric) => ({
       status:

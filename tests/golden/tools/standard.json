@@ -3934,27 +3934,20 @@
       "type": "object",
       "properties": {
         "period": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "start": {
-                  "type": "string"
-                },
-                "end": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "start",
-                "end"
-              ],
-              "additionalProperties": false
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "string"
             },
-            {
-              "type": "null"
+            "end": {
+              "type": "string"
             }
-          ]
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "additionalProperties": false
         },
         "metrics": {
           "type": "object",

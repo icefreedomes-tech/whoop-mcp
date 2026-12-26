@@ -1,6 +1,6 @@
 {
   "period": {
-    "start": "2026-03-26",
+    "start": "2026-03-16",
     "end": "2026-04-14"
   },
   "metrics": {
@@ -151,7 +151,7 @@
         "truncated": false
       }
     },
-    "method_version": "baselines-2",
+    "method_version": "baselines-3",
     "limitations": [
       "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
       "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
