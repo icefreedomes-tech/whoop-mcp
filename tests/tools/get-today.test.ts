@@ -275,7 +275,7 @@ describe("getToday", () => {
     const result = await getToday(client);
 
     expect(result.data_quality.sources.cycle?.status).toBe("stale");
-    expect(result.strain).toBeNull();
+    expect(result.strain).toMatchObject({ day_strain: null, energy_burned_kj: null, steps: null });
   });
 
   // WHOOP added step_count to the cycle on 2026-09-23, under the existing
@@ -606,7 +606,52 @@ describe("getToday", () => {
     // It names the sleep that ended today, so it is today's.
     expect(result.recovery?.score).toBe(72);
     expect(result.sleep).not.toBeNull();
-    expect(result.strain).toBeNull();
+  });
+
+  it.each([
+    ["fails", new Error("API timeout"), "fetch_failed"],
+    [
+      "holds no open cycle",
+      { records: [{ ...mockCycle, end: "2026-03-15T09:00:00.000Z" }] },
+      "stale",
+    ],
+  ])("keeps the last workout when the cycle endpoint %s", async (_, answer, status) => {
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      "/v2/activity/sleep": { records: [mockSleep] },
+      "/v2/cycle": answer,
+      "/v2/activity/workout": { records: [mockWorkout] },
+    });
+
+    const result = await getToday(client);
+
+    expect(result.strain).toEqual({
+      day_strain: null,
+      energy_burned_kj: null,
+      steps: null,
+      last_workout: {
+        sport_name: "Running",
+        strain: 12.5,
+        occurred_at: mockWorkout.start,
+        percent_recorded: expect.closeTo(99.91369, 4) as number,
+      },
+    });
+    expect(result.data_quality.sources).toMatchObject({
+      cycle: { status },
+      workout: { status: "available" },
+    });
+    expect(result.summary).toBe(`Recovery 72% (green), 6.5h sleep. cycle: ${status}`);
+  });
+
+  it("returns null strain when neither a cycle nor a workout is known", async () => {
+    const client = createMockClient({
+      "/v2/recovery": { records: [mockRecovery] },
+      "/v2/activity/sleep": { records: [mockSleep] },
+      "/v2/cycle": new Error("API timeout"),
+      "/v2/activity/workout": { records: [] },
+    });
+
+    expect((await getToday(client)).strain).toBeNull();
   });
 
   it("throws WHOOP's own error when ALL endpoints fail", async () => {
@@ -739,7 +784,9 @@ describe("getToday", () => {
 
     const result = await getToday(client);
 
-    expect(result.strain).toBeNull();
+    expect(result.strain).toMatchObject({ day_strain: null, energy_burned_kj: null, steps: null });
+    // Nothing of the cycle is on show, so it does not widen the observed time.
+    expect(result.data_quality.observed_period?.start).toBe(mockSleep.end);
   });
 
   it("shows the steps already counted while the cycle waits for its score", async () => {
