@@ -131,10 +131,10 @@ describe("buildCollectionQuery", () => {
       expect(params.get("end")).toBe("2026-05-28T23:59:59.999Z");
     });
 
-    it("resolves 'last 7 days' in start to 7 days ago", () => {
+    it("resolves 'last 7 days' in start to the first of seven dates", () => {
       const query = buildCollectionQuery({ start: "last 7 days" });
       const params = new URLSearchParams(query.slice(1));
-      expect(params.get("start")).toBe("2026-05-21T00:00:00.000Z");
+      expect(params.get("start")).toBe("2026-05-22T00:00:00.000Z");
     });
 
     it("passes through ISO 8601 strings unchanged", () => {
