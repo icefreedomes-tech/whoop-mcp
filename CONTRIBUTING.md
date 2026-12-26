@@ -21,7 +21,7 @@ npm run lint      # No lint warnings
 
 ## Development Workflow
 
-1. **Pick a task** — check `docs/specs/implementation-plan.md` for pending work
+1. **Pick a task** — an open issue, or a problem you can show; the tasks of `docs/specs/implementation-plan.md` are done. Report a vulnerability [in private](SECURITY.md), never as an issue
 2. **Write failing tests first** (TDD) — place tests in `tests/` mirroring `src/` structure
 3. **Implement the minimum code** to pass the tests
 4. **Verify:** `npm test && npm run typecheck && npm run build && npm run lint`

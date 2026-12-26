@@ -11,7 +11,7 @@ This repository includes configuration and templates for dependency hygiene, iss
 
 ## Branch protection
 
-Branch protection intent is captured in `.github/settings.yml` for `main`:
+`main` is protected by a repository ruleset, under **Settings → Rules → Rulesets**. It applies to everybody, the owner included:
 
 - Require a pull request before merge, without an approval: the repository has one owner, and nobody can approve their own pull request
 - Require status checks to pass before merge:
@@ -20,10 +20,10 @@ Branch protection intent is captured in `.github/settings.yml` for `main`:
   - `Test, Lint & Build (windows-latest, 22.x)`
   - `Test, Lint & Build (windows-latest, 24.x)`
 - Require branches to be up to date before merge (`strict: true`)
-- Enforce rules for administrators
+- No force push, and the branch cannot be deleted
 
-> To apply this file automatically, install the [Probot Settings app](https://github.com/apps/settings) on the repository.  
-> If you prefer manual setup, mirror the same values in repository **Settings → Branches**.
+> The ruleset is what counts. `.github/settings.yml` holds the same intent for the [Probot Settings app](https://github.com/apps/settings), which is not installed here; the file alone changes nothing.
+> A renamed CI job needs the same change in the ruleset, or no pull request can be merged.
 
 ## GitHub Projects backlog board
 

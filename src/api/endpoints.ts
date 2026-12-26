@@ -2,7 +2,7 @@
  * WHOOP API endpoint constants.
  *
  * Base URL, OAuth URLs, required scopes, and all endpoint paths
- * used by the 6 MCP tools.
+ * used by the MCP tools.
  */
 
 /** WHOOP API v2 base URL */
@@ -14,7 +14,7 @@ export const WHOOP_AUTH_URL = "https://api.prod.whoop.com/oauth/oauth2/auth";
 /** OAuth token exchange endpoint */
 export const WHOOP_TOKEN_URL = "https://api.prod.whoop.com/oauth/oauth2/token";
 
-/** All OAuth scopes required by the 6 MCP tools */
+/** All OAuth scopes required by the MCP tools */
 export const WHOOP_REQUIRED_SCOPES =
   "offline read:recovery read:cycles read:workout read:sleep read:profile read:body_measurement";
 
