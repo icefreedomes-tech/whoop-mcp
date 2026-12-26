@@ -5,7 +5,7 @@ Thanks for your interest in contributing! This guide covers the development setu
 ## Development Setup
 
 ```bash
-git clone https://github.com/shashankswe2020-ux/whoop-mcp.git
+git clone https://github.com/icefreedomes-tech/whoop-mcp.git
 cd whoop-mcp
 npm install
 ```

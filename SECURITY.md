@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.1.x   | ✅ Yes    |
+| `main` of this repository | ✅ Yes    |
 
 ## Reporting a Vulnerability
 
@@ -12,15 +12,14 @@
 
 If you discover a security vulnerability in `whoop-mcp`, please report it privately:
 
-1. Go to **[Security Advisories](https://github.com/shashankswe2020-ux/whoop-mcp/security/advisories/new)** and open a new draft advisory.
-2. Alternatively, email the maintainer directly — contact details are on the [GitHub profile](https://github.com/shashankswe2020-ux).
+Open a private report under **[Security Advisories](https://github.com/icefreedomes-tech/whoop-mcp/security/advisories/new)**. If the same problem is in the [original project](https://github.com/shashankswe2020-ux/whoop-mcp), please tell its maintainer as well.
 
 Please include:
 - A description of the vulnerability and its potential impact
 - Steps to reproduce or a minimal proof-of-concept
 - Any suggested mitigations, if known
 
-You should receive an acknowledgment within **48 hours** and a resolution timeline within **7 days** for confirmed issues.
+This is a personal open-source project. Reports are read and answered as soon as possible, without a promised time.
 
 ## Security Design
 
@@ -29,16 +28,24 @@ You should receive an acknowledgment within **48 hours** and a resolution timeli
 - Tokens are stored at `~/.whoop-mcp/tokens.json` with `0600` permissions (user-only read/write).
 - The token directory is created with `0700` permissions.
 - Tokens are never logged, printed to stdout, or included in error messages.
+- Connections of remote agents are kept in `connections.json` beside the WHOOP tokens, without any token in it.
 - Access tokens are refreshed automatically before expiry (with a 60-second safety buffer).
 
 ### OAuth Flow
 
 - Uses Authorization Code flow with a `state` parameter for CSRF protection.
 - Uses PKCE (`S256`) with per-login `code_verifier` / `code_challenge` values.
-- The callback server binds to `127.0.0.1` only — never `0.0.0.0`.
+- The callback server binds to `127.0.0.1`. Only an explicit `CALLBACK_HOST` changes that, for a first sign-in in a container or behind a proxy.
 - The callback server shuts down immediately after receiving the code (or on timeout/error).
 - All HTML responses in the callback server escape user-controlled parameters to prevent reflected XSS.
 - Browser is opened via `spawn` with an argument array — no shell string interpolation.
+
+### Remote Access
+
+- The HTTP transport starts only with `MCP_AUTH_TOKEN`, and `/mcp` answers nobody without a valid token.
+- Every agent signs in with the connector password and gets its own connection, bound to this server, which the owner can end alone. A refresh token works once; using it twice ends its connection.
+- `PUBLIC_URL` must use HTTPS. An `Origin` that is not accepted gets 403.
+- Sign-in, device approval and token requests are rate limited.
 
 ### API Client
 
@@ -49,16 +56,16 @@ You should receive an acknowledgment within **48 hours** and a resolution timeli
 
 ### Credentials
 
-- `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` are read exclusively from environment variables.
-- Credentials are never written to disk, logged, or included in error output.
+- The server reads `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` from environment variables only. It never writes them to disk, logs them or includes them in error output.
+- The `setup` command takes them from flags or a hidden prompt too. It writes them into the configuration of Claude Desktop, or prints them as part of the command for another client.
 - The `.gitignore` excludes `.env` files, `tokens.json`, and `dist/`.
 
 ### Dependency Surface
 
-- Two runtime dependencies: `@modelcontextprotocol/sdk` and `zod`.
+- Five runtime dependencies: `@modelcontextprotocol/sdk`, `zod`, `express`, `express-rate-limit` and `jose`.
 - All other dependencies are development-only (TypeScript tooling, test framework).
 - Run `npm audit` to check for known vulnerabilities in the dependency tree.
 
 ## Known Limitations
 
-- **Single-user design** — Token storage is per-user on the local filesystem. This server is not designed for multi-user or server-side deployments.
+- **Single-member design:** one server holds the WHOOP authorization of one person, on the local filesystem or on a private volume. It is not a service for several people.

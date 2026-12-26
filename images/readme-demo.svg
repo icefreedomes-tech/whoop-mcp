@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-labelledby="title description">
+<title id="title">WHOOP MCP synthetic example</title><desc id="description">Read-only sample daily metrics and recovery trends from invented test fixtures. No member data.</desc>
+<rect width="1200" height="675" rx="28" fill="#101819"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif">
+<text x="48" y="57" font-size="24" fill="#a4edd0" font-weight="700" text-anchor="start">WHOOP MCP</text>
+<text x="48" y="106" font-size="34" fill="#eff8f5" font-weight="700" text-anchor="start">Your metrics, your assistant</text>
+<text x="48" y="136" font-size="17" fill="#9eb1aa" font-weight="400" text-anchor="start">Read-only data • personal baseline • transparent limitations</text>
+<rect x="928" y="42" width="224" height="40" rx="20" fill="#24483e"/>
+<text x="1040" y="67" font-size="13" fill="#baf4da" font-weight="700" text-anchor="middle">SYNTHETIC EXAMPLE</text>
+<rect x="48" y="166" width="264" height="135" rx="16" fill="#182625" stroke="#354844"/>
+<text x="70" y="198" font-size="16" fill="#9eb1aa" font-weight="500" text-anchor="start">Recovery</text>
+<text x="70" y="245" font-size="39" fill="#82e2b2" font-weight="700" text-anchor="start">71%</text>
+<text x="70" y="277" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Green</text>
+<rect x="330" y="166" width="264" height="135" rx="16" fill="#182625" stroke="#354844"/>
+<text x="352" y="198" font-size="16" fill="#9eb1aa" font-weight="500" text-anchor="start">HRV</text>
+<text x="352" y="245" font-size="39" fill="#eaf4ef" font-weight="700" text-anchor="start">58 ms</text>
+<text x="352" y="277" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Resting HR 51 bpm</text>
+<rect x="612" y="166" width="264" height="135" rx="16" fill="#182625" stroke="#354844"/>
+<text x="634" y="198" font-size="16" fill="#9eb1aa" font-weight="500" text-anchor="start">Sleep</text>
+<text x="634" y="245" font-size="39" fill="#eaf4ef" font-weight="700" text-anchor="start">7.2 h</text>
+<text x="634" y="277" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Performance 88%</text>
+<rect x="894" y="166" width="264" height="135" rx="16" fill="#182625" stroke="#354844"/>
+<text x="916" y="198" font-size="16" fill="#9eb1aa" font-weight="500" text-anchor="start">Steps</text>
+<text x="916" y="245" font-size="39" fill="#eaf4ef" font-weight="700" text-anchor="start">1,893</text>
+<text x="916" y="277" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Open cycle (partial)</text>
+<rect x="48" y="322" width="680" height="284" rx="16" fill="#182625" stroke="#354844"/>
+<text x="70" y="357" font-size="22" fill="#eaf4ef" font-weight="700" text-anchor="start">Recovery by day</text>
+<text x="70" y="381" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Observed days only; no invented missing days</text>
+<path d="M92 509.5 H706" stroke="#30403d" stroke-width="1"/>
+<text x="83" y="513.5" font-size="11" fill="#80958d" font-weight="400" text-anchor="end">25</text>
+<path d="M92 474.0 H706" stroke="#30403d" stroke-width="1"/>
+<text x="83" y="478.0" font-size="11" fill="#80958d" font-weight="400" text-anchor="end">50</text>
+<path d="M92 438.5 H706" stroke="#30403d" stroke-width="1"/>
+<text x="83" y="442.5" font-size="11" fill="#80958d" font-weight="400" text-anchor="end">75</text>
+<path d="M92 403.0 H706" stroke="#30403d" stroke-width="1"/>
+<text x="83" y="407.0" font-size="11" fill="#80958d" font-weight="400" text-anchor="end">100</text>
+<rect x="145" y="491.04" width="91" height="53.959999999999994" rx="9" fill="#e0b763"/>
+<text x="190" y="481.04" font-size="15" fill="#dbe9e3" font-weight="700" text-anchor="middle">38%</text>
+<text x="190" y="570" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="middle">04-13</text>
+<rect x="317" y="454.12" width="91" height="90.88" rx="9" fill="#e0b763"/>
+<text x="362" y="444.12" font-size="15" fill="#dbe9e3" font-weight="700" text-anchor="middle">64%</text>
+<text x="362" y="570" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="middle">04-14</text>
+<rect x="489" y="444.18" width="91" height="100.82" rx="9" fill="#71c99e"/>
+<text x="534" y="434.18" font-size="15" fill="#dbe9e3" font-weight="700" text-anchor="middle">71%</text>
+<text x="534" y="570" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="middle">04-15</text>
+<rect x="750" y="322" width="402" height="284" rx="16" fill="#182625" stroke="#354844"/>
+<text x="772" y="357" font-size="22" fill="#eaf4ef" font-weight="700" text-anchor="start">Ask your assistant</text>
+<text x="772" y="393" font-size="14" fill="#82e2b2" font-weight="700" text-anchor="start">01</text>
+<text x="813" y="393" font-size="16" fill="#eaf4ef" font-weight="400" text-anchor="start">How did I sleep last night?</text>
+<text x="772" y="426" font-size="14" fill="#82e2b2" font-weight="700" text-anchor="start">02</text>
+<text x="813" y="426" font-size="16" fill="#eaf4ef" font-weight="400" text-anchor="start">How does recovery compare</text>
+<text x="813" y="459" font-size="16" fill="#eaf4ef" font-weight="400" text-anchor="start">to my own baseline?</text>
+<text x="772" y="492" font-size="14" fill="#82e2b2" font-weight="700" text-anchor="start">03</text>
+<text x="813" y="492" font-size="16" fill="#eaf4ef" font-weight="400" text-anchor="start">How has my activity changed?</text>
+<path d="M772 530 H1130" stroke="#354844"/>
+<text x="772" y="555" font-size="17" fill="#a4edd0" font-weight="700" text-anchor="start">20 read-only tools</text>
+<text x="772" y="579" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Your account stays separate</text>
+<text x="48" y="642" font-size="14" fill="#9eb1aa" font-weight="400" text-anchor="start">Synthetic fixture output • 2026-04-15 • Open-cycle steps are provisional • Not medical advice</text>
+</g></svg>

@@ -1,5 +1,6 @@
 /** What the instructions for people and agents say of the code, compared with the code. */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { outputSchemas } from "../src/tools/output-contracts.js";
 
@@ -34,4 +35,60 @@ it("CLAUDE.md names every tool", () => {
   const tools = Object.keys(outputSchemas);
   expect(tools.filter((tool) => !text.includes(`\`${tool}\``))).toEqual([]);
   expect(text).toContain(`\`src/server.ts\`: ${tools.length} tool registrations`);
+});
+
+/** The heading as GitHub names it in a link. */
+const anchor = (heading: string): string =>
+  heading
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/\s/g, "-");
+
+describe.each(["README.md", "SECURITY.md", "CONTRIBUTING.md", "adapters/dot-bridge/README.md"])(
+  "links of %s",
+  (file) => {
+    const text = readFileSync(file, "utf-8");
+    const targets = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((match) => match[1]!);
+
+    it("lead to files and headings that exist", () => {
+      const headings = [...text.matchAll(/^#+ (.+?)\r?$/gm)].map((match) => anchor(match[1]!));
+      const broken = targets.filter((target) => {
+        if (/^https?:/.test(target)) return false;
+        if (target.startsWith("#")) return !headings.includes(target.slice(1));
+        return !existsSync(join(dirname(file), target));
+      });
+      expect(broken).toEqual([]);
+    });
+  }
+);
+
+describe("README.md", () => {
+  const text = readFileSync("README.md", "utf-8");
+  const source = globSync("src/**/*.ts").map((file) => readFileSync(file, "utf-8"));
+
+  it("names every tool, and says how many there are", () => {
+    const tools = Object.keys(outputSchemas);
+    expect(tools.filter((tool) => !text.includes(`| \`${tool}\` |`))).toEqual([]);
+    expect(text).toContain(`## All ${tools.length} tools`);
+  });
+
+  it("names the settings of the server, and no others", () => {
+    const setting = /\b(?:WHOOP|MCP|LOG|CALLBACK|PUBLIC|ALLOWED)_[A-Z_]+\b/g;
+    const named = new Set(text.match(setting));
+    const read = new Set(
+      source.flatMap((code) => [...code.matchAll(/\benv\.([A-Z_]+)\b/g)].map((match) => match[1]!))
+    );
+    read.delete("APPDATA");
+    expect([...read].filter((name) => name !== "PORT" && !named.has(name))).toEqual([]);
+    expect([...named].filter((name) => !read.has(name))).toEqual([]);
+  });
+
+  it("has the headings to which the server sends people", () => {
+    const sent = source.flatMap((code) =>
+      [...code.matchAll(/icefreedomes-tech\/whoop-mcp#([\w-]+)/g)].map((match) => match[1]!)
+    );
+    expect(sent.length).toBeGreaterThan(0);
+    const headings = [...text.matchAll(/^#+ (.+?)\r?$/gm)].map((match) => anchor(match[1]!));
+    expect(sent.filter((name) => !headings.includes(name))).toEqual([]);
+  });
 });

@@ -24,7 +24,7 @@ export function getRequiredEnv(env: Env, name: string): string {
     throw new Error(
       `Missing required environment variable: ${name}.\n` +
         `Set it in your Claude Desktop config or shell environment.\n` +
-        `See: https://github.com/shashankswe2020-ux/whoop-mcp#configuration`
+        `See: https://github.com/icefreedomes-tech/whoop-mcp#quick-start`
     );
   }
   return value;
