@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, stat, unlink, type FileHandle } from "node:fs/promises";
 import { hostname } from "node:os";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { blockedByFiles, WhoopTokenError } from "../api/errors.js";
 import { onceFree, reasonOf, writePrivateFile } from "./private-file.js";
@@ -33,9 +33,6 @@ const LONGEST_WORK_MS = TOKEN_TIMEOUT_MS + 15_000;
 const LAST_CHANCE_MS = 5_000;
 
 const LOOK_AGAIN_MS = 100;
-
-/** Two may take a left lock over at once. After this time it is clear whose it is. */
-const TAKEOVER_MS = 1_000;
 
 /** How often to try where no file can be made. Windows refuses for a moment after a removal. */
 const MOST_FAILURES = 10;
@@ -64,8 +61,14 @@ async function create(path: string, lock: string): Promise<boolean> {
   }
 }
 
+/** Empty when there is none. One that cannot be read may be anybody's, so that is an error. */
 async function readLock(path: string): Promise<string> {
-  return readFile(path, "utf-8").catch(() => "");
+  try {
+    return await onceFree(() => readFile(path, "utf-8"));
+  } catch (error: unknown) {
+    if (reasonOf(error) === "ENOENT") return "";
+    throw error;
+  }
 }
 
 async function ageOf(path: string): Promise<number> {
@@ -94,9 +97,36 @@ function holderOf(lock: string): "running" | "gone" | "unknown" {
   }
 }
 
-async function takeOver(path: string, lock: string): Promise<boolean> {
-  await writePrivateFile(path, lock);
-  await sleep(TAKEOVER_MS);
+/**
+ * A left lock is replaced only under a second one, its guard. A process that was
+ * held up after it had judged a lock would otherwise replace that of the next
+ * one, which is at work by then. A guard that is left itself has its own guard.
+ */
+const guardOf = (path: string): string => `${path}.takeover`;
+
+/** Whether somebody may be replacing the lock that stood here. A later one sees the present lock. */
+async function isGuarded(path: string): Promise<boolean> {
+  return stat(guardOf(path)).then(
+    () => true,
+    (error: unknown) => reasonOf(error) !== "ENOENT"
+  );
+}
+
+/** Replaces the lock that was judged as left, and no other. */
+async function takeOver(path: string, lock: string, left: string): Promise<boolean> {
+  return withLock(guardOf(path), async () => {
+    if ((await readLock(path)) !== left) return false;
+    await writePrivateFile(path, lock);
+    return true;
+  });
+}
+
+/**
+ * Whether a lock that was just made stays. Another process may be replacing the
+ * one that stood here before, and not know that it has gone. It is waited for.
+ */
+async function isKept(path: string, lock: string): Promise<boolean> {
+  if (await isGuarded(path)) await withLock(guardOf(path), async () => {});
   return (await readLock(path)) === lock;
 }
 
@@ -112,6 +142,7 @@ interface Sighting {
  */
 async function takeOverIfLeft(path: string, lock: string, seen: Sighting): Promise<boolean> {
   const current = await readLock(path);
+  if (current === lock) return isKept(path, lock);
   // The wait counts for one lock: after a long one the next has only begun
   if (current !== seen.lock) Object.assign(seen, { lock: current, since: performance.now() });
   const waited = performance.now() - seen.since;
@@ -121,12 +152,12 @@ async function takeOverIfLeft(path: string, lock: string, seen: Sighting): Promi
     if (waited <= (isOld ? LAST_CHANCE_MS : LONGEST_WORK_MS)) return false;
     const { pid } = JSON.parse(current) as { pid: number };
     throw blockedByFiles(
-      `Process ${pid} holds tokens.lock in the data directory for longer than any renewal takes. ` +
+      `Process ${pid} holds ${basename(path)} in the data directory for longer than any renewal takes. ` +
         "End it if it is a WHOOP server; if it is another program, delete that file."
     );
   }
   const left = holder === "gone" || isOld || waited > LONGEST_WORK_MS;
-  return left && takeOver(path, lock);
+  return left && takeOver(path, lock, current);
 }
 
 /** @throws WhoopTokenError of the kind `blocked` when the lock cannot be had */
@@ -134,12 +165,15 @@ async function acquire(path: string, lock: string): Promise<void> {
   const seen: Sighting = { since: 0 };
   for (let failures = 0; ; ) {
     try {
-      if ((await create(path, lock)) || (await takeOverIfLeft(path, lock, seen))) return;
+      const isMine = (await create(path, lock))
+        ? await isKept(path, lock)
+        : await takeOverIfLeft(path, lock, seen);
+      if (isMine) return;
     } catch (error: unknown) {
       if (error instanceof WhoopTokenError) throw error;
       if (++failures >= MOST_FAILURES)
         throw blockedByFiles(
-          `No tokens.lock can be made in the data directory (${reasonOf(error)}).`
+          `No ${basename(path)} can be made in the data directory (${reasonOf(error)}).`
         );
     }
     await sleep(LOOK_AGAIN_MS);
@@ -161,11 +195,14 @@ async function release(path: string, lock: string): Promise<void> {
 export async function withLock<T>(path: string, work: () => Promise<T>): Promise<T> {
   const lock = JSON.stringify({ id: randomUUID(), pid: process.pid, host: hostname() });
   held.add(lock);
+  let isMine = false;
   try {
     await acquire(path, lock);
+    isMine = true;
     return await work();
   } finally {
-    await release(path, lock);
+    // During a takeover the file may become the lock of another between a look and its removal
+    if (isMine || !(await isGuarded(path))) await release(path, lock);
     held.delete(lock);
   }
 }
