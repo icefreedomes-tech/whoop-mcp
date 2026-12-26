@@ -98,6 +98,10 @@ Assign each issue to exactly one category:
 | **Testing**      | missing tests, coverage, test helper, test infrastructure             | test-engineer    |
 | **Dependency**   | missing dependency, version bump                                      | code-reviewer    |
 
+Issues are public. When one describes an open vulnerability, add nothing to it in public,
+neither a confirmation nor details: security findings go to the owner in private (see
+`security-auditor`), and the owner decides what happens to the issue.
+
 ### Step 3 — Prioritize
 
 Sort discovered issues by priority tier:

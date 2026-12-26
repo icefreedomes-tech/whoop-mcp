@@ -19,12 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scope and current API coverage documented from the official OpenAPI specification on December 25, 2026.
 - `WHOOP_REDIRECT_URI` is now honoured, and `CALLBACK_HOST` / `CALLBACK_TIMEOUT_MS` configure the first-run OAuth callback, so authorization can complete behind a cloud proxy.
 - A broken output contract names the mismatched fields — paths and type messages only, never values — instead of a bare "did not match" error.
-- Warnings are logged for every rejected `/mcp` request from an authenticated client (status, JSON-RPC method, session and protocol-version metadata) and for every tool call that ends in an error (tool name and error text). Params, results and health values are never logged.
+- Warnings are logged for every rejected `/mcp` request from an authenticated client (status, JSON-RPC method, session and protocol-version metadata) and for every tool call that ends in an error (tool name and the kind of failure). Params, results and health values are not logged.
 - `get_daily_metrics`: one row per day with every daily metric WHOOP exposes (recovery with HRV, resting HR, SpO2 and skin temperature; sleep stages, need, performance, efficiency, consistency and respiratory rate; naps; day strain; energy in kJ and kcal; heart rate; steps; workouts). Each metric is flagged high or low against mean ± 2 SD of your previous 30 days.
 - Steps: the cycle's `step_count` (added by WHOOP on 2026-09-23) is validated, shown in `get_today` and `get_calendar`, and available to `get_trend`.
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
+- A failed tool call names its kind in `_meta.reason`, such as `invalid_dates` or `whoop_unreachable`, for a client that has words of its own for it.
+- The Dot Bridge offers only the tools that its server has, so five in aggregate mode, and says what kind of failure a read met. A saved connection that can no longer be read, after a change of the encryption key, is reported as `unreadable`; only an explicit `forget_whoop_connection` removes it. That command used to fail with all others.
+- `doctor` checks the redirect URI and the callback timeout, and `setup --verify` signs in with the settings that the client gets.
+
 ### Changed
+- **Breaking:** a trend needs four measured days. With fewer, `get_trend` and `get_weekly_summary` keep the values and their statistics, and the direction is null. This is a rule of this server, not a WHOOP standard.
+- **Breaking:** in aggregate mode a figure that rests on fewer than four measured days, nights or scored workouts is null. The average of one day is the value of that day. README says why this is still not anonymity.
+- **Breaking:** a `CALLBACK_TIMEOUT_MS`, `WHOOP_MCP_DISABLE_RESOURCES` or `WHOOP_REDIRECT_URI` that cannot be understood stops the server, `setup` and `doctor`. `CALLBACK_TIMEOUT_MS=5m` was read as 5 ms.
+- **Breaking:** "last 7 days" means seven dates with today as the last, as in the analytical tools; it covered eight. Every tool refuses a period that begins after today in the same words.
+- The image leaves `MCP_PORT` unset, so the `PORT` of a platform counts. Its health check asks at the port at which the server listens.
 - Package links, the MCP name, issue templates and release notes point to this repository. The package is marked private, because the npm name belongs to the original project; its npm workflow, registry manifest, website and release agent are removed. The GitHub Actions run on their current major versions.
 - `setup` connects clients to the server of its own folder. It used to write configurations that start the npm package of the original project. An existing Claude Desktop entry that does not run Node.js with this server is changed over with its settings kept and the previous file saved, and `WHOOP_REDIRECT_URI` is passed on.
 - **Breaking:** connector tokens issued before connections were stored are refused, because nobody could end them. Each agent signs in once with the connector password. Client registrations, `MCP_AUTH_TOKEN` and the WHOOP authorization stay as they are.
@@ -48,6 +57,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- `setup` passes `WHOOP_MCP_PRIVACY_MODE` and `WHOOP_MCP_DISABLE_RESOURCES` on to every client and never loosens an existing entry. It dropped them, so a client got all records although the shell asked for aggregates. `setup --verify` prints nothing of the profile.
+- Logs hold no arguments, dates or record ids of a call. The text of an error quotes them, and the WHOOP client logged whole addresses.
+- On Windows the first sign-in opens the whole WHOOP address. It ended at the first `&`, so WHOOP was asked without a client ID.
+- Only an answer with the right `state` ends the wait for the WHOOP callback. Any request at that path ended it.
+- Servers that share one token file renew the WHOOP token one at a time, behind `tokens.lock`. Two of them could use the same refresh token, and the second was asked for a new sign-in.
+- The token directory gets `0700` also when it was there before, such as a mounted volume.
+- A night whose sleep cannot be read is dated by the time its recovery was written, and `get_today` calls that day an estimate. Twelve hours after the start of a cycle could be the next day.
+- Every tool tells today by the same records, counts a record that came in two versions once, and leaves out records and ends of cycles from the future.
+- A longer sleep that WHOOP cannot score no longer hides the scored one of that night. One that still waits for its score does: a part must not pass for the night.
+- `get_today` keeps the last workout when no cycle can be shown.
+- `data_quality` of `get_daily_metrics` speaks of the days shown, not of the whole history behind the norms.
+- The `health_check` prompt asks `get_today`. It sent the assistant to resources that can be of another day or switched off.
 - `setup` puts new files that only their owner may read in place of the Claude Desktop configuration and its backup. An older backup was written over and kept its permissions, although it holds the credentials.
 - The command that `setup` prints for Claude Code put the credentials behind `--`, so the server got them as arguments and started without them. On Windows the printed commands now suit PowerShell: quotes, spaces and `--` arrive at the client as they should.
 - A connector refresh token counts once across restarts too, and a second use ends its connection, and only that one (RFC 9700, 4.14.2). Used tokens were remembered in memory only, and the newer token went on after a replay.
@@ -62,7 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refreshing asks for `offline` access, as WHOOP documents, and gives up after 60 seconds. The token file is on the disk before it replaces the old one.
 - Errors say what is known: "check your internet connection" is gone, and during an outage nobody is sent to reconnect. An answer that breaks off counts as a network error.
 - A read that WHOOP answers with a 5xx is repeated once, a second later.
-- `get_recovery_collection` orders the records of a page by the night they belong to, newest first. WHOOP orders them by signed cycle id, so once ids turned negative the oldest night of a page could come first. This takes one more request for the sleeps of that page.
+- `get_recovery_collection` orders the records of a page by the night they belong to, newest first. WHOOP orders them by signed cycle id, so once ids turned negative the oldest night of a page could come first. This takes one more request for the sleeps of that page, and at most twelve more for sleeps that are not on it.
 - `get_today` asks for a recovery by its cycle when the first page does not hold it.
 - Calls sent together no longer fail: five run at a time, twenty more wait for up to 30 seconds, and only then comes a 503 with `Retry-After`. Standing streams have a limit of their own and take no place from calls. A client that hung up while its token was checked kept its place for good.
 - A page cursor that WHOOP hands out twice ends the reading and is reported as truncated, and a record served on two pages is counted once.

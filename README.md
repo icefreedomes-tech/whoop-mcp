@@ -282,6 +282,7 @@ Before intentionally revoking or rotating any credential, identify which connect
 | A client receives 401 after an upgrade | Reauthorize that agent with its own OAuth grant; do not copy another client's tokens. |
 | 403 Origin rejection | Check the actual refused origin in server logs; add only its exact trusted value if appropriate. |
 | WHOOP timeout or 5xx | Try later. Provider outages are not proof that the authorization expired. |
+| An error that is gone from the log | The server writes its log to the process output and keeps no copy. How long it lives is up to the host: Railway, for example, deletes it after a few days, depending on the plan. Copy what you need in time, or send it to storage of your own. |
 | 429 or 503 | Respect the rate limit and Retry-After; avoid parallel bursts. |
 | Missing current sleep or recovery | Read the status and local record date. Do not substitute prior-day data or a zero score. |
 

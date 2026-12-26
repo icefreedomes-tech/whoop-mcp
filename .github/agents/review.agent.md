@@ -102,7 +102,7 @@ Invoke the `performance-optimization` skill if concerns arise:
 
 ### Step 3: Dispatch Sub-Agents
 
-1. Dispatch `code-reviewer` to run the automated review and create GitHub issues
+1. Dispatch `code-reviewer` to run the automated review and create GitHub issues. Security findings go to the owner in private, never into an issue
 2. If changes touch auth or security-sensitive areas, dispatch `security-auditor`
 3. If coverage concerns exist, dispatch `test-engineer` for coverage analysis
 
@@ -112,7 +112,7 @@ Categorize findings as **Critical**, **Important**, or **Suggestion** with:
 - Specific `file:line` references
 - Fix recommendations for each finding
 
-Save structured review to `docs/reviews/code-review-<scope>.md`
+Save structured review to `docs/reviews/code-review-<scope>.md`, without open security findings: the repository is public
 
 ---
 

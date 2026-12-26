@@ -1,7 +1,7 @@
 /**
  * MCP server setup and tool registration.
  *
- * Creates an McpServer with all 6 WHOOP tools registered.
+ * Creates an McpServer with the WHOOP tools, prompts and resources of the chosen privacy mode.
  * Each tool handler calls the WHOOP API via the provided WhoopClient.
  */
 

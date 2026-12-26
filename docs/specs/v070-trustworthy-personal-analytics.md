@@ -6,6 +6,20 @@
 > Baseline: 14 tools, four resources, five prompts; 750 tests passing.
 > Evidence: [September SOTA scan](../ideas/sota-feature-scan-2026-09-10.md).
 
+## Changed Since
+
+The text below is the plan of 0.7.0. Where the server does otherwise today, this list counts;
+the [changelog](../../CHANGELOG.md) says why.
+
+- Baselines: `baseline_days` are the local days before today, and at least 14 of them must have
+  a value. The latest value is one of them when today has none yet. Its percentile is then
+  ranked among the others, so among at least 13 values; `latest_date` tells which case it is.
+- One night per day in every tool: the longest sleep that has or can still get a score. A longer
+  one that waits for its score keeps its place, and the day has no value until then; one that
+  WHOOP cannot score gives way to the longest scored sleep.
+- Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or
+  scored workouts.
+
 ## Objective
 
 Deliver trustworthy current-day answers plus two descriptive analytics tools:

@@ -62,7 +62,9 @@ node dist/index.js   # Run MCP server (production)
 - `tests/`: mirrors implementation, plus MCP integration and regression tests.
 - `adapters/dot-bridge/`: optional, separately deployed ChatGPT Sites adapter in plain JavaScript, with its own tests (`npm --prefix adapters/dot-bridge test`). It holds a copy of the tool names, descriptions and input schemas; `tests/adapters/dot-bridge.test.ts` fails when they differ from the server and runs a connection against the real connector. Never commit its `.openai/hosting.json`, `bridge.config.local.json` or `dist/`.
 
-Aggregate mode exposes only weekly summary, comparison, trend, baselines and sleep debt.
+Aggregate mode exposes only weekly summary, comparison, trend, baselines and sleep debt, and
+`src/tools/aggregate-minimum.ts` leaves out figures of fewer than four measured days. A trend needs
+four too; both are this server's own rules, never to be presented as WHOOP's.
 Keep recovery fields null when unavailable and preserve other valid measurements. Cycle IDs can be
 negative; do not constrain v2 cycle lookups to positive integers. The daily metrics contract keeps
 wake dates unchanged and returns a recent open cycle outside a default date range as `current_cycle`.
@@ -84,6 +86,8 @@ wake dates unchanged and returns a recent open cycle outside a default date rang
 - Named exports (no default exports)
 - Errors throw typed errors, never return error codes
 - Report through the logger, not `console.error`: hosting platforms show a plain line on stderr as an error. Plain lines are for what a person has to act on
+- A log entry names the tool, the endpoint and the kind of failure, never the text of an error: it quotes arguments
+- A vulnerability is reported in private (`SECURITY.md`), never in an issue, a commit or a public report
 - Tests co-located in `tests/` directory mirroring `src/`
 
 ### Example: Tool Implementation Pattern

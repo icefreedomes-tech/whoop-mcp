@@ -44,6 +44,27 @@ it("agent-usage-instructions.md names every Copilot agent, and no others", () =>
   expect(named.sort()).toEqual(files.sort());
 });
 
+/** The repository is public, and so are its issues and every committed report. */
+describe("agents that may find a vulnerability", () => {
+  const agent = (name: string): string =>
+    readFileSync(`.github/agents/${name}.agent.md`, "utf-8").replaceAll("\r\n", "\n");
+
+  it("the security auditor opens no public issue and commits no open finding", () => {
+    const text = agent("security-auditor");
+    expect(text).not.toMatch(/gh (?:issue|label) /);
+    expect(text).not.toMatch(/creates? (?:a )?GitHub issues?/i);
+    expect(text).toContain("security-advisories");
+    expect(text).toMatch(/never commit/i);
+  });
+
+  it.each(["code-reviewer", "review", "issue-orchestrator"])(
+    "%s knows where security findings go",
+    (name) => {
+      expect(agent(name)).toMatch(/security findings? (?:never|goes|go)[^.]*private/i);
+    }
+  );
+});
+
 /** The heading as GitHub names it in a link. */
 const anchor = (heading: string): string =>
   heading

@@ -1,3 +1,5 @@
+# Read only by the Probot Settings app, which is not installed here. main is protected by a
+# repository ruleset: see docs/github-governance.md
 branches:
   - name: main
     protection:
