@@ -144,51 +144,73 @@ function describeContractIssues(error: z.ZodError): string {
 }
 
 // ---------------------------------------------------------------------------
-// Error response helper
+// Failures
 // ---------------------------------------------------------------------------
 
-/** Format a caught error into an MCP-compatible isError response */
-function errorResponse(error: unknown): {
-  isError: true;
-  content: Array<{ type: "text"; text: string }>;
-} {
-  let message: string;
+/**
+ * A failed call: `text` is for the client and may quote what it asked for.
+ * The log only gets `reason`, which holds nothing of the arguments or the data.
+ */
+interface ToolFailure {
+  text: string;
+  reason: { reason: string } & Record<string, unknown>;
+}
 
+type ToolOutcome = { data: unknown } | { failure: ToolFailure };
+
+const SIGN_IN_AGAIN =
+  "WHOOP no longer accepts the saved sign-in, so its owner has to sign in again. If the server runs on their computer, run setup --verify there. If it runs on a host, restart the server and open the sign-in link that it writes to its log.";
+
+function failureOf(error: unknown): ToolFailure {
   if (error instanceof WhoopApiError) {
     const status = error.statusCode;
-    // WHOOP answers a bad parameter or unknown id with 4xx; retrying cannot help.
-    message =
-      status === 400 || status === 404 || status === 422
-        ? `WHOOP API returned ${status}: no matching record, or WHOOP rejected the request parameters. Check the IDs and dates rather than retrying.`
-        : `WHOOP API returned ${status}. Retry later or verify authorization.`;
-  } else if (error instanceof WhoopAuthError) {
-    message = error.needsConsent
-      ? "WHOOP authentication failed. Run setup --verify to reconnect."
-      : error.message;
-  } else if (error instanceof WhoopNetworkError) {
-    message = error.message;
-  } else if (error instanceof InvalidDateExpression) {
+    return {
+      // WHOOP answers a bad parameter or unknown id with 4xx; retrying cannot help.
+      text:
+        status === 400 || status === 404 || status === 422
+          ? `WHOOP API returned ${status}: no matching record, or WHOOP rejected the request parameters. Check the IDs and dates rather than retrying.`
+          : `WHOOP API returned ${status}. Retry later or verify authorization.`,
+      reason: { reason: "whoop_error", status },
+    };
+  }
+  if (error instanceof WhoopAuthError) {
+    const text = error.needsConsent ? SIGN_IN_AGAIN : error.message;
+    return { text, reason: { reason: "whoop_authorization" } };
+  }
+  if (error instanceof WhoopNetworkError) {
+    return { text: error.message, reason: { reason: "whoop_unreachable" } };
+  }
+  if (error instanceof InvalidDateExpression) {
     // Our own wording, listing the accepted forms, so the caller can correct
     // the argument rather than report the WHOOP API as broken.
-    message = error.message;
-  } else if (error instanceof z.ZodError || error instanceof RangeError) {
-    message = "Invalid input or data. Check the requested parameters and date range.";
-  } else {
-    message = "An unexpected error occurred. Check configuration and retry.";
+    return { text: error.message, reason: { reason: "invalid_dates" } };
   }
-
+  if (error instanceof z.ZodError || error instanceof RangeError) {
+    return {
+      text: "Invalid input or data. Check the requested parameters and date range.",
+      reason: { reason: "invalid_input" },
+    };
+  }
   return {
-    isError: true,
-    content: [{ type: "text" as const, text: message }],
+    text: "An unexpected error occurred. Check configuration and retry.",
+    reason: { reason: "unexpected", error: error instanceof Error ? error.name : typeof error },
   };
 }
 
-/** Wrap a tool handler with error-to-MCP-error conversion */
-async function safeTool<T>(fn: () => Promise<T>): Promise<CallToolResult> {
+function contractFailure(error: z.ZodError): ToolFailure {
+  const fields = describeContractIssues(error);
+  return {
+    text: `WHOOP data did not match the expected output contract. ${fields}`,
+    reason: { reason: "contract", fields },
+  };
+}
+
+/** Run a tool; whatever it throws becomes a failure in the words of this server. */
+async function safeTool<T>(fn: () => Promise<T>): Promise<ToolOutcome> {
   try {
-    return jsonContent(await fn());
+    return { data: await fn() };
   } catch (error: unknown) {
-    return errorResponse(error);
+    return { failure: failureOf(error) };
   }
 }
 
@@ -231,30 +253,19 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   function registerTool<Shape extends z.ZodRawShape>(
     name: string,
     config: { description: string; inputSchema?: z.ZodObject<Shape>; annotations: ToolAnnotations },
-    handler: (args: z.infer<z.ZodObject<Shape>>) => Promise<CallToolResult>
+    handler: (args: z.infer<z.ZodObject<Shape>>) => Promise<ToolOutcome>
   ): void {
     const schema = (aggregate ? aggregateOutputSchemas : outputSchemas)[name];
     if (!schema) {
       if (aggregate) return;
       throw new Error("Missing tool output contract.");
     }
-    const run = async (args: unknown): Promise<CallToolResult> => {
-      const result = await handler(args as z.infer<z.ZodObject<Shape>>);
-      if (result.isError) return result;
-      const validated = schema.safeParse(result.structuredContent);
-      if (!validated.success)
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text:
-                "WHOOP data did not match the expected output contract. " +
-                describeContractIssues(validated.error),
-            },
-          ],
-        };
-      return jsonContent(aggregate ? projectAggregate(name, validated.data) : validated.data);
+    const run = async (args: unknown): Promise<ToolOutcome> => {
+      const outcome = await handler(args as z.infer<z.ZodObject<Shape>>);
+      if ("failure" in outcome) return outcome;
+      const validated = schema.safeParse(outcome.data);
+      if (!validated.success) return { failure: contractFailure(validated.error) };
+      return { data: aggregate ? projectAggregate(name, validated.data) : validated.data };
     };
     server.registerTool(
       name,
@@ -265,17 +276,12 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
         outputSchema: schema,
       },
       async (args) => {
-        const result = await run(args);
-        // The user only ever sees the model's paraphrase of a failure. Error
-        // texts are the server's own wording and carry no health values.
-        if (result.isError) {
-          const first = result.content[0];
-          options?.logger?.warn("tool call failed", {
-            tool: name,
-            error: first?.type === "text" ? first.text.slice(0, 500) : "(non-text error)",
-          });
-        }
-        return result;
+        const outcome = await run(args);
+        if ("data" in outcome) return jsonContent(outcome.data);
+        // The user only ever sees the model's paraphrase of a failure
+        const { text, reason } = outcome.failure;
+        options?.logger?.warn("tool call failed", { tool: name, ...reason });
+        return { isError: true, content: [{ type: "text", text }] };
       }
     );
   }

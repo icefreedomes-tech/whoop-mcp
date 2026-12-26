@@ -1098,7 +1098,7 @@ describe("createWhoopClient - logger integration", () => {
     expect(logger.error).toHaveBeenCalledWith(
       "whoop token refresh failed",
       expect.objectContaining({
-        url: `${TEST_BASE_URL}/v2/activity/sleep`,
+        endpoint: "/v2/activity/sleep",
         error: "Token refresh failed (400): invalid_grant",
       })
     );
@@ -1130,8 +1130,43 @@ describe("createWhoopClient - logger integration", () => {
 
     expect(logger.info).toHaveBeenCalledWith(
       "whoop token refreshed",
-      expect.objectContaining({ url: expect.stringContaining("/v2/user/profile/basic") })
+      expect.objectContaining({ endpoint: "/v2/user/profile/basic" })
     );
+  });
+
+  // The dates and record ids of a request tell of the person, and logs are read by others.
+  it.each([
+    ["/v2/recovery?start=2026-03-01T00:00:00.000Z&nextToken=page-two&limit=25", "/v2/recovery"],
+    ["/v2/activity/sleep/3b1f0c52-7a55-4f0e-9d53-0f1f6f0c1a2b", "/v2/activity/sleep/{id}"],
+    ["/v2/activity/workout/tuesday-run", "/v2/activity/workout/{id}"],
+    ["/v2/cycle/-918273645/recovery", "/v2/cycle/{id}/recovery"],
+    ["/v1/activity-mapping/918273645", "/v1/activity-mapping/{id}"],
+  ])("logs %s without its dates and ids, whatever happens", async (path, endpoint) => {
+    const answer = (status: number): Response =>
+      new Response(JSON.stringify({}), { status, headers: { "retry-after": "0" } });
+    const url = `${TEST_BASE_URL}${path}`;
+    mockFetch
+      .mockResolvedValueOnce(answer(429))
+      .mockResolvedValueOnce(answer(401))
+      .mockResolvedValueOnce(answer(200))
+      .mockRejectedValueOnce(Object.assign(new Error("timed out"), { name: "TimeoutError" }))
+      .mockRejectedValueOnce(new TypeError(`Failed to parse URL from ${url}`));
+    const client = createWhoopClient({
+      accessToken: TEST_TOKEN,
+      baseUrl: TEST_BASE_URL,
+      onTokenRefresh: async () => "new_token",
+      logger,
+    });
+
+    await client.get(path);
+    await expect(client.get(path)).rejects.toBeInstanceOf(WhoopNetworkError);
+    await expect(client.get(path)).rejects.toBeInstanceOf(WhoopNetworkError);
+
+    const lines = Object.values(logger).flatMap((level) => level.mock.calls) as unknown[][];
+    expect(lines).toHaveLength(7);
+    for (const [, extra] of lines) expect(extra).toMatchObject({ endpoint });
+    const text = JSON.stringify(lines);
+    expect(text).not.toMatch(/2026-03|page-two|3b1f0c52|tuesday|918273645/);
   });
 });
 
