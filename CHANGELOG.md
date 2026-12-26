@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- **Breaking:** `setup` changes nothing and says why when it cannot tell what an existing Claude Desktop entry restricts: one that starts another program or script, has other Node.js options, or names an env file that cannot be read or has no full path. It wrote a new entry and lost the restrictions. `--env-file path` and `--env-file-if-exists path` are read like the forms with `=`; they were taken for another program.
+- `setup --verify` calls the client ID and secret accepted only when WHOOP gave tokens to them in this run, also while the profile is read. It compared access tokens, so a renewal by another process counted too.
 - `setup` passes `WHOOP_MCP_PRIVACY_MODE` and `WHOOP_MCP_DISABLE_RESOURCES` on to every client and never loosens an existing entry. It dropped them, so a client got all records although the shell asked for aggregates. `setup --verify` prints nothing of the profile.
 - Logs hold no arguments, dates or record ids of a call. The text of an error quotes them, and the WHOOP client logged whole addresses.
 - On Windows the first sign-in opens the whole WHOOP address. It ended at the first `&`, so WHOOP was asked without a client ID.

@@ -17,6 +17,7 @@ import {
   launchCommand,
   mergeClaudeDesktopConfig,
 } from "../../src/cli/config-generators.js";
+import type { OAuthConfig } from "../../src/auth/oauth.js";
 import { runDoctor } from "../../src/cli/doctor.js";
 import { parseSetupArgs, runSetup, type SetupOptions } from "../../src/cli/setup.js";
 
@@ -394,11 +395,12 @@ describe("runSetup — non-interactive", () => {
       { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
     );
 
-    expect(authenticate).toHaveBeenCalledWith({
-      clientId: "id",
-      clientSecret: "secret",
-    });
-    expect(fetchProfile).toHaveBeenCalledWith("access-token-abc");
+    const credentials = { clientId: "id", clientSecret: "secret" };
+    expect(authenticate).toHaveBeenCalledWith(expect.objectContaining(credentials));
+    expect(fetchProfile).toHaveBeenCalledWith(
+      "access-token-abc",
+      expect.objectContaining(credentials)
+    );
     expect(output()).toContain("Verifying credentials");
     expect(output()).toContain("Profile OK");
   });
@@ -411,16 +413,22 @@ describe("runSetup — non-interactive", () => {
     token_type: "bearer",
   };
   it.each([
-    ["a saved sign-in answered", savedTokens, "saved-token", false],
-    ["the saved sign-in was renewed", savedTokens, "renewed-token", true],
-    ["there was a new sign-in", null, "first-token", true],
-  ])("--verify when %s", async (_what, saved, accessToken, checked) => {
+    ["a saved sign-in answered", "saved-token", "never", false],
+    ["another process renewed the saved sign-in meanwhile", "their-token", "never", false],
+    ["the saved sign-in was renewed or replaced", "new-token", "signing in", true],
+    ["WHOOP refused the saved token and it was renewed", "saved-token", "reading", true],
+  ])("--verify when %s", async (_what, accessToken, exchange, checked) => {
     const { io, output } = makeIo();
     await runSetup(verifyCodex as SetupOptions, {
       io,
-      authenticate: async () => accessToken,
-      fetchProfile: async () => ({ user_id: 42 }),
-      loadTokens: async () => saved,
+      authenticate: async ({ onAccepted }) => {
+        if (exchange === "signing in") onAccepted?.();
+        return accessToken;
+      },
+      fetchProfile: async (_token, { onAccepted }) => {
+        if (exchange === "reading") onAccepted?.();
+      },
+      loadTokens: async () => savedTokens,
     });
     expect(output().includes("client ID and secret accepted by WHOOP")).toBe(checked);
     expect(output().includes("client ID and secret were not checked")).toBe(!checked);
@@ -458,9 +466,13 @@ describe("runSetup — non-interactive", () => {
       loadTokens: noTokens,
     });
     vi.unstubAllEnvs();
-    expect(authenticate.mock.calls).toEqual([
-      [{ clientId: "id", clientSecret: "secret", redirectUri: "http://localhost:4567/callback" }],
-    ]);
+    expect(authenticate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        clientId: "id",
+        clientSecret: "secret",
+        redirectUri: "http://localhost:4567/callback",
+      })
+    );
   });
 
   it("falls back to WHOOP_CLIENT_ID/SECRET env vars when flags are absent", async () => {
@@ -476,11 +488,12 @@ describe("runSetup — non-interactive", () => {
       { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
     );
 
-    expect(authenticate).toHaveBeenCalledWith({
-      clientId: "env-id",
-      clientSecret: "env-secret",
-    });
-    expect(fetchProfile).toHaveBeenCalledWith("access-token-from-env");
+    const credentials = { clientId: "env-id", clientSecret: "env-secret" };
+    expect(authenticate).toHaveBeenCalledWith(expect.objectContaining(credentials));
+    expect(fetchProfile).toHaveBeenCalledWith(
+      "access-token-from-env",
+      expect.objectContaining(credentials)
+    );
     expect(output()).toContain("Using credentials from environment");
     expect(output()).toContain("Profile OK");
   });
@@ -497,7 +510,10 @@ describe("runSetup — non-interactive", () => {
       },
     });
     const fake = makeFakeFs({ "/fake/config.json": existingConfig });
-    const authenticate = vi.fn(async () => "tok-existing");
+    const authenticate = vi.fn(async ({ onAccepted }: OAuthConfig) => {
+      onAccepted?.();
+      return "tok-existing";
+    });
     const fetchProfile = vi.fn(async () => ({ user_id: 7 }));
 
     await runSetup(
@@ -510,10 +526,9 @@ describe("runSetup — non-interactive", () => {
     // No backup created (we didn't rewrite)
     expect(fake.files.has("/fake/config.json.bak")).toBe(false);
     // Used existing creds for verification
-    expect(authenticate).toHaveBeenCalledWith({
-      clientId: "existing-id",
-      clientSecret: "existing-secret",
-    });
+    expect(authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({ clientId: "existing-id", clientSecret: "existing-secret" })
+    );
     expect(output()).toContain("Existing whoop entry found");
     expect(output()).toContain("Profile OK");
     expect(output()).toContain("Existing config verified");
@@ -576,10 +591,7 @@ describe("runSetup — non-interactive", () => {
 
   const server = resolve("dist/index.js");
   it.each([
-    ["another program", { command: "python", args: [server] }],
-    ["another program of Node", { command: "node", args: ["other.js"] }],
-    ["another script of Node, given this server", { command: "node", args: ["other.js", server] }],
-    ["Node, which only checks the file", { command: "node", args: ["--check", server] }],
+    ["the npm package", { command: "npx.cmd", args: ["--yes", "whoop-ai-mcp@0.7.0"] }],
     ["another command of this server", { command: "node", args: [server, "doctor"] }],
     ["Node without a script", { command: "node", args: [] }],
   ])("corrects an entry that starts %s", async (_what, launch) => {
@@ -595,10 +607,42 @@ describe("runSetup — non-interactive", () => {
     });
   });
 
+  // What these do before the server starts, if they start it, is not visible in the entry.
+  it.each([
+    ["another program", { command: "python", args: [server] }],
+    ["a script of the system", { command: "cmd", args: ["/c", "whoop.cmd"] }],
+    ["a container", { command: "docker", args: ["run", "-e", "WHOOP_MCP_PRIVACY_MODE", "whoop"] }],
+    ["another package", { command: "npx", args: ["-y", "whoop-ai-mcp", "--import", "x.js"] }],
+    ["another program of Node", { command: "node", args: ["other.js"] }],
+    ["another script of Node, given this server", { command: "node", args: ["other.js", server] }],
+    ["a module loaded first", { command: "node", args: ["--import", "/x.js", server] }],
+    ["an unnamed env file", { command: "node", args: ["--env-file"] }],
+    ["an env file behind the script", { command: "node", args: [server, "--env-file", "/x"] }],
+    ["an env file of an unknown folder", { command: "node", args: ["--env-file", ".env", server] }],
+    ["an env file that is not there", { command: "node", args: ["--env-file=/none", server] }],
+    ["no program", { url: "https://whoop.example/mcp" }],
+  ])(
+    "refuses to change an entry with %s, whose restrictions it cannot see",
+    async (_what, launch) => {
+      const env = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s3cret" };
+      const config = JSON.stringify({ mcpServers: { whoop: { ...launch, env } } });
+      const { files, fs } = makeFakeFs({ "/fake/config.json": config });
+      const authenticate = vi.fn();
+      const setup = runSetup(
+        { client: "claude-desktop", configPath: "/fake/config.json", clientId: "n", verify: true },
+        { io: makeIo().io, fs, authenticate }
+      );
+      await expect(setup).rejects.toThrow(/cannot tell what the whoop entry .*Nothing was changed/);
+      await expect(setup).rejects.not.toThrow(/s3cret/);
+      expect([...files]).toEqual([["/fake/config.json", config]]);
+      expect(authenticate).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([
     ["the full path of Node", { command: process.execPath, args: [server] }],
     ["Node of Windows", { command: "C:\\Program Files\\nodejs\\node.exe", args: [server] }],
-    ["an env file", { command: "node", args: ["--env-file=/private/.env.local", server] }],
+    ["an optional env file", { command: "node", args: ["--env-file-if-exists", "/none", server] }],
   ])("leaves an entry alone that starts this server with %s", async (_what, launch) => {
     const env = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s" };
     const config = JSON.stringify({ mcpServers: { whoop: { ...launch, env } } });
@@ -853,17 +897,21 @@ describe("runSetup keeps what private data a client may see", () => {
     expect(files.get(CONFIG)).toBe(before);
   });
 
+  const file = "/private/.env.local";
   it.each([
-    ["this server", launchCommand().args],
-    ["another program", ["other.js"]],
-  ])("of an env file in an entry that starts %s, whose text stays there", async (_what, start) => {
-    const file = "/private/.env.local";
+    ["this server", [`--env-file=${file}`], launchCommand().args],
+    ["this server", ["--env-file", file], launchCommand().args],
+    ["this server", [`--env-file-if-exists=${file}`], launchCommand().args],
+    ["this server", ["--env-file-if-exists", file], launchCommand().args],
+    ["nothing", ["--env-file", file], []],
+    ["its doctor", [`--env-file=${file}`], [...launchCommand().args, "doctor"]],
+  ])("of an env file in an entry that starts %s with %j", async (_what, option, start) => {
     const text = [
       "WHOOP_CLIENT_ID=id",
       "WHOOP_CLIENT_SECRET=s3cret",
       "WHOOP_MCP_PRIVACY_MODE=aggregate",
     ].join("\n");
-    const entry = { args: [`--env-file=${file}`, ...start], env: {} };
+    const entry = { args: [...option, ...start], env: {} };
     const { files, fs } = makeFakeFs({ [CONFIG]: configOf(entry), [file]: text });
     const { io, output } = makeIo();
 
@@ -872,7 +920,7 @@ describe("runSetup keeps what private data a client may see", () => {
     expect(output()).toContain("privacy mode aggregate, resources off");
     expect(entryIn(files)).toEqual({
       ...launchCommand(),
-      args: [`--env-file=${file}`, ...launchCommand().args],
+      args: [...option, ...launchCommand().args],
       env: {},
     });
   });

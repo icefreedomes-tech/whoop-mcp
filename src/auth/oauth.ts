@@ -42,6 +42,8 @@ export interface OAuthConfig {
   redirectUri?: string;
   /** Token storage directory. Default: ~/.whoop-mcp/ */
   tokenDir?: string;
+  /** Told each time WHOOP gives tokens to this client ID and secret */
+  onAccepted?: () => void;
 }
 
 /** What a sign-in uses beside its settings; `setup` leaves both out. */
@@ -181,6 +183,7 @@ async function requestTokens(
       "unknown"
     );
   }
+  config.onAccepted?.();
   return tokens.data;
 }
 

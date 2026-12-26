@@ -962,6 +962,24 @@ describe("authenticate", () => {
     expect(JSON.stringify(said)).not.toMatch(/marker|2026-04-14/);
   });
 
+  it("tells the caller each time WHOOP has accepted the client ID and secret", async () => {
+    const onAccepted = vi.fn();
+    const config = { ...TEST_CONFIG, onAccepted };
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
+    mockIsTokenExpired.mockReturnValueOnce(false);
+    await authenticate(config);
+    expect(onAccepted).not.toHaveBeenCalled();
+
+    mockIsTokenExpired.mockReturnValue(true);
+    mockFetch.mockResolvedValueOnce(reply({ error: "invalid_client" }, 401));
+    await authenticate(config).catch(() => {});
+    expect(onAccepted).not.toHaveBeenCalled();
+
+    mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    await authenticate(config);
+    expect(onAccepted).toHaveBeenCalledOnce();
+  });
+
   // The refresh token that was sent is spent: storing it again would hide the loss.
   it("stores a new access token without the used refresh token", async () => {
     mockLoadTokens.mockResolvedValue(VALID_TOKENS);
