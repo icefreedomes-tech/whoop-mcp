@@ -37,8 +37,10 @@ import {
 import {
   isCurrentCycle,
   joinByCycle,
+  keepCurrent,
   type CycleDay,
   type CycleRecord,
+  type RecordSources,
   type RecoveryRecord,
   type SleepRecord,
   type WorkoutRecord,
@@ -159,18 +161,11 @@ async function loadLatest<T>(
   }
 }
 
-interface Sources {
-  recovery: AnalyticsSource<RecoveryRecord>;
-  sleep: AnalyticsSource<SleepRecord>;
-  cycle: AnalyticsSource<CycleRecord>;
-  workout: AnalyticsSource<WorkoutRecord>;
-}
-
 /**
  * Cycles and sleeps are read whatever their scores hold: a broken score is
  * reported when its record is chosen, and an older record never replaces it.
  */
-async function loadSources(client: WhoopClient): Promise<Sources> {
+async function loadSources(client: WhoopClient): Promise<RecordSources> {
   const [recovery, sleep, cycle, workout] = await Promise.all([
     loadLatest(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, recoveryRecordSchema),
     loadLatest(client, ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema.omit({ score: true })),
@@ -184,11 +179,6 @@ async function loadSources(client: WhoopClient): Promise<Sources> {
 // Choosing
 // ---------------------------------------------------------------------------
 
-function hasEnded(record: { start: string; end: string }, now: Date): boolean {
-  const end = Date.parse(record.end);
-  return end <= now.getTime() && end > Date.parse(record.start);
-}
-
 interface RecordedDays {
   /** What day it is, by the offset of the latest record. */
   today: string;
@@ -196,12 +186,14 @@ interface RecordedDays {
   days: CycleDay[];
 }
 
-function recordedDays({ recovery, sleep, cycle, workout }: Sources, now: Date): RecordedDays {
+function recordedDays(sources: RecordSources, now: Date): RecordedDays {
+  keepCurrent(sources, now);
+  const { recovery, sleep, cycle, workout } = sources;
   const records = {
-    cycles: cycle.records.filter(({ start }) => Date.parse(start) <= now.getTime()),
-    sleeps: sleep.records.filter((record) => hasEnded(record, now)),
+    cycles: cycle.records,
+    sleeps: sleep.records,
     recoveries: recovery.records,
-    workouts: workout.records.filter((record) => hasEnded(record, now)),
+    workouts: workout.records,
   };
   // The latest night is on the first page, so unread older pages do not matter.
   const sleepsComplete = completeSource({ ...sleep.quality, truncated: false });
@@ -234,7 +226,7 @@ function cyclesWithoutRecovery(recorded: RecordedDays): number[] {
  */
 async function addRecoveries(
   client: WhoopClient,
-  { records, quality }: Sources["recovery"],
+  { records, quality }: RecordSources["recovery"],
   cycleIds: number[]
 ): Promise<void> {
   await Promise.all(
@@ -261,7 +253,7 @@ async function addRecoveries(
 /** The recorded days, with every recovery that is about to be shown. */
 async function completeDays(
   client: WhoopClient,
-  sources: Sources,
+  sources: RecordSources,
   now: Date
 ): Promise<RecordedDays> {
   const recorded = recordedDays(sources, now);
@@ -272,10 +264,8 @@ async function completeDays(
   return recordedDays(sources, now);
 }
 
-function latestWorkout(workouts: WorkoutRecord[], now: Date): WorkoutRecord | undefined {
-  return workouts
-    .filter((record) => hasEnded(record, now))
-    .sort((left, right) => Date.parse(right.start) - Date.parse(left.start))[0];
+function latestWorkout(workouts: WorkoutRecord[]): WorkoutRecord | undefined {
+  return [...workouts].sort((left, right) => Date.parse(right.start) - Date.parse(left.start))[0];
 }
 
 interface Scorable {
@@ -364,7 +354,7 @@ function sleepSection(record: SleepRecord | undefined): TodaySleep {
 }
 
 /** A night before today, judged like today's, without a word about today's sources. */
-function nightSection(night: CycleDay | undefined, sources: Sources): RecordedNight {
+function nightSection(night: CycleDay | undefined, sources: RecordSources): RecordedNight {
   if (!night) return null;
   const quality = structuredClone({
     recovery: sources.recovery.quality,
@@ -479,11 +469,7 @@ export async function getToday(
     recovery.quality,
     earlier?.recovery !== undefined
   );
-  const workoutNow = settle(
-    latestWorkout(workout.records, now),
-    workoutRecordSchema,
-    workout.quality
-  );
+  const workoutNow = settle(latestWorkout(workout.records), workoutRecordSchema, workout.quality);
 
   const sections = {
     recovery: recoverySection(recoveryNow),

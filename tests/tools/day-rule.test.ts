@@ -5,9 +5,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WhoopClient } from "../../src/api/client.js";
+import { comparePeriods } from "../../src/tools/compare-periods.js";
 import { getBaselines } from "../../src/tools/get-baselines.js";
+import { getCalendar } from "../../src/tools/get-calendar.js";
 import { getDailyMetrics } from "../../src/tools/get-daily-metrics.js";
 import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
+import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
   bandOffWorld,
@@ -74,6 +78,31 @@ describe("get_sleep_debt nights", () => {
       "2026-04-10",
       "2026-04-09",
     ]);
+  });
+});
+
+describe("a period that has not come", () => {
+  const FUTURE = "2026-05-01";
+
+  it.each<[string, (client: WhoopClient) => Promise<unknown>]>([
+    ["get_calendar", (client) => getCalendar(client, { start: FUTURE })],
+    ["get_daily_metrics", (client) => getDailyMetrics(client, { start: FUTURE })],
+    ["get_sleep_debt", (client) => getSleepDebt(client, { start: FUTURE })],
+    ["get_weekly_summary", (client) => getWeeklySummary(client, { week_start: FUTURE })],
+    [
+      "compare_periods",
+      (client) =>
+        comparePeriods(client, {
+          period_a_start: "2026-04-06",
+          period_a_end: "2026-04-12",
+          period_b_start: FUTURE,
+          period_b_end: "2026-05-07",
+        }),
+    ],
+  ])("is refused in the same words by %s", async (_, ask) => {
+    await expect(ask(createFakeWhoop(regularWorld()))).rejects.toThrow(
+      "The period starts on 2026-05-01, which has not come yet."
+    );
   });
 });
 

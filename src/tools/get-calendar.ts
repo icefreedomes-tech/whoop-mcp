@@ -64,10 +64,9 @@ const DEFAULT_DAYS = 7;
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Every date of the range, oldest first; none when it starts after today. */
+/** Every date of the range, oldest first. */
 function datesOf({ start, end }: DayRange): string[] {
-  const length = Math.max(0, daysFrom(start, end) + 1);
-  return Array.from({ length }, (_, index) => addDays(start, index));
+  return Array.from({ length: daysFrom(start, end) + 1 }, (_, index) => addDays(start, index));
 }
 
 function calendarDay(date: string, day: HistoryDay | undefined): CalendarDay {
@@ -117,11 +116,7 @@ export async function getCalendar(
   const grid = dates.map((date) => calendarDay(date, byDate.get(date)));
 
   return {
-    period: {
-      start: history.range.start,
-      end: dates.at(-1) ?? history.range.start,
-      days: dates.length,
-    },
+    period: { ...history.range, days: dates.length },
     days: start ? grid : grid.reverse(),
     averages: {
       recovery: average(recorded, "recovery_score"),

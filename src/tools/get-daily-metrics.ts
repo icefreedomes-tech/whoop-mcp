@@ -184,9 +184,7 @@ export async function getDailyMetrics(
   // Treat old, never-closed records as stale rather than assuming permanent freshness.
   const latest = history.days[0];
   const active =
-    !start && latest?.cycle && latest.cycle.end == null && isCurrentCycle(latest.cycle, now)
-      ? latest.values
-      : undefined;
+    !start && latest?.cycle && isCurrentCycle(latest.cycle, now) ? latest.values : undefined;
   if (
     !start &&
     !active &&

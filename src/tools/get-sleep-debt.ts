@@ -152,7 +152,7 @@ function debtEvidence(
 /**
  * Nightly sleep deficits over local days, today included.
  *
- * @throws WHOOP's error when sleeps cannot be read, RangeError for a future start
+ * @throws WHOOP's error when sleeps cannot be read, InvalidDateExpression for a future start
  */
 export async function getSleepDebt(
   client: WhoopClient,
@@ -168,8 +168,6 @@ export async function getSleepDebt(
     },
     now
   );
-  if (history.range.start > history.today)
-    throw new RangeError("Sleep window must begin before the evaluation time.");
 
   const scored = scoredNights(history);
   const used = scored.filter(({ score }) => neededMilli(score) >= 0);

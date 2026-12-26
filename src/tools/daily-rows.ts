@@ -16,7 +16,7 @@ import type {
   sleepRecordSchema,
   workoutRecordSchema,
 } from "../api/record-schemas.js";
-import { DAY_MS, HOUR_MS, localDay } from "./analytics-utils.js";
+import { DAY_MS, exclude, HOUR_MS, localDay, type AnalyticsSource } from "./analytics-utils.js";
 
 export type CycleRecord = z.infer<typeof cycleRecordSchema>;
 export type SleepRecord = z.infer<typeof sleepRecordSchema>;
@@ -29,6 +29,14 @@ export interface WhoopRecords {
   sleeps: SleepRecord[];
   recoveries: RecoveryRecord[];
   workouts: WorkoutRecord[];
+}
+
+/** The four collections as they were read, each with its quality. */
+export interface RecordSources {
+  cycle: AnalyticsSource<CycleRecord>;
+  sleep: AnalyticsSource<SleepRecord>;
+  recovery: AnalyticsSource<RecoveryRecord>;
+  workout: AnalyticsSource<WorkoutRecord>;
 }
 
 export interface CycleDay {
@@ -71,8 +79,7 @@ function estimatedDay(
  */
 export function isCurrentCycle(cycle: { start: string; end?: string | null }, now: Date): boolean {
   const age = now.getTime() - Date.parse(cycle.start);
-  const over = cycle.end != null && Date.parse(cycle.end) <= now.getTime();
-  return !over && age >= 0 && age <= 2 * DAY_MS;
+  return cycle.end == null && age >= 0 && age <= 2 * DAY_MS;
 }
 
 /** Each record once, in its latest version: WHOOP can serve two while it is rescoring. */
@@ -87,6 +94,38 @@ function latestVersions<T extends { updated_at: string }, K>(
       latest.set(keyOf(record), record);
   }
   return latest;
+}
+
+/** Keep one version of each record that has happened, and count the others as excluded. */
+function keepPast<T extends { updated_at: string }>(
+  { records, quality }: AnalyticsSource<T>,
+  keyOf: (record: T) => unknown,
+  happened: (record: T) => boolean
+): T[] {
+  const versions = [...latestVersions(records, keyOf).values()];
+  const past = versions.filter(happened);
+  exclude(quality, "future", versions.length - past.length);
+  return past;
+}
+
+/**
+ * Reduce what was read to what holds now: each record once, in its latest
+ * version, and nothing from the future. A cycle whose end is still to come is
+ * an open one. Every tool starts from here, so none counts a record another
+ * leaves out.
+ */
+export function keepCurrent(sources: RecordSources, now: Date): void {
+  const { cycle, sleep, recovery, workout } = sources;
+  const past = (timestamp: string): boolean => Date.parse(timestamp) <= now.getTime();
+  const isOver = (record: { end: string }): boolean => past(record.end);
+  cycle.records = keepPast(
+    cycle,
+    ({ id }) => id,
+    ({ start }) => past(start)
+  ).map((record) => (record.end && !past(record.end) ? { ...record, end: null } : record));
+  sleep.records = keepPast(sleep, ({ id }) => id, isOver);
+  workout.records = keepPast(workout, ({ id }) => id, isOver);
+  recovery.records = [...latestVersions(recovery.records, ({ cycle_id }) => cycle_id).values()];
 }
 
 function groupByCycle(sleeps: Iterable<SleepRecord>): Map<number, SleepRecord[]> {
@@ -113,18 +152,18 @@ function workoutsDuring(
 }
 
 /**
- * Group records by the cycle they belong to, newest cycle first. A cycle whose
- * own record is missing is still a day if its main sleep was read.
+ * Group current records (see keepCurrent) by the cycle they belong to, newest
+ * cycle first. A cycle whose own record is missing is still a day if its main
+ * sleep was read.
  *
  * @param now - Upper bound for the still-open cycle when assigning workouts.
  * @param sleepsComplete - False when sleeps could not all be read. A recovery
  *   must name one of its cycle's sleeps; only then its cycle id is enough.
  */
 export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: boolean): CycleDay[] {
-  const cycles = latestVersions(records.cycles, (cycle) => cycle.id);
-  const sleeps = groupByCycle(latestVersions(records.sleeps, (sleep) => sleep.id).values());
-  const recoveries = latestVersions(records.recoveries, (recovery) => recovery.cycle_id);
-  const workouts = [...latestVersions(records.workouts, (workout) => workout.id).values()];
+  const cycles = new Map(records.cycles.map((cycle) => [cycle.id, cycle]));
+  const sleeps = groupByCycle(records.sleeps);
+  const recoveries = new Map(records.recoveries.map((recovery) => [recovery.cycle_id, recovery]));
 
   const days: Array<CycleDay & { start: number }> = [];
   for (const cycleId of new Set([...cycles.keys(), ...sleeps.keys()])) {
@@ -149,7 +188,7 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
       sleep,
       naps: own.filter((record) => record.nap),
       recovery,
-      workouts: workoutsDuring(cycle, workouts, now),
+      workouts: workoutsDuring(cycle, records.workouts, now),
     });
   }
   return days.sort((left, right) => right.start - left.start).map(({ start: _, ...day }) => day);
