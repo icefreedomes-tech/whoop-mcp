@@ -149,6 +149,65 @@ describe("MCP Prompts", () => {
     }
   });
 
+  /** The text of a prompt and the steps in which it names its tools. */
+  async function stepsOf(name: string, args?: Record<string, string>): Promise<[string, string[]]> {
+    const { messages } = await client.getPrompt({ name, arguments: args });
+    const text = (messages[0]!.content as { text: string }).text;
+    return [text, text.split("\n").filter((line) => /^\d+\. \*\*/.test(line))];
+  }
+
+  // A calendar week, a page of ten records and a trend of thirty days are three different windows.
+  it.each([
+    ["weekly_health_review", { days: "14" }, "14"],
+    ["weekly_health_review", undefined, "7"],
+    ["sleep_analysis", undefined, "14"],
+    ["workout_recap", undefined, "14"],
+  ])("%s asks every tool for the same days: %j", async (name, args, days) => {
+    const [text, steps] = await stepsOf(name, args);
+
+    for (const step of steps) expect(step).toMatch(new RegExp(`days ${days}\\b|last ${days} days`));
+    expect(text).not.toContain("get_weekly_summary");
+  });
+
+  it.each(["weekly_health_review", "sleep_analysis", "workout_recap"])(
+    "%s reads every page of the records it asks for",
+    async (name) => {
+      const [, steps] = await stepsOf(name);
+
+      for (const step of steps.filter((line) => /_collection\*\*/.test(line))) {
+        expect(step).toContain("limit 25");
+        expect(step).toMatch(/next_token.*nextToken/);
+      }
+    }
+  );
+
+  it("name what can be incomplete", async () => {
+    for (const name of ["weekly_health_review", "sleep_analysis", "workout_recap"]) {
+      const [text] = await stepsOf(name);
+      expect(text, name).toMatch(/warnings/);
+    }
+  });
+
+  it("weekly_health_review asks for no trend over fewer days than get_trend takes", async () => {
+    const { tools } = await client.listTools();
+    const trend = tools.find((tool) => tool.name === "get_trend")!;
+    const { minimum } = trend.inputSchema.properties!["days"] as { minimum: number };
+
+    const [short] = await stepsOf("weekly_health_review", { days: String(minimum - 1) });
+    const [week] = await stepsOf("weekly_health_review", { days: String(minimum) });
+
+    expect(short).not.toContain("get_trend");
+    expect(week).toContain("get_trend");
+  });
+
+  it("workout_recap asks for the recovery it speaks of, and draws no cause from it", async () => {
+    const [text, steps] = await stepsOf("workout_recap");
+
+    expect(steps.some((step) => /get_trend\*\*.*recovery/.test(step))).toBe(true);
+    expect(text).not.toContain("sustainable");
+    expect(text).toContain("does not show that one caused the other");
+  });
+
   it("prompt messages contain relevant tool/resource references", async () => {
     const result = await client.getPrompt({ name: "weekly_health_review", arguments: {} });
     const text = JSON.stringify(result.messages);
