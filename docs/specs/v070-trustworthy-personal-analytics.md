@@ -50,6 +50,10 @@ the [changelog](../../CHANGELOG.md) says why.
   is none, whatever a rounding error says. A value that repeats has no deviation.
 - An interval that ends no later than it starts, a recovery from the future and a version of a
   record written in the future are left out and counted in `data_quality`.
+- A record that breaks WHOOP's format costs its own day only. A sleep whose measurements are
+  broken stays the night of its day, without figures, so that no shorter rest passes for it. Of
+  any other, what tells its cycle is kept, and only the counts of that cycle are unknown. All
+  are unknown when nothing tells it. `data_quality` counts it where its day is shown.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or
   scored workouts.
 
