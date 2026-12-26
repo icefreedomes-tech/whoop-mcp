@@ -135,33 +135,33 @@ describe("resolveDateExpression", () => {
   // "last N days"
   // -------------------------------------------------------------------------
 
-  it('resolves "last 7 days" to 7-day range ending now', () => {
+  it('resolves "last 7 days" to seven dates, today included', () => {
     const result = resolveDateExpression("last 7 days");
-    expect(result.start).toBe("2026-03-08T00:00:00.000Z");
+    expect(result.start).toBe("2026-03-09T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
-  it('resolves "last 1 days" to single day range', () => {
+  it('resolves "last 1 days" to today', () => {
     const result = resolveDateExpression("last 1 days");
-    expect(result.start).toBe("2026-03-14T00:00:00.000Z");
+    expect(result.start).toBe("2026-03-15T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
-  it('resolves "last 1 day" (singular) to single day range', () => {
+  it('resolves "last 1 day" (singular) to today', () => {
     const result = resolveDateExpression("last 1 day");
-    expect(result.start).toBe("2026-03-14T00:00:00.000Z");
+    expect(result.start).toBe("2026-03-15T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
   it('resolves "Last 30 Days" (case-insensitive)', () => {
     const result = resolveDateExpression("Last 30 Days");
-    expect(result.start).toBe("2026-02-13T00:00:00.000Z");
+    expect(result.start).toBe("2026-02-14T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
   it('resolves "last 365 days" (maximum allowed)', () => {
     const result = resolveDateExpression("last 365 days");
-    expect(result.start).toBe("2025-03-15T00:00:00.000Z");
+    expect(result.start).toBe("2025-03-16T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
@@ -251,8 +251,8 @@ describe("resolveDateExpression", () => {
   it('"last 365 days" starting from Feb 29 leap year works', () => {
     vi.setSystemTime(new Date("2024-02-29T12:00:00.000Z"));
     const result = resolveDateExpression("last 365 days");
-    // 365 days before 2024-02-29 is 2023-03-01
-    expect(result.start).toBe("2023-03-01T00:00:00.000Z");
+    // The 365th date back from 2024-02-29, itself the first, is 2023-03-02
+    expect(result.start).toBe("2023-03-02T00:00:00.000Z");
     expect(result.end).toBe("2024-02-29T23:59:59.999Z");
   });
 
@@ -260,28 +260,29 @@ describe("resolveDateExpression", () => {
   // "last N weeks"
   // -------------------------------------------------------------------------
 
-  it('resolves "last 2 weeks" to 14 days back from now', () => {
+  it('resolves "last 2 weeks" to fourteen dates, today included', () => {
     const result = resolveDateExpression("last 2 weeks");
-    expect(result.start).toBe("2026-03-01T00:00:00.000Z");
+    expect(result).toEqual(resolveDateExpression("last 14 days"));
+    expect(result.start).toBe("2026-03-02T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
   it('resolves "last 1 week" (singular)', () => {
     const result = resolveDateExpression("last 1 week");
-    expect(result.start).toBe("2026-03-08T00:00:00.000Z");
+    expect(result.start).toBe("2026-03-09T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
   it('resolves "Last 4 Weeks" (case-insensitive)', () => {
     const result = resolveDateExpression("Last 4 Weeks");
-    expect(result.start).toBe("2026-02-15T00:00:00.000Z");
+    expect(result.start).toBe("2026-02-16T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 
   it('resolves "last 52 weeks" (maximum)', () => {
     const result = resolveDateExpression("last 52 weeks");
-    // 52 * 7 = 364 days back from 2026-03-15
-    expect(result.start).toBe("2025-03-16T00:00:00.000Z");
+    // 52 * 7 = 364 dates, the last of them 2026-03-15
+    expect(result.start).toBe("2025-03-17T00:00:00.000Z");
     expect(result.end).toBe("2026-03-15T23:59:59.999Z");
   });
 

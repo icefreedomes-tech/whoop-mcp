@@ -98,6 +98,12 @@ function endOfDayUTC(date: Date): string {
   return d.toISOString();
 }
 
+/** Start of the first of so many dates that end with the given one, which counts as well */
+function startOfDatesUTC(last: Date, dates: number): string {
+  const first = Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate() - dates + 1);
+  return new Date(first).toISOString();
+}
+
 /** Get the Monday of the week containing the given date (ISO week) */
 function getMondayUTC(date: Date): Date {
   const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -125,9 +131,9 @@ function lastDayOfMonthUTC(year: number, month: number): Date {
  * - ISO 8601 strings (pass-through)
  * - "today"
  * - "yesterday"
- * - "last N days" (1 ≤ N ≤ 365)
- * - "last N weeks" (1 ≤ N ≤ 52)
- * - "last N months" (1 ≤ N ≤ 12)
+ * - "last N days" (1 ≤ N ≤ 365): N dates, today the last of them, as in the analytical tools
+ * - "last N weeks" (1 ≤ N ≤ 52): the same as "last 7N days"
+ * - "last N months" (1 ≤ N ≤ 12): from the same day of the month N months ago to today
  * - "this week" (Monday to today)
  * - "last week" (previous Monday to Sunday)
  * - "this month" (1st to today)
@@ -200,8 +206,7 @@ export function resolveDateExpression(expression: string, now: Date = new Date()
     if (n > MAX_LAST_N_DAYS) {
       throw new InvalidDateExpression(`Day count ${n} exceeds maximum of ${MAX_LAST_N_DAYS} days.`);
     }
-    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - n));
-    return { start: startOfDayUTC(start), end: endOfDayUTC(now) };
+    return { start: startOfDatesUTC(now, n), end: endOfDayUTC(now) };
   }
 
   // "this week"
@@ -249,10 +254,7 @@ export function resolveDateExpression(expression: string, now: Date = new Date()
         `Week count ${n} exceeds maximum of ${MAX_LAST_N_WEEKS} weeks.`
       );
     }
-    const start = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - n * 7)
-    );
-    return { start: startOfDayUTC(start), end: endOfDayUTC(now) };
+    return { start: startOfDatesUTC(now, n * 7), end: endOfDayUTC(now) };
   }
 
   // "last N months"
