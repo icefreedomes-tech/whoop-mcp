@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A refresh token is sent to WHOOP once, also after a crash. `tokens.sent` notes it before the request, as a digest. When the connection breaks or a gateway answers for WHOOP, nobody knows whether it was used: the server asks for a new sign-in and does not send it again. A request that never left is repeated as before.
 - A late write never replaces the tokens of a newer sign-in. A process whose disk had failed wrote its older tokens over them.
 - Errors and logs name the OAuth error of WHOOP by its standard name only. The free text of the answer was repeated in both.
+- A redirect URI at `[::1]` gets its answer. The server that waits for it listened at `127.0.0.1` only.
 - The token directory gets `0700` also when it was there before, such as a mounted volume.
 - A night whose sleep cannot be read is dated by the time its recovery was written, and `get_today` calls that day an estimate. Twelve hours after the start of a cycle could be the next day.
 - Every tool tells today by the same records, counts a record that came in two versions once, and leaves out records and ends of cycles from the future.

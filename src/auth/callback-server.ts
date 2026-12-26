@@ -55,6 +55,15 @@ export function callbackPort(redirectUri: string, env: NodeJS.ProcessEnv = proce
 }
 
 /**
+ * The address to listen on: that of `CALLBACK_HOST`, else the one a browser
+ * calls. It finds 127.0.0.1 for "localhost" as well, but not for "[::1]".
+ */
+export function callbackHost(redirectUri: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.CALLBACK_HOST) return env.CALLBACK_HOST;
+  return URL.parse(redirectUri)?.hostname === "[::1]" ? "::1" : DEFAULT_CALLBACK_HOST;
+}
+
+/**
  * Refuses settings with which nobody could sign in to WHOOP. A server that has
  * its tokens would otherwise only say so when it needs a new sign-in.
  */
@@ -68,7 +77,7 @@ export interface CallbackServerOptions {
   /** Port to listen on, see {@link callbackPort}. */
   port: number;
   /**
-   * Address to bind. Default: `CALLBACK_HOST` env var, else 127.0.0.1.
+   * Address to bind, see {@link callbackHost}. Default: 127.0.0.1.
    * Cloud deployments must bind 0.0.0.0 to be reachable through a proxy.
    */
   host?: string;
@@ -178,7 +187,7 @@ function readCallback(params: URLSearchParams, expectedState: string): CallbackA
  */
 export function startCallbackServer(options: CallbackServerOptions): CallbackServerHandle {
   const requestedPort = options.port;
-  const host = options.host ?? process.env.CALLBACK_HOST ?? DEFAULT_CALLBACK_HOST;
+  const host = options.host ?? DEFAULT_CALLBACK_HOST;
   const timeoutMs = options.timeoutMs ?? parseCallbackTimeout(process.env);
 
   let resolvedPort = requestedPort;

@@ -800,16 +800,16 @@ describe("authenticate", () => {
     expect(body.get("code_verifier")).toBeTruthy();
   });
 
-  it("waits for the callback at the port of the redirect URI", async () => {
+  it("waits for the callback at the address and port of the redirect URI", async () => {
     mockLoadTokens.mockResolvedValue(null);
     mockStartCallbackServer.mockReturnValueOnce({ result: Promise.resolve({ code: "code" }) });
     mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(MOCK_TOKEN_RESPONSE) });
     vi.spyOn(process.stderr, "write").mockReturnValue(true);
     vi.spyOn(console, "error").mockReturnValue(undefined);
 
-    await authenticate({ ...TEST_CONFIG, redirectUri: "http://localhost:4567/callback" });
+    await authenticate({ ...TEST_CONFIG, redirectUri: "http://[::1]:4567/callback" });
 
-    expect(mockStartCallbackServer.mock.calls[0]![0]).toMatchObject({ port: 4567 });
+    expect(mockStartCallbackServer.mock.calls[0]![0]).toMatchObject({ port: 4567, host: "::1" });
   });
 
   it("falls back to full OAuth flow when refresh fails", async () => {

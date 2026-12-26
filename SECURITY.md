@@ -38,7 +38,7 @@ This is a personal open-source project. Reports are read and answered as soon as
 
 - Uses Authorization Code flow with a `state` parameter for CSRF protection.
 - Uses PKCE (`S256`) with per-login `code_verifier` / `code_challenge` values.
-- The callback server binds to `127.0.0.1`. Only an explicit `CALLBACK_HOST` changes that, for a first sign-in in a container or behind a proxy.
+- The callback server binds to `127.0.0.1`, or to `::1` when the redirect URI names that address. Only an explicit `CALLBACK_HOST` changes that, for a first sign-in in a container or behind a proxy.
 - Only an answer with the `state` of this sign-in ends the wait for the callback: the code or a refusal of WHOOP. Any other request gets 400, and the wait goes on until its timeout. The callback server then shuts down at once.
 - All HTML responses in the callback server escape user-controlled parameters to prevent reflected XSS.
 - The browser is opened via `spawn` with an argument array and without a shell, on Windows too.
