@@ -129,6 +129,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_baselines` names the days it was asked for. It named the first and the last measured one, so in aggregate mode a short history gave away the date of a single measurement.
 - A sleep, workout or cycle that ends no later than it starts is left out and counted as invalid. A recovery from the future, and a version of a record written in the future, are left out and counted as well.
 - A cycle whose sleep cannot be read has one date in every tool. `get_trend` of strain and steps did not read the recovery that dates such a cycle, so after a day of sleep it could stand a day later than in `get_calendar`.
+- `get_daily_metrics` counts the workouts of `current_cycle` in `data_quality`. They were shown, and the source was called missing.
 
 ## [0.7.0] - 2026-09-10
 

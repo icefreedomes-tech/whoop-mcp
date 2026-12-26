@@ -416,7 +416,9 @@ function assessedSources(
     sources.recovery,
     chosen.map((day) => day.recovery)
   );
-  tally(sources.workout, workoutsInRange(history));
+  // A day on show outside the range brings its workouts along.
+  const workouts = [...(listed ?? []).flatMap((day) => day.workouts), ...workoutsInRange(history)];
+  tally(sources.workout, [...new Map(workouts.map((record) => [record.id, record])).values()]);
   return sources;
 }
 
