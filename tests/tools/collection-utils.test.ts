@@ -7,6 +7,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { buildCollectionQuery } from "../../src/tools/collection-utils.js";
+import { getCycleCollection } from "../../src/tools/get-cycle.js";
+import { createFakeWhoop } from "../helpers/fake-whoop.js";
+import { regularWorld } from "../helpers/golden-worlds.js";
 
 describe("buildCollectionQuery", () => {
   it("returns empty string when no params are set", () => {
@@ -125,10 +128,28 @@ describe("buildCollectionQuery", () => {
       expect(params.get("start")).toBe("2026-05-28T00:00:00.000Z");
     });
 
-    it("resolves 'today' in end to ISO 8601 end-of-day", () => {
-      const query = buildCollectionQuery({ end: "today" });
-      const params = new URLSearchParams(query.slice(1));
-      expect(params.get("end")).toBe("2026-05-28T23:59:59.999Z");
+    // WHOOP leaves out the moment given as end, so a whole day ends with the next one
+    it.each([
+      ["today", "2026-05-29T00:00:00.000Z"],
+      ["yesterday", "2026-05-28T00:00:00.000Z"],
+      ["2026-04-30", "2026-05-01T00:00:00.000Z"],
+      ["2026-12-31", "2027-01-01T00:00:00.000Z"],
+      ["2024-02", "2024-03-01T00:00:00.000Z"],
+      ["last week", "2026-05-25T00:00:00.000Z"],
+      ["last year", "2026-01-01T00:00:00.000Z"],
+    ])("ends '%s' with the first moment of the next day", (end, sent) => {
+      const params = new URLSearchParams(buildCollectionQuery({ end }).slice(1));
+      expect(params.get("end")).toBe(sent);
+    });
+
+    it.each([
+      ["2026-05-27T23:59:59.999Z", "2026-05-27T23:59:59.999Z"],
+      ["2026-05-27T23:59:59", "2026-05-27T23:59:59Z"],
+      ["2026-05-27T00:00:00.000Z", "2026-05-27T00:00:00.000Z"],
+      ["2026-05-27T00:00+02:00", "2026-05-27T00:00:00+02:00"],
+    ])("ends at the very time %s when one is given", (end, sent) => {
+      const params = new URLSearchParams(buildCollectionQuery({ end }).slice(1));
+      expect(params.get("end")).toBe(sent);
     });
 
     it("resolves 'last 7 days' in start to the first of seven dates", () => {
@@ -148,5 +169,26 @@ describe("buildCollectionQuery", () => {
         "Unrecognized date expression"
       );
     });
+  });
+});
+
+describe("a date as the end of a collection", () => {
+  /** A cycle that begins in the last millisecond of the 13th and one that begins right after it. */
+  const world = { ...regularWorld() };
+  const [last, next] = ["2026-04-13T23:59:59.999Z", "2026-04-14T00:00:00.000Z"].map(
+    (start, index) => ({ ...world.cycles[0]!, id: -1 - index, start, end: null })
+  );
+  const starts = async (end: string): Promise<string[]> => {
+    const client = createFakeWhoop({ ...world, cycles: [next!, last!] });
+    const { records } = await getCycleCollection(client, { end });
+    return records.map((record) => record.start);
+  };
+
+  it("takes in the whole of that date and nothing of the next", async () => {
+    expect(await starts("2026-04-13")).toEqual([last!.start]);
+  });
+
+  it("is not the same as its last millisecond, which WHOOP leaves out", async () => {
+    expect(await starts("2026-04-13T23:59:59.999Z")).toEqual([]);
   });
 });
