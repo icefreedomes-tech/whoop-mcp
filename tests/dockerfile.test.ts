@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { WHOOP_REDIRECT_URI } from "../src/api/endpoints.js";
+import { callbackHost, callbackPort } from "../src/auth/callback-server.js";
 import { parsePort } from "../src/config.js";
 
 const dockerfile = readFileSync("Dockerfile", "utf-8").replace(/\r?\n/g, "\n");
@@ -24,6 +26,19 @@ describe("Dockerfile", () => {
     expect(presets()).toMatchObject({ MCP_TRANSPORT: "http", MCP_HOST: "0.0.0.0" });
     expect(parsePort({ ...presets(), PORT: "8080" })).toBe(8080);
     expect(parsePort(presets())).toBe(3000);
+  });
+
+  // Inside a container 127.0.0.1 is the container itself, so nothing mapped to it would arrive.
+  it("shows a command with which the first sign-in to WHOOP comes back into the container", () => {
+    const command = /^# Run: ((?:.*\\\n)+.*)$/m.exec(dockerfile)?.[1] ?? "";
+    const given = [...command.matchAll(/-e (\w+)=(\S+)/g)].map(([, name, value]) => [name, value]);
+    const env = { ...presets(), ...(Object.fromEntries(given) as Record<string, string>) };
+    const [, outside, inside] = /-p (?:[\d.]+:)?(\d+):(\d+)/.exec(command) ?? [];
+
+    expect(callbackHost(WHOOP_REDIRECT_URI, env)).toBe("0.0.0.0");
+    expect(callbackPort(WHOOP_REDIRECT_URI, env)).toBe(Number(inside));
+    expect(new URL(WHOOP_REDIRECT_URI).port).toBe(outside);
+    expect(command).toContain(":/home/node/.whoop-mcp");
   });
 
   describe("health check", () => {

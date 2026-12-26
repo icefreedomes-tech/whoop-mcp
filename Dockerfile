@@ -3,12 +3,16 @@
 # WHOOP MCP server — multi-stage production image.
 #
 # Build:  docker build -t whoop-mcp .
-# Run:    docker run --rm -p 3000:3000 \
-#           -e MCP_TRANSPORT=http \
+# Run:    docker run --rm -p 127.0.0.1:3000:3000 \
+#           -v whoop-mcp-data:/home/node/.whoop-mcp \
+#           -e CALLBACK_HOST=0.0.0.0 \
 #           -e MCP_AUTH_TOKEN=$(openssl rand -hex 32) \
 #           -e WHOOP_CLIENT_ID=... \
 #           -e WHOOP_CLIENT_SECRET=... \
 #           whoop-mcp
+#
+# The volume keeps the WHOOP sign-in, and CALLBACK_HOST lets the first one come
+# back into the container. For a server on the internet see README.md.
 #
 # Final image is ~120-150MB compressed; node:22-alpine base is ~55MB.
 # Built artifact contains only production deps + dist/ (no tests, no source).
