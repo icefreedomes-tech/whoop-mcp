@@ -312,7 +312,7 @@ describe("refreshAccessToken", () => {
     ["the token s3cr3t of 2026-04-14 is spent", "unknown error"],
     [424242, "unknown error"],
   ])("names the error %j as %s and leaves out what else WHOOP says", async (error, name) => {
-    const free = { error_description: "s3cr3t of Alex", error_uri: "https://s3cr3t.example" };
+    const free = { error_description: "s3cr3t of a member", error_uri: "https://s3cr3t.example" };
     for (const request of [refreshAccessToken, exchangeCodeForTokens]) {
       mockFetch.mockResolvedValueOnce(reply({ error, ...free }, 400));
       const said = String(await request("sent", TEST_CONFIG).catch((e: unknown) => e));
