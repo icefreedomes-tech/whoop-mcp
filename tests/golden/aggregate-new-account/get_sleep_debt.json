@@ -31,7 +31,7 @@
       "Records fetched include the days around the period; records used and exclusions do not.",
       "One recorded offset cannot reconstruct within-sleep DST changes.",
       "Deficit totals do not predict recovery or prescribe repayment.",
-      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, and answers for overlapping periods can be compared."
+      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, the figures of a few days taken together can give back the value of each, and answers for overlapping periods can be compared."
     ],
     "sources": {
       "cycle": {
