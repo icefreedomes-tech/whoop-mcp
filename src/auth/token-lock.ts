@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { open, readFile, stat, unlink } from "node:fs/promises";
+import { open, readFile, stat, unlink, type FileHandle } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { reasonOf, writePrivateFile } from "./private-file.js";
 
@@ -31,21 +31,24 @@ const MOST_FAILURES = 10;
 type Attempt = "taken" | "held" | "failed";
 
 async function create(path: string, id: string): Promise<Attempt> {
+  let file: FileHandle;
   try {
-    const file = await open(path, "wx", 0o600);
-    try {
-      await file.writeFile(id);
-    } finally {
-      await file.close();
-    }
-    return "taken";
+    file = await open(path, "wx", 0o600);
   } catch (error: unknown) {
     return reasonOf(error) === "EEXIST" ? "held" : "failed";
   }
+  try {
+    await file.writeFile(id).finally(() => file.close());
+    return "taken";
+  } catch {
+    // On a full disk the empty file stays, and everybody would wait for nobody
+    await unlink(path).catch(() => {});
+    return "failed";
+  }
 }
 
-async function isHeldBy(path: string, id: string): Promise<boolean> {
-  return (await readFile(path, "utf-8").catch(() => "")) === id;
+async function holderOf(path: string): Promise<string> {
+  return readFile(path, "utf-8").catch(() => "");
 }
 
 async function ageOf(path: string): Promise<number> {
@@ -62,17 +65,21 @@ async function takeOver(path: string, id: string): Promise<Attempt> {
     return "failed";
   }
   await sleep(TAKEOVER_MS);
-  return (await isHeldBy(path, id)) ? "taken" : "held";
+  return (await holderOf(path)) === id ? "taken" : "held";
 }
 
 /** Waits for the lock. Where none can be had the work goes on all the same, as before. */
 async function acquire(path: string, id: string): Promise<void> {
-  const since = performance.now();
+  // The wait counts for one holder: after a long one the next has only begun
+  let holder: string | undefined;
+  let since = 0;
   for (let failures = 0; failures < MOST_FAILURES; ) {
     let attempt = await create(path, id);
-    const waited = performance.now() - since;
-    if (attempt === "held" && Math.max(waited, await ageOf(path)) > ABANDONED_MS) {
-      attempt = await takeOver(path, id);
+    if (attempt === "held") {
+      const current = await holderOf(path);
+      if (current !== holder) [holder, since] = [current, performance.now()];
+      const held = Math.max(performance.now() - since, await ageOf(path));
+      if (held > ABANDONED_MS) attempt = await takeOver(path, id);
     }
     if (attempt === "taken") return;
     if (attempt === "failed") failures++;
@@ -87,6 +94,6 @@ export async function withLock<T>(path: string, work: () => Promise<T>): Promise
   try {
     return await work();
   } finally {
-    if (await isHeldBy(path, id)) await unlink(path).catch(() => {});
+    if ((await holderOf(path)) === id) await unlink(path).catch(() => {});
   }
 }

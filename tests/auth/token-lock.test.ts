@@ -1,9 +1,14 @@
-import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withLock } from "../../src/auth/token-lock.js";
+
+vi.mock("node:fs/promises", async (original) => {
+  const files = await original<typeof import("node:fs/promises")>();
+  return { ...files, open: vi.fn(files.open) };
+});
 
 describe("withLock", () => {
   let directory: string;
@@ -65,6 +70,44 @@ describe("withLock", () => {
     await rm(path);
     await waiting;
     expect(done).toBe(true);
+  });
+
+  it("counts its wait anew for each holder", async () => {
+    const clock = performance.now.bind(performance);
+    let ahead = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock() + ahead);
+    await writeFile(path, "of the first");
+    let done = false;
+    const waiting = withLock(path, async () => {
+      done = true;
+    });
+    await sleep(300);
+    ahead = 74_000;
+    await writeFile(path, "of the second, who has just begun");
+    await sleep(300);
+    ahead = 77_000;
+    await sleep(1_500);
+    expect(done).toBe(false);
+    ahead = 160_000;
+    await waiting;
+    expect(done).toBe(true);
+    now.mockRestore();
+  });
+
+  it("does not wait for a lock of its own that a full disk left empty", async () => {
+    const { open: openFile } =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(open).mockImplementation(async (...args) => {
+      const file = await openFile(...args);
+      file.writeFile = () => Promise.reject(Object.assign(new Error("full"), { code: "ENOSPC" }));
+      return file;
+    });
+    try {
+      await expect(withLock(path, async () => "done")).resolves.toBe("done");
+      expect(await readdir(directory)).toEqual([]);
+    } finally {
+      vi.mocked(open).mockImplementation(openFile);
+    }
   });
 
   it("leaves a lock alone that another process took over meanwhile", async () => {
