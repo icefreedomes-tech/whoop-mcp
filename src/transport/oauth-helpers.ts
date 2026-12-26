@@ -82,6 +82,13 @@ export function validatePublicUrl(publicUrl: string): URL {
   return parsed;
 }
 
+const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/** An address that a browser on the same computer calls itself, without a proxy. */
+export function isLoopback(url: URL): boolean {
+  return url.protocol === "http:" && LOOPBACK.has(url.hostname);
+}
+
 /**
  * Validate redirect_uri against the configured allowlist.
  * Performs exact string match — no normalization, no scheme/host rewriting.

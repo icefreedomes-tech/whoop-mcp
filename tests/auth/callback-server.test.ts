@@ -5,8 +5,32 @@
  */
 
 import http from "node:http";
-import { describe, it, expect } from "vitest";
-import { startCallbackServer } from "../../src/auth/callback-server.js";
+import { describe, it, expect, vi } from "vitest";
+import { callbackPort, startCallbackServer } from "../../src/auth/callback-server.js";
+
+describe("callbackPort", () => {
+  const hosted = "https://whoop.example/callback";
+  const everyAddress = { CALLBACK_HOST: "0.0.0.0" };
+  it.each([
+    ["the browser calls a local address itself", "http://localhost:3000/callback", {}, 3000],
+    ["another local port", "http://localhost:4567/callback", {}, 4567],
+    ["by number", "http://127.0.0.1:4567/callback", { MCP_PORT: "8080" }, 4567],
+    ["no port means 80", "http://localhost/callback", {}, 80],
+    ["a public address leads to the HTTP port", hosted, { MCP_PORT: "8080" }, 8080],
+    ["or to the one of the platform", hosted, { PORT: "7000" }, 7000],
+    ["or to the default one", hosted, {}, 3000],
+    ["TLS ends before the server", "https://localhost:8443/callback", { MCP_PORT: "8080" }, 8080],
+    ["a container maps its port", "http://localhost:8080/callback", everyAddress, 3000],
+  ])("%s", (_why, redirectUri, env, port) => {
+    expect(callbackPort(redirectUri, env)).toBe(port);
+  });
+  it.each(["localhost:3000/callback", "", "http://localhost:3000/other"])(
+    "refuses %j, to which no callback can come",
+    (redirectUri) => {
+      expect(() => callbackPort(redirectUri, {})).toThrow(/WHOOP_REDIRECT_URI/);
+    }
+  );
+});
 
 describe("startCallbackServer", () => {
   describe("happy path", () => {
@@ -42,6 +66,33 @@ describe("startCallbackServer", () => {
         code: "auth-code-xyz",
         state: expectedState,
       });
+    });
+
+    it("leaves the port and its open connections to the next server", async () => {
+      const handle = startCallbackServer({ port: 0, expectedState: "s", timeoutMs: 5_000 });
+      await vi.waitFor(() => expect(handle.port).not.toBe(0));
+      const address = `http://127.0.0.1:${handle.port}`;
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const status = (path: string): Promise<number | undefined> =>
+        new Promise((resolve, reject) => {
+          http
+            .get(address + path, { agent }, (res) => {
+              res.resume();
+              res.on("end", () => resolve(res.statusCode));
+            })
+            .on("error", reject);
+        });
+
+      expect(await status("/callback?code=c&state=s")).toBe(200);
+      await handle.result;
+      const next = http.createServer((_req, res) => res.end());
+      await new Promise<void>((resolve) => next.listen(handle.port, "127.0.0.1", resolve));
+      try {
+        expect(await status("/health")).toBe(200);
+      } finally {
+        agent.destroy();
+        next.close();
+      }
     });
 
     it("shuts down the server after receiving the callback", async () => {

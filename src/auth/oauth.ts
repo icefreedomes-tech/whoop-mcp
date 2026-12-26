@@ -10,7 +10,7 @@ import { createLogger, type Logger } from "../logging/logger.js";
 import type { OAuthTokens } from "./token-store.js";
 import { loadTokens, saveTokens, isTokenExpired } from "./token-store.js";
 import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
-import { startCallbackServer } from "./callback-server.js";
+import { callbackPort, startCallbackServer } from "./callback-server.js";
 import {
   WHOOP_AUTH_URL,
   WHOOP_TOKEN_URL,
@@ -38,8 +38,6 @@ export interface OAuthConfig {
   redirectUri?: string;
   /** Token storage directory. Default: ~/.whoop-mcp/ */
   tokenDir?: string;
-  /** Callback server port. Default: 3000 */
-  port?: number;
 }
 
 /** What a sign-in uses beside its settings; `setup` leaves both out. */
@@ -353,11 +351,10 @@ export async function authenticate(
 async function performOAuthFlow(config: OAuthConfig, keeper: TokenKeeper): Promise<string> {
   const state = randomBytes(16).toString("hex");
   const pkce = generatePkcePair();
-  const port = config.port ?? 3000;
 
   // Start the callback server before opening the browser
   const callbackHandle = startCallbackServer({
-    port,
+    port: callbackPort(config.redirectUri ?? WHOOP_REDIRECT_URI),
     expectedState: state,
   });
 

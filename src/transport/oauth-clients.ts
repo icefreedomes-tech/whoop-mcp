@@ -2,13 +2,13 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { InvalidClientMetadataError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { isLoopback } from "./oauth-helpers.js";
 
 type NewClient = Omit<OAuthClientInformationFull, "client_id" | "client_id_issued_at">;
 
 const PREFIX = "whoop-agent-v1";
 const MAX_ID_LENGTH = 4096;
 const MAX_NAME_LENGTH = 64;
-const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
 const payloadSchema = z.object({
   nonce: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
   redirectUris: z.array(z.string().max(512)).min(1).max(3),
@@ -29,10 +29,6 @@ function safeUrl(raw: string): URL | undefined {
   } catch {
     return undefined;
   }
-}
-
-function isLoopback(url: URL): boolean {
-  return url.protocol === "http:" && LOOPBACK.has(url.hostname);
 }
 
 /** Native callbacks may change only the ephemeral localhost port (RFC 8252). */

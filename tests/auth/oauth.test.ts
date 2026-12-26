@@ -692,7 +692,8 @@ vi.mock("../../src/auth/token-store.js", () => ({
   isTokenExpired: vi.fn(),
 }));
 
-vi.mock("../../src/auth/callback-server.js", () => ({
+vi.mock("../../src/auth/callback-server.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/auth/callback-server.js")>()),
   startCallbackServer: vi.fn(),
 }));
 
@@ -803,6 +804,18 @@ describe("authenticate", () => {
     const [, options] = mockFetch.mock.calls[0] as [string, RequestInit];
     const body = new URLSearchParams(options.body as string);
     expect(body.get("code_verifier")).toBeTruthy();
+  });
+
+  it("waits for the callback at the port of the redirect URI", async () => {
+    mockLoadTokens.mockResolvedValueOnce(null);
+    mockStartCallbackServer.mockReturnValueOnce({ result: Promise.resolve({ code: "code" }) });
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(MOCK_TOKEN_RESPONSE) });
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    await authenticate({ ...TEST_CONFIG, redirectUri: "http://localhost:4567/callback" });
+
+    expect(mockStartCallbackServer.mock.calls[0]![0]).toMatchObject({ port: 4567 });
   });
 
   it("falls back to full OAuth flow when refresh fails", async () => {

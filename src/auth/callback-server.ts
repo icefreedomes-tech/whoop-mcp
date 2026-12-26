@@ -8,6 +8,8 @@
 
 import { createServer, type Server } from "node:http";
 import { URL } from "node:url";
+import { parsePort } from "../config.js";
+import { isLoopback } from "../transport/oauth-helpers.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,10 +29,33 @@ export interface CallbackServerHandle {
   result: Promise<CallbackResult>;
 }
 
+const CALLBACK_PATH = "/callback";
+
+/** `CALLBACK_HOST` of a container, whose ports are mapped from outside. */
+const EVERY_ADDRESS = new Set(["0.0.0.0", "::"]);
+
+/**
+ * The port at which the callback arrives. A browser calls a local redirect URI
+ * itself. Through a proxy or into a container it comes to the port that is
+ * routed there, which is the one of the HTTP server.
+ */
+export function callbackPort(redirectUri: string, env: NodeJS.ProcessEnv = process.env): number {
+  const url = URL.parse(redirectUri);
+  const local = url !== null && isLoopback(url);
+  if (!/^https?:$/.test(url?.protocol ?? "") || (local && url.pathname !== CALLBACK_PATH)) {
+    throw new Error(
+      `Invalid WHOOP_REDIRECT_URI: "${redirectUri}". Use the address registered in your WHOOP app, ` +
+        `such as http://localhost:3000${CALLBACK_PATH}.`
+    );
+  }
+  if (!local || EVERY_ADDRESS.has(env.CALLBACK_HOST ?? "")) return parsePort(env);
+  return Number(url.port || 80);
+}
+
 /** Options for the callback server */
 export interface CallbackServerOptions {
-  /** Port to listen on. Default: 3000 */
-  port?: number;
+  /** Port to listen on, see {@link callbackPort}. */
+  port: number;
   /**
    * Address to bind. Default: `CALLBACK_HOST` env var, else 127.0.0.1.
    * Cloud deployments must bind 0.0.0.0 to be reachable through a proxy.
@@ -102,8 +127,10 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
 } as const;
 
+/** For the last answer: the next request of a proxy is for the server that follows on this port. */
 const HTML_RESPONSE_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
+  Connection: "close",
   ...SECURITY_HEADERS,
 } as const;
 
@@ -123,7 +150,7 @@ const HTML_RESPONSE_HEADERS = {
  * port-collision errors in environments with parallel processes.
  */
 export function startCallbackServer(options: CallbackServerOptions): CallbackServerHandle {
-  const requestedPort = options.port ?? 3000;
+  const requestedPort = options.port;
   const host = options.host ?? process.env.CALLBACK_HOST ?? DEFAULT_CALLBACK_HOST;
   const timeoutMs = options.timeoutMs ?? timeoutFromEnv();
 
@@ -134,11 +161,11 @@ export function startCallbackServer(options: CallbackServerOptions): CallbackSer
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const server: Server = createServer((req, res) => {
-      // Only handle GET /callback. Null for a target such as "//", which
+      // Only handle the callback path. Null for a target such as "//", which
       // `new URL` would throw on.
       const url = URL.parse(req.url ?? "/", `http://localhost:${resolvedPort}`);
 
-      if (url?.pathname !== "/callback") {
+      if (url?.pathname !== CALLBACK_PATH) {
         res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
         res.end("Not found");
         return;
