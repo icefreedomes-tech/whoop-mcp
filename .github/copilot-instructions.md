@@ -23,7 +23,7 @@ npm run dev         # Dev mode (tsx)
 - MCP tool names: `snake_case` (MCP convention)
 - Named exports only (no default exports)
 - Explicit return types on all exported functions
-- One tool per file — handler + Zod schema co-located
+- One tool per file; its input schema is registered in `src/server.ts`
 - Errors throw typed errors, never return error codes
 - Tests mirror `src/` structure in `tests/` directory
 

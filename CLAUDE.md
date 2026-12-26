@@ -13,7 +13,7 @@ An MCP (Model Context Protocol) server that wraps the WHOOP REST API, enabling A
 - **Formatter:** Prettier
 - **Build:** `tsc` (no bundler)
 - **Package Manager:** npm
-- **Runtime dependencies:** MCP SDK, Zod, Express, express-rate-limit and jose. Keep the dependency tree minimal.
+- **Runtime dependencies:** `@modelcontextprotocol/sdk`, `zod`, `express`, `express-rate-limit` and `jose`. Keep the dependency tree minimal.
 
 ## MCP OAuth compatibility
 
@@ -44,6 +44,7 @@ npm test -- --coverage  # Tests with coverage
 npm run lint         # Lint
 npm run lint:fix     # Lint + fix
 npm run format       # Format with Prettier
+npm run format:check # Check the formatting, as CI does
 npm run typecheck    # Type check (no emit)
 node dist/index.js   # Run MCP server (production)
 ```
@@ -51,6 +52,7 @@ node dist/index.js   # Run MCP server (production)
 ## Project Structure
 
 - `src/index.ts`: startup, authentication and transport selection.
+- `src/config.ts`: how environment variables are read; `doctor` asks the same functions, so a rule is never copied there.
 - `src/server.ts`: 20 tool registrations, five prompts and four resources; privacy policy.
 - `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet), private files and local callback.
 - `src/transport/`: stdio, HTTP, call queue, MCP sessions, bearer auth, OAuth connector, connections, DCR, device grants and JWT helpers.
@@ -76,128 +78,14 @@ wake dates unchanged and returns a recent open cycle outside a default date rang
 ### Patterns
 - Explicit return types on all exported functions
 - Zod for tool input validation (MCP SDK convention)
-- One tool per file — handler + schema co-located
+- One tool per file; its input schema is registered in `src/server.ts`
 - Functional style — no classes except where SDK requires
 - Named exports (no default exports)
 - Errors throw typed errors, never return error codes
+- Report through the logger, not `console.error`: hosting platforms show a plain line on stderr as an error. Plain lines are for what a person has to act on
 - Tests co-located in `tests/` directory mirroring `src/`
 
-### Example — Tool Implementation Pattern
-
-```typescript
-// src/tools/get-recovery.ts
-import { z } from "zod";
-import { WhoopClient } from "../api/client.js";
-import type { RecoveryCollection } from "../api/types.js";
-
-export const getRecoveryCollectionSchema = {
-  name: "get_recovery_collection",
-  description:
-    "Get recovery scores for a date range. Returns HRV, resting heart rate, SpO2, and skin temp.",
-  inputSchema: z.object({
-    start: z.string().optional().describe("ISO 8601 start time (inclusive)"),
-    end: z.string().optional().describe("ISO 8601 end time (exclusive)"),
-    limit: z.number().optional().describe("Max records (1-25). Default 10."),
-  }),
-};
-
-export async function getRecoveryCollection(
-  client: WhoopClient,
-  params: { start?: string; end?: string; limit?: number }
-): Promise<RecoveryCollection> {
-  const searchParams = new URLSearchParams();
-  if (params.start) searchParams.set("start", params.start);
-  if (params.end) searchParams.set("end", params.end);
-  if (params.limit) searchParams.set("limit", String(params.limit));
-  return client.get<RecoveryCollection>(`/v2/recovery?${searchParams.toString()}`);
-}
-```
-
-## Testing
-
-- **TDD:** Write tests before code (Prove-It pattern for bugs)
-- **Mock the WHOOP API:** Never hit the real API in tests. Use `vi.fn()` to mock `fetch`.
-- **Test hierarchy:** unit > integration > e2e (use the lowest level that captures the behavior)
-- **Coverage target:** >80% on `src/auth/` and `src/api/`, >70% overall
-- **Golden responses:** `tests/golden-responses.test.ts` compares the exact answer of every tool, asked of invented accounts, with `tests/golden/`. A restructuring must leave these files untouched. After a deliberate change of an answer run `npx vitest run tests/golden-responses.test.ts -u` and review the diff file by file; add a call there for every new tool
-- **Run `npm test` after every change**
-
-## WHOOP API Reference
-
-- **Base URL:** `https://api.prod.whoop.com/developer`
-- **OAuth Auth URL:** `https://api.prod.whoop.com/oauth/oauth2/auth`
-- **OAuth Token URL:** `https://api.prod.whoop.com/oauth/oauth2/token`
-- **Required Scopes:** `offline read:recovery read:cycles read:workout read:sleep read:profile read:body_measurement`
-- **Personal data endpoints use v2.** The legacy ID mapping utility is under v1. Date params use ISO 8601. Collections default `limit=10` (max 25). See [API coverage](docs/api-coverage-2026-12-25.md).
-
-| MCP Tool | Endpoint | Method |
-|----------|----------|--------|
-| `get_profile` | `/v2/user/profile/basic` | GET |
-| `get_recovery_collection` | `/v2/recovery` | GET |
-| `get_sleep_collection` | `/v2/activity/sleep` | GET |
-| `get_workout_collection` | `/v2/activity/workout` | GET |
-| `get_cycle_collection` | `/v2/cycle` | GET |
-| `get_body_measurement` | `/v2/user/measurement/body` | GET |
-| `get_sleep_by_id` | `/v2/activity/sleep/{sleepId}` | GET |
-| `get_workout_by_id` | `/v2/activity/workout/{workoutId}` | GET |
-| `get_cycle_by_id` | `/v2/cycle/{cycleId}` | GET |
-| `get_sleep_for_cycle` | `/v2/cycle/{cycleId}/sleep` | GET |
-| `get_recovery_for_cycle` | `/v2/cycle/{cycleId}/recovery` | GET |
-| `get_activity_id_mapping` | `/v1/activity-mapping/{activityV1Id}` | GET |
-
-## Boundaries
-
-### Always
-- Run `npm test` before every commit
-- Validate all tool input with Zod schemas
-- Store tokens in `~/.whoop-mcp/` with `0600` permissions
-- Return helpful error messages (Claude needs to understand failures)
-- Build in small, verifiable increments: implement → test → verify → commit
-
-### Ask First
-- Adding any runtime dependency beyond the five listed above
-- Changing the token storage location or format
-- Adding further WHOOP API endpoints beyond the current documented read-only surface
-- Changing the OAuth flow
-- Database schema changes
-
-### Never
-- Commit `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET`, or tokens
-- Store tokens in a world-readable location
-- Make real WHOOP API calls in automated tests
-- Use `any` — strict TypeScript throughout
-- Remove or skip failing tests without discussion
-- Mix formatting changes with behavior changes
-
-## Implementation Status
-
-> **Current phase:** v0.7.0 plus unreleased improvements. The standard server exposes 20 read-only tools. The original 10-task MVP completed in April 2026; its original test count is historical. See the latest test output, rather than a fixed count here.
-> ✅ **MCP Inspector tested** (2026-04-12) — OAuth grant flow + `get_profile` returning real data.
-> ✅ **Claude Desktop tested** (2026-04-12) — server connected, OAuth completed, tools accessible from chat.
-> ✅ **Published to npm** (2026-04-12) — `whoop-ai-mcp@0.1.0` at https://www.npmjs.com/package/whoop-ai-mcp
-> **Plan:** `docs/specs/implementation-plan.md`
-> **Spec:** `docs/specs/whoop-mcp-server.md`
-> **Code review:** `docs/reviews/code-review-checkpoint-1.md` (Tasks 1–5 approved)
-
-## Implementation Order
-
-1. ✅ Project scaffold (package.json, tsconfig, eslint, vitest)
-2. ✅ WHOOP API types (`src/api/types.ts`, `src/api/endpoints.ts`)
-3. ✅ Token store (`src/auth/token-store.ts`) — 18 tests
-4. ✅ API client (`src/api/client.ts`) — 16 tests
-5. ✅ OAuth flow (`src/auth/oauth.ts`, `src/auth/callback-server.ts`) — 41 tests
-6. ✅ MCP server shell (`src/server.ts`) — 16 tests
-7. ✅ Tool implementations (`src/tools/*.ts`) — 33 tool tests + 16 server integration tests
-8. ✅ Error handling — WhoopNetworkError, 429 retry w/ backoff, 401 token refresh, safeTool wrapper — 17 new tests
-9. ✅ Entry point + CLI (`src/index.ts`) — env var validation, auth wiring, client w/ token refresh, stdio transport — 14 tests
-10. ✅ Docs + publish prep — README, LICENSE, CHANGELOG, CONTRIBUTING, package.json metadata
-
-## Earlier code review issues (resolved)
-- Callback server tests use port `0` for ephemeral test listeners.
-- Refresh failures are logged and network errors are distinguished from invalid grants.
-- `openBrowser` validates HTTP(S) URLs and uses `spawn` with argument arrays.
-
-See `docs/api-coverage-2026-12-25.md` for current compatibility boundaries.### Example - Tool Implementation Pattern
+### Example: Tool Implementation Pattern
 
 `getRecoveryCollection` in `src/tools/get-recovery.ts` delegates to `buildCollectionQuery`
 and the typed WHOOP client, including pagination tokens. The input schema is registered in
@@ -210,6 +98,7 @@ Reuse these shared contracts rather than adding duplicate schemas per endpoint.
 - **Mock the WHOOP API:** Never hit the real API in tests. Use `vi.fn()` to mock `fetch`.
 - **Test hierarchy:** unit > integration > e2e (use the lowest level that captures the behavior)
 - **Coverage target:** >80% on `src/auth/` and `src/api/`, >70% overall
+- **Golden responses:** `tests/golden-responses.test.ts` compares the exact answer of every tool, asked of invented accounts, with `tests/golden/`. A restructuring must leave these files untouched. After a deliberate change of an answer run `npx vitest run tests/golden-responses.test.ts -u` and review the diff file by file; add a call there for every new tool
 - **Run `npm test` after every change**
 
 ## WHOOP API Reference

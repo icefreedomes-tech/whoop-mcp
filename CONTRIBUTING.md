@@ -13,7 +13,7 @@ npm install
 ### Verify everything works
 
 ```bash
-npm test          # 202 tests passing
+npm test          # All tests pass
 npm run build     # TypeScript compiles
 npm run typecheck # No type errors
 npm run lint      # No lint warnings
@@ -39,6 +39,7 @@ npm run lint      # No lint warnings
 | `npm run lint` | Lint (ESLint) |
 | `npm run lint:fix` | Lint + auto-fix |
 | `npm run format` | Format (Prettier) |
+| `npm run format:check` | Check the formatting, as CI does |
 | `npm run dev` | Run in dev mode (tsx) |
 
 ## Code Conventions
@@ -57,7 +58,7 @@ npm run lint      # No lint warnings
 
 - **Named exports only** — no default exports
 - **Explicit return types** on all exported functions
-- **One tool per file** — handler + Zod schema co-located
+- **One tool per file**; its input schema is registered in `src/server.ts`
 - **Functional style** — no classes except where SDK requires
 - **Strict TypeScript** — no `any`, strict mode enabled
 - **Errors throw typed errors** — never return error codes
@@ -81,7 +82,7 @@ npm run lint      # No lint warnings
 
 ### Ask First
 
-- Adding any runtime dependency beyond `@modelcontextprotocol/sdk` and `zod`
+- Adding any runtime dependency beyond `@modelcontextprotocol/sdk`, `zod`, `express`, `express-rate-limit` and `jose`
 - Changing the token storage location or format
 - Adding new WHOOP API endpoints
 - Changing the OAuth flow
