@@ -32,8 +32,8 @@ import {
   loadNewestPage,
   localDay,
   localTime,
+  nothingRead,
   observedPeriod,
-  sourceQuality,
   unscoredReason,
   warningsOf,
   type AnalyticsSource,
@@ -44,9 +44,10 @@ import {
   byMainSleep,
   joinByCycle,
   keepCurrent,
+  sightingsOf,
   type CycleDay,
   type RecordSources,
-  type WhoopRecords,
+  type Sighting,
   type WorkoutRecord,
 } from "./daily-rows.js";
 import {
@@ -180,9 +181,7 @@ export async function loadNewestPages(
     ttlMs: number,
     schema: z.ZodType<T>
   ): Promise<AnalyticsSource<T>> =>
-    known.has(name)
-      ? { records: [], quality: sourceQuality() }
-      : loadNewestPage(client, endpoint, ttlMs, schema);
+    known.has(name) ? nothingRead() : loadNewestPage(client, endpoint, ttlMs, schema);
   const [cycle, sleep, workout] = await Promise.all([
     load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema.omit({ score: true })),
     load("sleep", ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema.omit({ score: true })),
@@ -191,56 +190,30 @@ export async function loadNewestPages(
   return { cycle, sleep, workout };
 }
 
-/** Records that tell where the person was. */
-type Located = Pick<WhoopRecords, "cycles" | "sleeps" | "workouts">;
+/** Collections whose records tell where the person was. */
+type Places = Record<"cycle" | "sleep" | "workout", Pick<AnalyticsSource<unknown>, "places">>;
 
 /**
  * What WHOOP recorded last: when and where the person was last seen. A cycle
  * counts from its start, a sleep or a workout from its end, so a cycle begun
- * before a flight does not outweigh a night or a workout after it.
+ * before a flight does not outweigh a night or a workout after it. A record
+ * with a broken measurement counts, since its time and offset are known.
  */
-function lastSeen({
-  cycles,
-  sleeps,
-  workouts,
-}: Located): { at: number; offset: string } | undefined {
-  const seen = [
-    ...cycles.map((record) => ({ at: Date.parse(record.start), offset: record.timezone_offset })),
-    ...[...sleeps, ...workouts].map((record) => ({
-      at: Date.parse(record.end),
-      offset: record.timezone_offset,
-    })),
+function lastSeen(read: Places[], now: Date): Sighting | undefined {
+  const allOf = (name: keyof Places): Pick<AnalyticsSource<unknown>, "places"> => ({
+    places: read.flatMap((sources) => sources[name].places),
+  });
+  const [first, ...rest] = [
+    ...sightingsOf(allOf("cycle"), now, ({ start }) => start),
+    ...sightingsOf(allOf("sleep"), now, ({ end }) => end),
+    ...sightingsOf(allOf("workout"), now, ({ end }) => end),
   ];
-  const [first, ...rest] = seen;
   return first && rest.reduce((latest, record) => (record.at > latest.at ? record : latest), first);
 }
 
 /** Offset of what WHOOP recorded last, UTC when nothing was recorded. */
-export function latestOffset(records: Located): string {
-  return lastSeen(records)?.offset ?? "Z";
-}
-
-/** The records of the newest pages that hold now. See loadNewestPages for `known`. */
-async function newestRecords(
-  client: WhoopClient,
-  now: Date,
-  known?: ReadonlySet<DaySource>
-): Promise<Located> {
-  const pages = await loadNewestPages(client, known);
-  keepCurrent({ ...pages, recovery: { records: [], quality: sourceQuality() } }, now);
-  return {
-    cycles: pages.cycle.records,
-    sleeps: pages.sleep.records,
-    workouts: pages.workout.records,
-  };
-}
-
-function together(some: Located, more: Located): Located {
-  return {
-    cycles: [...some.cycles, ...more.cycles],
-    sleeps: [...some.sleeps, ...more.sleeps],
-    workouts: [...some.workouts, ...more.workouts],
-  };
+export function latestOffset(read: Places[], now: Date): string {
+  return lastSeen(read, now)?.offset ?? "Z";
 }
 
 /**
@@ -251,12 +224,13 @@ function together(some: Located, more: Located): Located {
  */
 async function offsetSince(
   start: string,
-  read: Located,
-  readNewest: () => Promise<Located>
+  read: Places[],
+  now: Date,
+  readNewest: () => Promise<Places>
 ): Promise<string> {
-  const seen = lastSeen(read);
+  const seen = lastSeen(read, now);
   if (seen && seen.at >= Date.parse(start)) return seen.offset;
-  return latestOffset(together(read, await readNewest()));
+  return latestOffset([...read, await readNewest()], now);
 }
 
 /**
@@ -277,17 +251,16 @@ export async function loadDayHistory(
   const read = async <T>(endpoint: string, schema: z.ZodType<T>): Promise<AnalyticsSource<T>> =>
     period.start < period.end
       ? loadAnalyticsSource(client, endpoint, period, schema)
-      : { records: [], quality: sourceQuality() };
+      : nothingRead();
   const load = async <T>(
     name: DaySource,
     endpoint: string,
     schema: z.ZodType<T>
-  ): Promise<AnalyticsSource<T>> =>
-    wanted.has(name) ? read(endpoint, schema) : { records: [], quality: sourceQuality() };
+  ): Promise<AnalyticsSource<T>> => (wanted.has(name) ? read(endpoint, schema) : nothingRead());
 
   const [newest, cycle, sleep, recovery, workout] = await Promise.all([
     // A tool that needs no workouts would else miss a flight that get_today knows of.
-    local ? newestRecords(client, now, readUpToNow) : undefined,
+    local ? loadNewestPages(client, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
     load("sleep", ENDPOINT_SLEEP, sleepRecordSchema),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
@@ -315,8 +288,8 @@ export async function loadDayHistory(
     workouts: workout.records,
   };
   const offset = newest
-    ? await offsetSince(period.start, together(records, newest), () => newestRecords(client, now))
-    : latestOffset(records);
+    ? await offsetSince(period.start, [loaded, newest], now, () => loadNewestPages(client))
+    : latestOffset([loaded], now);
   const localNow = localTime(now.toISOString(), offset);
   for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
   return {

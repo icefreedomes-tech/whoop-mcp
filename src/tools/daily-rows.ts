@@ -16,7 +16,15 @@ import type {
   sleepRecordSchema,
   workoutRecordSchema,
 } from "../api/record-schemas.js";
-import { DAY_MS, exclude, HOUR_MS, localDay, type AnalyticsSource } from "./analytics-utils.js";
+import {
+  DAY_MS,
+  exclude,
+  HOUR_MS,
+  localDay,
+  nothingRead,
+  type AnalyticsSource,
+  type Place,
+} from "./analytics-utils.js";
 
 export type CycleRecord = z.infer<typeof cycleRecordSchema>;
 export type SleepRecord = z.infer<typeof sleepRecordSchema>;
@@ -185,6 +193,32 @@ export function keepCurrent(sources: RecordSources, now: Date): void {
     ({ cycle_id }) => cycle_id,
     ({ created_at }) => isWritten(created_at, now)
   );
+}
+
+/** When and where the person was seen. */
+export interface Sighting {
+  at: number;
+  offset: string;
+}
+
+/**
+ * Where the records of a source saw the person, by the same rules of which
+ * record holds now, but whatever their measurements are.
+ */
+export function sightingsOf(
+  { places }: Pick<AnalyticsSource<unknown>, "places">,
+  now: Date,
+  momentOf: (place: Place) => string | null | undefined
+): Sighting[] {
+  const source = { ...nothingRead(), records: places };
+  const possible = { ...source, records: dropImpossible(source) };
+  const timeOf = (place: Place): number => Date.parse(momentOf(place) ?? "");
+  return keepPast(
+    possible,
+    now,
+    ({ id }) => id,
+    (place) => timeOf(place) <= now.getTime()
+  ).map((place) => ({ at: timeOf(place), offset: place.timezone_offset }));
 }
 
 function groupByCycle(sleeps: Iterable<SleepRecord>): Map<number, SleepRecord[]> {

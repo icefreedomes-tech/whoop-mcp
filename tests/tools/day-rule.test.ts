@@ -490,6 +490,118 @@ describe("today after days without synchronisation", () => {
     expect(told).toEqual(Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-16"])));
   });
 
+  describe("when a measurement of the newest record is broken", () => {
+    // 23:30 in London, where every older record was made; already the 16th in Madrid.
+    const NOW = new Date("2026-04-15T23:30:00.000Z");
+    const MADRID = "+02:00";
+
+    /** An account in London whose newest record was made in Madrid, and that record. */
+    function arrivedInMadrid(kind: "cycle" | "sleep" | "workout"): [WhoopWorld, Arrival] {
+      const world = movedTo("+00:00", regularWorld());
+      const at = { timezone_offset: MADRID, start: "2026-04-15T20:00:00.000Z" };
+      const end = "2026-04-15T21:00:00.000Z";
+      if (kind === "cycle") {
+        world.cycles[0]!.end = at.start;
+        const cycle = { ...structuredClone(world.cycles[0]!), ...at, id: 6_000, end: null };
+        world.cycles.unshift(cycle);
+        return [world, cycle as unknown as Arrival];
+      }
+      const id = "00000000-0000-4000-8000-000000009004";
+      if (kind === "sleep") {
+        const nap = { ...structuredClone(world.sleeps[0]!), ...at, end, id, nap: true };
+        world.sleeps.unshift(nap);
+        return [world, nap as unknown as Arrival];
+      }
+      const workout = { ...structuredClone(world.workouts[0]!), ...at, end, id };
+      world.workouts.unshift(workout);
+      return [world, workout as unknown as Arrival];
+    }
+
+    type Arrival = Record<string, unknown> & { score: Record<string, unknown> };
+    const BREAKS: Array<[string, "cycle" | "sleep" | "workout", (record: Arrival) => void]> = [
+      ["nothing", "cycle", () => undefined],
+      ["the strain of a cycle", "cycle", ({ score }) => (score["strain"] = 22)],
+      ["the steps of a cycle", "cycle", (record) => (record["step_count"] = -1)],
+      ["the rate of a sleep", "sleep", ({ score }) => (score["respiratory_rate"] = -1)],
+      ["the state of a sleep", "sleep", (record) => (record["score_state"] = "LOST")],
+      ["the strain of a workout", "workout", ({ score }) => (score["strain"] = 22)],
+      ["the sport of a workout", "workout", (record) => (record["sport_name"] = null)],
+    ];
+
+    it.each(BREAKS)("still follows its offset: %s", async (_, kind, damage) => {
+      vi.setSystemTime(NOW);
+      const [world, record] = arrivedInMadrid(kind);
+      damage(record);
+
+      const told = await todays(world, "2026-04-16");
+
+      expect(told).toEqual(
+        Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-16"]))
+      );
+    });
+
+    /** The account whose newest record is a workout with a broken strain, with one source down. */
+    function brokenWalkWithout(endpoint: string): WhoopWorld {
+      const [world, record] = arrivedInMadrid("workout");
+      record.score["strain"] = 22;
+      return { ...world, outages: [endpoint] };
+    }
+
+    it("still follows its offset while cycles cannot be read", async () => {
+      vi.setSystemTime(NOW);
+
+      const told = await todays(brokenWalkWithout("/v2/cycle"), "2026-04-16");
+
+      expect(told).toEqual(
+        Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-16"]))
+      );
+    });
+
+    // Without sleeps get_sleep_debt has nothing to tell, so it reports the error of WHOOP.
+    it("still follows its offset while sleeps cannot be read", async () => {
+      vi.setSystemTime(NOW);
+      const client = createFakeWhoop(brokenWalkWithout("/v2/activity/sleep"));
+
+      expect((await getToday(client)).date).toBe("2026-04-16");
+      expect((await getCalendar(client, { days: 1 })).period.end).toBe("2026-04-16");
+      expect((await getDailyMetrics(client, { days: 1 })).period.end).toBe("2026-04-16");
+      expect((await getTrend(client, { metric: "strain", days: 7 })).period.end).toBe("2026-04-16");
+      await expect(getSleepDebt(client)).rejects.toThrow("500");
+    });
+
+    it("takes no figure from it and counts it as invalid", async () => {
+      vi.setSystemTime(NOW);
+      const [world, record] = arrivedInMadrid("cycle");
+      record.score["strain"] = 22;
+
+      const { days, data_quality } = await getCalendar(createFakeWhoop(world), { days: 3 });
+
+      expect(days.map((day) => day.strain)).not.toContain(22);
+      expect(data_quality.sources.cycle?.exclusions).toMatchObject({ invalid: 1 });
+    });
+
+    it.each<[string, (record: Arrival) => void]>([
+      ["its offset is broken too", (record) => (record["timezone_offset"] = "Madrid")],
+      [
+        "it says it was written tomorrow",
+        (record) => (record["updated_at"] = "2026-04-17T00:00:00.000Z"),
+      ],
+      ["it ends before it starts", (record) => (record["end"] = "2026-04-15T19:00:00.000Z")],
+      ["it has not ended yet", (record) => (record["end"] = "2026-04-16T03:00:00.000Z")],
+    ])("does not follow it when %s", async (_, damage) => {
+      vi.setSystemTime(NOW);
+      const [world, record] = arrivedInMadrid("workout");
+      record.score["strain"] = 22;
+      damage(record);
+
+      const told = await todays(world, "2026-04-15");
+
+      expect(told).toEqual(
+        Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-15"]))
+      );
+    });
+  });
+
   it.each([
     ["forward", "2026-03-29", "+01:00", "+02:00"],
     ["back", "2026-04-08", "+02:00", "+01:00"],

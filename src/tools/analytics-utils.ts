@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { offsetSchema } from "../api/record-schemas.js";
+import { offsetSchema, timestampSchema } from "../api/record-schemas.js";
 import type { Sleep } from "../api/types.js";
 import type { WhoopClient } from "../api/client.js";
 import { fetchAllPages, ABSOLUTE_MAX_RECORDS } from "../api/pagination.js";
@@ -143,11 +143,36 @@ export function parseRecords<T>(
   return parsed;
 }
 
+/** When and where WHOOP made a record, which holds also when a measurement of the record does not. */
+const placeSchema = z.object({
+  id: z.union([z.number(), z.string()]),
+  updated_at: timestampSchema,
+  start: timestampSchema,
+  end: timestampSchema.nullish(),
+  timezone_offset: offsetSchema,
+});
+
+export type Place = z.infer<typeof placeSchema>;
+
+function placesOf(records: unknown[]): Place[] {
+  return records.flatMap((record) => {
+    const place = placeSchema.safeParse(record);
+    return place.success ? [place.data] : [];
+  });
+}
+
 export interface AnalyticsSource<T> {
   records: T[];
+  /** Of every record that was read, those left out for a broken measurement included. */
+  places: Place[];
   quality: SourceQuality;
   /** Why the request failed, for a tool that cannot answer without it. */
   error?: unknown;
+}
+
+/** A source without records, by default because nobody asked for it. */
+export function nothingRead(quality: Partial<SourceQuality> = {}): AnalyticsSource<never> {
+  return { records: [], places: [], quality: { ...sourceQuality(), ...quality } };
 }
 
 export async function loadAnalyticsSource<T>(
@@ -172,16 +197,10 @@ export async function loadAnalyticsSource<T>(
     });
     const quality = sourceQuality(result.records.length, result.truncated);
     const records = parseRecords(result.records, schema, quality);
-    return { records, quality };
+    return { records, places: placesOf(result.records), quality };
   } catch (error: unknown) {
-    return {
-      records: [],
-      quality: {
-        ...sourceQuality(),
-        status: error instanceof z.ZodError ? "invalid" : "fetch_failed",
-      },
-      error,
-    };
+    const status = error instanceof z.ZodError ? "invalid" : "fetch_failed";
+    return { ...nothingRead({ status }), error };
   }
 }
 
@@ -200,13 +219,13 @@ export async function loadNewestPage<T>(
       { cache: true, ttlMs }
     );
     const read: unknown = page?.records;
-    if (!Array.isArray(read))
-      return { records: [], quality: { ...sourceQuality(), status: "invalid" } };
+    if (!Array.isArray(read)) return nothingRead({ status: "invalid" });
     const truncated = Boolean(page?.next_token) || read.length > PAGE_SIZE;
     const quality = sourceQuality(read.length, truncated);
-    return { records: parseRecords(read.slice(0, PAGE_SIZE), schema, quality), quality };
+    const kept = read.slice(0, PAGE_SIZE);
+    return { records: parseRecords(kept, schema, quality), places: placesOf(kept), quality };
   } catch (error: unknown) {
-    return { records: [], quality: { ...sourceQuality(), status: "fetch_failed" }, error };
+    return { ...nothingRead({ status: "fetch_failed" }), error };
   }
 }
 

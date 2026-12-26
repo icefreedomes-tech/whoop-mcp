@@ -166,7 +166,7 @@ function recordedDays(sources: RecordSources, now: Date): RecordedDays {
   // The latest night is on the first page, so unread older pages do not matter.
   const sleepsComplete = completeSource({ ...sleep.quality, truncated: false });
   return {
-    today: localDay(now.toISOString(), latestOffset(records)),
+    today: localDay(now.toISOString(), latestOffset([sources], now)),
     days: joinByCycle(records, now, sleepsComplete),
   };
 }
