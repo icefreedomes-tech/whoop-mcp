@@ -125,6 +125,7 @@ type RecordedNight = TodaySnapshot["last_recorded_night"];
 const LIMITATIONS = [
   DAY_RULE,
   "Recovery and sleep are only of a night known to have ended today. When the latest night is another one, it stands in last_recorded_night under its own date: an earlier night, one dated a day ahead after a journey west across the date line, or one whose sleep could not be read, so that its day is an estimate (date_estimated). A source with records of such nights only is stale. Latest workout may be historical.",
+  "Of two nights that ended today it shows the later one, which opened the current cycle; the tools over several days tell such a day by its longer sleep.",
   "Fetch time and cache status are not available from the client.",
   "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation.",
 ];
