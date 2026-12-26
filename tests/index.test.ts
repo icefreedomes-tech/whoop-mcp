@@ -169,6 +169,16 @@ describe("main() entry point", () => {
       expect(mockAuthenticate).not.toHaveBeenCalled();
     });
 
+    it("takes empty sign-in settings for unset", async () => {
+      process.env.WHOOP_REDIRECT_URI = "";
+      process.env.CALLBACK_TIMEOUT_MS = "";
+      setupHappyPath();
+      const { main } = await importMain();
+      await main();
+      const [config] = mockAuthenticate.mock.calls[0]! as [{ redirectUri?: string }];
+      expect(config.redirectUri).toBeUndefined();
+    });
+
     it("passes disabled resources to the server", async () => {
       process.env.WHOOP_MCP_DISABLE_RESOURCES = "true";
       setupHappyPath();

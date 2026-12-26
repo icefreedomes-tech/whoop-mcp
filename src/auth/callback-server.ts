@@ -58,7 +58,7 @@ export function callbackPort(redirectUri: string, env: NodeJS.ProcessEnv = proce
  * its tokens would otherwise only say so when it needs a new sign-in.
  */
 export function checkSignInSettings(env: NodeJS.ProcessEnv): void {
-  callbackPort(env.WHOOP_REDIRECT_URI ?? WHOOP_REDIRECT_URI, env);
+  callbackPort(env.WHOOP_REDIRECT_URI || WHOOP_REDIRECT_URI, env);
   parseCallbackTimeout(env);
 }
 

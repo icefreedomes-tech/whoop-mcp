@@ -163,7 +163,9 @@ describe("doctor", () => {
     { CALLBACK_TIMEOUT_MS: "1e6" },
     { CALLBACK_TIMEOUT_MS: "99999999999" },
   ])("finds the sign-in setting %j that stops the server", async (setting) => {
-    expect(await checksWith({ env: http })).toMatchObject({ sign_in_configuration: true });
+    const empty = Object.fromEntries(Object.keys(setting).map((name) => [name, ""]));
+    const checks = await checksWith({ env: { ...http, ...empty } });
+    expect(checks).toMatchObject({ sign_in_configuration: true });
     expect(await reportOn({ ...http, ...setting })).toMatchObject({
       ready: false,
       checks: { sign_in_configuration: false },

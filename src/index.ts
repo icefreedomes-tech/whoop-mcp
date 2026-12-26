@@ -219,7 +219,7 @@ export async function main(): Promise<void> {
   const oauthConfig: OAuthConfig = {
     clientId: getRequiredEnv(process.env, "WHOOP_CLIENT_ID"),
     clientSecret: getRequiredEnv(process.env, "WHOOP_CLIENT_SECRET"),
-    redirectUri: process.env.WHOOP_REDIRECT_URI,
+    redirectUri: process.env.WHOOP_REDIRECT_URI || undefined,
   };
 
   // 2. Authenticate with WHOOP — uses cached tokens, refreshes, or runs full flow
