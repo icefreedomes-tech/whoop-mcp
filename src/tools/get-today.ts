@@ -8,30 +8,24 @@
 
 import { z } from "zod";
 import { WhoopApiError, type WhoopClient } from "../api/client.js";
-import {
-  ENDPOINT_CYCLE,
-  ENDPOINT_RECOVERY,
-  ENDPOINT_SLEEP,
-  ENDPOINT_WORKOUT,
-} from "../api/endpoints.js";
+import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY } from "../api/endpoints.js";
 import {
   cycleRecordSchema,
   recoveryRecordSchema,
   sleepRecordSchema,
   workoutRecordSchema,
 } from "../api/record-schemas.js";
-import { CYCLE_TTL_MS, DYNAMIC_TTL_MS } from "../resources/index.js";
+import { DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   asleepHours,
   DAY_MS,
   dataQualitySchema,
   HOUR_MS,
+  loadNewestPage,
   localDay,
   observedPeriod,
   parseRecords,
-  sourceQuality,
   sourceQualitySchema,
-  type AnalyticsSource,
   type SourceQuality,
 } from "./analytics-utils.js";
 import {
@@ -45,7 +39,7 @@ import {
   type SleepRecord,
   type WorkoutRecord,
 } from "./daily-rows.js";
-import { DAY_RULE, latestOffset } from "./day-history.js";
+import { DAY_RULE, latestOffset, loadNewestPages } from "./day-history.js";
 import { completeSource, recoveryZone, round } from "./day-values.js";
 
 // ---------------------------------------------------------------------------
@@ -136,43 +130,12 @@ const LIMITATIONS = [
 // Loading
 // ---------------------------------------------------------------------------
 
-const PAGE_SIZE = 25;
-
-/** The newest page of a collection, from the cache that the resources share. */
-async function loadLatest<T>(
-  client: WhoopClient,
-  endpoint: string,
-  ttlMs: number,
-  schema: z.ZodType<T>
-): Promise<AnalyticsSource<T>> {
-  try {
-    const page = await client.get<{ records?: unknown; next_token?: string | null } | undefined>(
-      `${endpoint}?limit=${PAGE_SIZE}`,
-      { cache: true, ttlMs }
-    );
-    const read: unknown = page?.records;
-    if (!Array.isArray(read))
-      return { records: [], quality: { ...sourceQuality(), status: "invalid" } };
-    const truncated = Boolean(page?.next_token) || read.length > PAGE_SIZE;
-    const quality = sourceQuality(read.length, truncated);
-    return { records: parseRecords(read.slice(0, PAGE_SIZE), schema, quality), quality };
-  } catch (error: unknown) {
-    return { records: [], quality: { ...sourceQuality(), status: "fetch_failed" }, error };
-  }
-}
-
-/**
- * Cycles and sleeps are read whatever their scores hold: a broken score is
- * reported when its record is chosen, and an older record never replaces it.
- */
 async function loadSources(client: WhoopClient): Promise<RecordSources> {
-  const [recovery, sleep, cycle, workout] = await Promise.all([
-    loadLatest(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, recoveryRecordSchema),
-    loadLatest(client, ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema.omit({ score: true })),
-    loadLatest(client, ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema.omit({ score: true })),
-    loadLatest(client, ENDPOINT_WORKOUT, DYNAMIC_TTL_MS, workoutRecordSchema),
+  const [recovery, others] = await Promise.all([
+    loadNewestPage(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, recoveryRecordSchema),
+    loadNewestPages(client),
   ]);
-  return { recovery, sleep, cycle, workout };
+  return { recovery, ...others };
 }
 
 // ---------------------------------------------------------------------------

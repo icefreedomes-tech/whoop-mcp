@@ -14,7 +14,9 @@ import {
   pointsOf,
   workoutsInRange,
   type DayHistory,
+  type DayRange,
   type DaySource,
+  type HistoryRequest,
 } from "../../src/tools/day-history.js";
 import { addDays } from "../../src/tools/analytics-utils.js";
 import { resolveDateExpression } from "../../src/tools/date-utils.js";
@@ -468,13 +470,34 @@ describe("requests", () => {
     await expect(ask(regularWorld())).rejects.toThrow("which has not come yet");
   });
 
-  it("ask only for the collections a tool needs", async () => {
+  /** What is asked of WHOOP for some days; whole pages are the ones get_today shares. */
+  async function asked(request: Partial<HistoryRequest>): Promise<string[]> {
     const get = vi.fn().mockResolvedValue({ records: [], next_token: null });
+    const rangeFor = (localNow: Date): DayRange => lastDays(localNow, 7);
+    await loadDayHistory({ get }, { rangeFor, ...request }, GOLDEN_NOW);
+    return get.mock.calls
+      .map(([path]) => String(path))
+      .map((path) => (path.includes("start=") ? path.split("?")[0]! : path))
+      .sort();
+  }
 
-    await loadDayHistory({ get }, { rangeFor: (localNow) => lastDays(localNow, 7) }, GOLDEN_NOW);
+  it("ask only for the collections a tool needs, and where the person is", async () => {
+    expect(await asked({})).toEqual([
+      "/v2/activity/sleep",
+      "/v2/activity/workout?limit=25",
+      "/v2/cycle",
+    ]);
+    expect(await asked({ sources: ["workout"] })).toEqual([
+      "/v2/activity/sleep",
+      "/v2/activity/workout",
+      "/v2/cycle",
+    ]);
+  });
 
-    const paths = get.mock.calls.map(([path]) => String(path).split("?")[0]);
-    expect(paths.sort()).toEqual(["/v2/activity/sleep", "/v2/cycle"]);
+  it("do not ask where the person is for a period that means the same days everywhere", async () => {
+    const range = { start: "2026-03-02", end: "2026-03-08" };
+
+    expect(await asked({ rangeFor: () => range })).toEqual(["/v2/activity/sleep", "/v2/cycle"]);
   });
 
   it("do not count a cycle that stayed open for days as the current one", async () => {
