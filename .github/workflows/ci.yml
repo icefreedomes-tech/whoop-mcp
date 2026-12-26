@@ -35,8 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # On both systems: a Windows checkout has other line endings
       - name: Check formatting
-        if: matrix.node-version == '22.x' && matrix.os == 'ubuntu-latest'
+        if: matrix.node-version == '22.x'
         run: npm run format:check
 
       - name: Test
