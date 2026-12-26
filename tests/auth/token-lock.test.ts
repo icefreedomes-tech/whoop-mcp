@@ -1,4 +1,4 @@
-import { mkdtemp, open, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, readdir, rm, unlink, utimes, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { withLock } from "../../src/auth/token-lock.js";
 
 vi.mock("node:fs/promises", async (original) => {
   const files = await original<typeof import("node:fs/promises")>();
-  return { ...files, open: vi.fn(files.open) };
+  return { ...files, open: vi.fn(files.open), unlink: vi.fn(files.unlink) };
 });
 
 describe("withLock", () => {
@@ -111,7 +111,6 @@ describe("withLock", () => {
     const parent = JSON.stringify({ id: "x", pid: process.ppid, host: hostname() });
     expect(process.ppid).not.toBe(pid);
     await writeFile(path, parent);
-    await makeOld();
     const { forward } = clock();
     const work = vi.fn(async () => {});
     const waiting = expect(withLock(path, work)).rejects.toMatchObject({
@@ -123,6 +122,28 @@ describe("withLock", () => {
     await waiting;
     expect(work).not.toHaveBeenCalled();
     expect(await readFile(path, "utf-8")).toBe(parent);
+  });
+
+  // Such as a left one whose process id now belongs to another program: a client
+  // waits a minute at most for the server to start, and would never see the reason.
+  it("says soon that an old lock is in the way", async () => {
+    await writeFile(path, JSON.stringify({ id: "x", pid: process.ppid, host: hostname() }));
+    await makeOld();
+    const { forward } = clock();
+    const work = vi.fn(async () => {});
+    const waiting = expect(withLock(path, work)).rejects.toMatchObject(NOBODY);
+    await sleep(300);
+    forward(6_000);
+    await waiting;
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  // Windows refuses while a virus scanner reads the file, and nobody else may take it.
+  it("lets go of its lock although the file is busy for a moment", async () => {
+    const busy = Object.assign(new Error("busy"), { code: "EBUSY" });
+    vi.mocked(unlink).mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+    await expect(withLock(path, async () => "done")).resolves.toBe("done");
+    expect(await readdir(directory)).toEqual([]);
   });
 
   it("waits for a lock that is held", async () => {

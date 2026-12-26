@@ -13,7 +13,7 @@ import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { blockedByFiles, WhoopTokenError } from "../api/errors.js";
-import { reasonOf, writePrivateFile } from "./private-file.js";
+import { onceFree, reasonOf, writePrivateFile } from "./private-file.js";
 
 /**
  * How long to wait for the token endpoint. Longer than for data: when WHOOP has
@@ -23,6 +23,14 @@ export const TOKEN_TIMEOUT_MS = 60_000;
 
 /** A lock is held for one request and one write, so no work lasts longer than this. */
 const LONGEST_WORK_MS = TOKEN_TIMEOUT_MS + 15_000;
+
+/**
+ * How long to wait for a process that runs when its lock is older than that.
+ * It may be at work, on a computer that slept meanwhile. More likely it is not:
+ * its id belongs to another program now, and the reason should be told before
+ * the client stops waiting for this server.
+ */
+const LAST_CHANCE_MS = 5_000;
 
 const LOOK_AGAIN_MS = 100;
 
@@ -107,16 +115,17 @@ async function takeOverIfLeft(path: string, lock: string, seen: Sighting): Promi
   // The wait counts for one lock: after a long one the next has only begun
   if (current !== seen.lock) Object.assign(seen, { lock: current, since: performance.now() });
   const waited = performance.now() - seen.since;
+  const isOld = (await ageOf(path)) > LONGEST_WORK_MS;
   const holder = holderOf(current);
   if (holder === "running") {
-    if (waited <= LONGEST_WORK_MS) return false;
+    if (waited <= (isOld ? LAST_CHANCE_MS : LONGEST_WORK_MS)) return false;
     const { pid } = JSON.parse(current) as { pid: number };
     throw blockedByFiles(
       `Process ${pid} holds tokens.lock in the data directory for longer than any renewal takes. ` +
-        "End it, or delete that file if it is no WHOOP server."
+        "End it if it is a WHOOP server; if it is another program, delete that file."
     );
   }
-  const left = holder === "gone" || Math.max(waited, await ageOf(path)) > LONGEST_WORK_MS;
+  const left = holder === "gone" || isOld || waited > LONGEST_WORK_MS;
   return left && takeOver(path, lock);
 }
 
@@ -137,6 +146,13 @@ async function acquire(path: string, lock: string): Promise<void> {
   }
 }
 
+/** A lock that stays would keep everybody else out for as long as this process runs. */
+async function release(path: string, lock: string): Promise<void> {
+  await onceFree(async () => {
+    if ((await readFile(path, "utf-8")) === lock) await unlink(path);
+  }).catch(() => {});
+}
+
 /**
  * Do the work while no other process does the same under this path.
  *
@@ -149,7 +165,7 @@ export async function withLock<T>(path: string, work: () => Promise<T>): Promise
     await acquire(path, lock);
     return await work();
   } finally {
-    if ((await readLock(path)) === lock) await unlink(path).catch(() => {});
+    await release(path, lock);
     held.delete(lock);
   }
 }

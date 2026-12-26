@@ -225,6 +225,22 @@ describe("saveTokens", () => {
     }
   });
 
+  it("replaces a file that is busy for a moment", async () => {
+    await saveTokens(sampleTokens, tempDir);
+    const busy = Object.assign(new Error("busy"), { code: "EPERM" });
+    const renameSpy = vi
+      .spyOn(fs, "rename")
+      .mockRejectedValueOnce(busy)
+      .mockRejectedValueOnce(busy);
+    try {
+      await saveTokens({ ...sampleTokens, access_token: "new" }, tempDir);
+      expect(await loadTokens(tempDir)).toMatchObject({ access_token: "new" });
+      expect(await fs.readdir(tempDir)).toEqual(["tokens.json"]);
+    } finally {
+      renameSpy.mockRestore();
+    }
+  });
+
   it("overwrites existing token file", async () => {
     await saveTokens(sampleTokens, tempDir);
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 /** Where the server keeps its private files. In a container this is the volume. */
 export const DATA_DIRECTORY = join(homedir(), ".whoop-mcp");
@@ -10,6 +11,25 @@ export const DATA_DIRECTORY = join(homedir(), ".whoop-mcp");
 export function reasonOf(error: unknown): string {
   if (error instanceof Error && "code" in error) return String(error.code);
   return error instanceof Error ? error.name : "unknown";
+}
+
+const BUSY = new Set(["EBUSY", "EPERM", "EACCES"]);
+const TRY_AGAIN_MS = [50, 100, 200, 400, 800];
+
+/**
+ * Replace or remove a file, again if need be: Windows refuses for a moment while
+ * another program, such as a virus scanner, reads it.
+ */
+export async function onceFree<T>(change: () => Promise<T>): Promise<T> {
+  for (const wait of TRY_AGAIN_MS) {
+    try {
+      return await change();
+    } catch (error: unknown) {
+      if (!BUSY.has(reasonOf(error))) throw error;
+    }
+    await sleep(wait);
+  }
+  return change();
 }
 
 /** Make a rename survive a power cut, where the system allows it (Windows does not). */
@@ -37,7 +57,7 @@ export async function writePrivateFile(target: string, content: string): Promise
       flag: "wx",
       flush: true,
     });
-    await rename(temporary, target);
+    await onceFree(() => rename(temporary, target));
   } finally {
     await unlink(temporary).catch(() => {});
   }
