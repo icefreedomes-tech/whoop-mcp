@@ -24,7 +24,7 @@ import { parseEnv } from "node:util";
 import { checkSignInSettings } from "../auth/callback-server.js";
 import { authenticate } from "../auth/oauth.js";
 import type { OAuthConfig } from "../auth/oauth.js";
-import { loadTokens, saveTokens } from "../auth/token-store.js";
+import { loadTokens, lockTokens, saveTokens } from "../auth/token-store.js";
 import { writePrivateFile } from "../auth/private-file.js";
 import { createTokenRefresh } from "../auth/token-refresh.js";
 import { createWhoopClient } from "../api/client.js";
@@ -266,6 +266,7 @@ async function defaultFetchProfile(accessToken: string): Promise<unknown> {
   const onTokenRefresh = createTokenRefresh(config, {
     load: () => loadTokens(),
     keep: (tokens) => saveTokens(tokens),
+    lock: (work) => lockTokens(work),
   });
   return getProfile(createWhoopClient({ accessToken, onTokenRefresh }));
 }

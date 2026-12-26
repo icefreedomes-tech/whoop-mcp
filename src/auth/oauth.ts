@@ -8,8 +8,9 @@
 import { z } from "zod";
 import { createLogger, type Logger } from "../logging/logger.js";
 import type { OAuthTokens } from "./token-store.js";
-import { loadTokens, saveTokens, isTokenExpired } from "./token-store.js";
-import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
+import { loadTokens, lockTokens, saveTokens, isTokenExpired } from "./token-store.js";
+import { createTokenKeeper, renewTokens, type TokenKeeper } from "./token-keeper.js";
+import { TOKEN_TIMEOUT_MS } from "./token-lock.js";
 import { callbackPort, startCallbackServer } from "./callback-server.js";
 import {
   WHOOP_AUTH_URL,
@@ -107,12 +108,6 @@ export function buildAuthorizationUrl(
 // ---------------------------------------------------------------------------
 // Token endpoint
 // ---------------------------------------------------------------------------
-
-/**
- * How long to wait for the token endpoint. Longer than for data: when WHOOP has
- * done the refresh and its answer is given up on, the authorization is lost.
- */
-const TOKEN_TIMEOUT_MS = 60_000;
 
 /**
  * Only `invalid_grant` says that the authorization is no longer good. Another
@@ -305,6 +300,7 @@ export async function authenticate(
     keeper = createTokenKeeper({
       load: () => loadTokens(config.tokenDir),
       save: (tokens) => saveTokens(tokens, config.tokenDir),
+      lock: (work) => lockTokens(work, config.tokenDir),
       logger,
     }),
   }: SignInServices = {}
@@ -332,9 +328,9 @@ export async function authenticate(
 
   logger.info("Cached tokens expired, attempting refresh...");
   try {
-    const refreshed = await refreshAccessToken(existing.refresh_token, config);
-    const tokens = toOAuthTokens(refreshed);
-    await keeper.keep(tokens);
+    const tokens = await renewTokens(keeper, existing.access_token, async (refreshToken) =>
+      toOAuthTokens(await refreshAccessToken(refreshToken, config))
+    );
     logger.info("Token refresh successful.");
     return tokens.access_token;
   } catch (error: unknown) {

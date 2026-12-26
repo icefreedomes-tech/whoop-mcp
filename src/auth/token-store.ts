@@ -9,6 +9,7 @@ import { readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DATA_DIRECTORY, reasonOf, writePrivateFile } from "./private-file.js";
+import { withLock } from "./token-lock.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -31,6 +32,9 @@ export interface OAuthTokens {
 
 /** Token filename */
 const TOKEN_FILENAME = "tokens.json";
+
+/** Beside it while a process renews the tokens */
+const LOCK_FILENAME = "tokens.lock";
 
 /** Buffer in milliseconds before actual expiry to consider token expired */
 const EXPIRY_BUFFER_MS = 60_000;
@@ -78,6 +82,11 @@ export function tokenFilePath(tokenDir?: string): string {
  */
 export async function saveTokens(tokens: OAuthTokens, tokenDir?: string): Promise<void> {
   await writePrivateFile(tokenFilePath(tokenDir), JSON.stringify(tokens, null, 2));
+}
+
+/** Renew the tokens while no other process that shares them does; see `token-lock.ts`. */
+export function lockTokens<T>(work: () => Promise<T>, tokenDir?: string): Promise<T> {
+  return withLock(join(tokenDir ?? DATA_DIRECTORY, LOCK_FILENAME), work);
 }
 
 /**
