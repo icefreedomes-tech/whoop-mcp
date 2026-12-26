@@ -164,8 +164,16 @@ describe("parseSetupArgs", () => {
   });
 
   // A sign-in changes the saved tokens, so nobody may get one by a slip.
-  it.each(["--verify=no", "--verify=", "--verify=0"])("rejects %s", (flag) => {
-    expect(() => parseSetupArgs([flag])).toThrow(/Invalid --verify value.*"true" or "false"/);
+  it.each([
+    [["--verify=no"]],
+    [["--verify="]],
+    [["--verify=0"]],
+    [["--verify", "no"]],
+    [["--verify", "0"]],
+    [["--verify", ""]],
+    [["--verify", "False", "--client=codex"]],
+  ])("rejects %j", (argv) => {
+    expect(() => parseSetupArgs(argv)).toThrow(/Invalid --verify value.*"true" or "false"/);
   });
 
   it("captures --config-path", () => {

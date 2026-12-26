@@ -115,9 +115,9 @@ export function parseSetupArgs(argv: readonly string[]): SetupOptions {
         break;
       }
       case "--verify": {
-        const isSwitch = (text = ""): boolean => text === "true" || text === "false";
-        const given = inlineValue ?? (isSwitch(argv[i + 1]) ? valueAt() : "true");
-        if (!isSwitch(given)) {
+        const isBare = inlineValue === undefined && (argv[i + 1]?.startsWith("--") ?? true);
+        const given = isBare ? "true" : valueAt();
+        if (given !== "true" && given !== "false") {
           throw new Error(`Invalid --verify value: "${given}". Must be "true" or "false".`);
         }
         out.verify = given === "true";
