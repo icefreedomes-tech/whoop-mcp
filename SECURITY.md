@@ -26,7 +26,7 @@ This is a personal open-source project. Reports are read and answered as soon as
 ### OAuth Tokens
 
 - Tokens are stored at `~/.whoop-mcp/tokens.json` with `0600` permissions (user-only read/write).
-- The token directory is created with `0700` permissions.
+- The token directory has `0700` permissions; one that was there before gets them with the next write, and in the container at the start.
 - Tokens are never logged, printed to stdout, or included in error messages.
 - Connections of remote agents are kept in `connections.json` beside the WHOOP tokens, without any token in it.
 - Access tokens are renewed at the start when less than 60 seconds are left, and whenever WHOOP refuses one. Processes that share the sign-in, such as the servers of several clients on one computer, do it one at a time, behind `tokens.lock` in the same directory; it holds no token.

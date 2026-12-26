@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename } from "node:fs/promises";
 import { z } from "zod";
-import { reasonOf, writePrivateFile } from "../auth/private-file.js";
+import { reasonOf, writeServerFile } from "../auth/private-file.js";
 import type { Logger } from "../logging/logger.js";
 
 const connectionSchema = z.object({
@@ -180,7 +180,7 @@ export async function openConnectionFile(
 ): Promise<ConnectionStore> {
   const write = async (content: string): Promise<void> => {
     try {
-      await writePrivateFile(path, content);
+      await writeServerFile(path, content);
     } catch (error: unknown) {
       logger?.error("connections not stored, the change is refused", {
         reason: reasonOf(error),
