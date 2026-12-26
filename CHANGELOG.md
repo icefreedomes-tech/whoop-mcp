@@ -146,6 +146,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A night whose measurements are broken stays the night of its day, without figures. A short rest of the same night was told as the whole night, by `get_today` as well when the state of the record was the broken part.
 - A recovery that names a daytime sleep never stands for the night, also when that sleep is broken. The broken sleep made it unknown whether the cycle had a night, and the recovery was let in.
 - `data_quality` counts a broken record as invalid only where its day is shown, or where nothing tells its day. A source is called invalid, not missing, when the days shown have only broken records of it.
+- Of two versions of a record the latest holds, whether or not it can be used, in every tool and in whatever order WHOOP lists them. A broken version was thrown away before the versions were compared: a broken latest one left the figures of the earlier one standing, while `get_today` said nothing, and a broken earlier one made the workouts of its day and week unknown. Of two written at the same time the sound one counts.
+- An empty `start` is refused as an invalid date by `get_calendar`, `get_daily_metrics` and `get_sleep_debt`, as by the other tools. They answered for their default days.
 - `setup --verify=false` does not verify. It signed in like `--verify`. Any value other than `true` and `false` is refused, after a space as well.
 - The Docker command in the Dockerfile lets the first WHOOP sign-in come back into the container and keeps it on a volume.
 
