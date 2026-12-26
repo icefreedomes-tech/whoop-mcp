@@ -20,6 +20,12 @@ const SCORING_DAYS = 2;
 /** Sleeps asked for by id at the same time. */
 const PARALLEL_READS = 4;
 
+/**
+ * Sleeps asked for by id for one page at most, half of a full one. WHOOP allows
+ * a hundred requests a minute in all; what is left stands last, and is counted.
+ */
+const MAX_SINGLE_READS = 12;
+
 const nightSchema = sleepRecordSchema.pick({ id: true, end: true });
 
 /** The time in which the sleeps behind these recoveries most likely lie. */
@@ -54,7 +60,7 @@ async function endsOfSleeps(
   const ends = new Map(records.map((sleep) => [sleep.id, Date.parse(sleep.end)]));
   // Sleeps that cannot be read together cannot be read one by one either.
   if (error) return ends;
-  const missing = sleepIds.filter((id) => !ends.has(id));
+  const missing = sleepIds.filter((id) => !ends.has(id)).slice(0, MAX_SINGLE_READS);
   async function askInTurn(): Promise<void> {
     for (let id = missing.shift(); id !== undefined; id = missing.shift()) {
       const end = await endOfSleep(client, id);

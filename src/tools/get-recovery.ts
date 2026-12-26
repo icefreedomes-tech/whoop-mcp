@@ -32,6 +32,6 @@ export async function getRecoveryCollection(
   if (!Array.isArray(page?.records)) return page;
   const { records, undated } = await newestNightFirst(client, page.records);
   if (!undated) return { ...page, records };
-  const warning = `The nights of ${undated} of ${records.length} records are unknown, because their sleeps could not be read. Those records stand last, in WHOOP's own order, which is not by night.`;
+  const warning = `The nights of ${undated} of ${records.length} records are unknown, because their sleeps could not be read or were too many to ask for one by one. Those records stand last, in WHOOP's own order, which is not by night.`;
   return { ...page, records, warnings: [warning] };
 }

@@ -227,10 +227,11 @@ describe("order of a page of recoveries", () => {
 
   /** A page whose nights all have to be asked for by id; `answer` gives each of them. */
   async function askedOneByOne(
-    answer: (sleep: { id: string; end: string }) => Promise<unknown>
+    answer: (sleep: { id: string; end: string }) => Promise<unknown>,
+    nights = 12
   ): Promise<{ page: RecoveryCollection; asked: string[]; most: number }> {
     const world = regularWorld();
-    world.recoveries = world.recoveries.slice(0, 12);
+    world.recoveries = world.recoveries.slice(0, nights);
     for (const record of world.recoveries) record.created_at = "2026-04-25T08:00:00.000Z";
     const { get } = createFakeWhoop(world);
     const asked: string[] = [];
@@ -246,7 +247,7 @@ describe("order of a page of recoveries", () => {
           return (await answer(sleep).finally(() => running--)) as T;
         },
       },
-      { limit: 12 }
+      { limit: nights }
     );
     return { page, asked, most };
   }
@@ -257,6 +258,13 @@ describe("order of a page of recoveries", () => {
     expect(asked).toHaveLength(12);
     expect(most).toBe(4);
     expect(page).not.toHaveProperty("warnings");
+  });
+
+  it("asks for no more than half a page one by one, and says what is left", async () => {
+    const { page, asked } = await askedOneByOne(async (sleep) => sleep, 25);
+    expect(asked).toHaveLength(12);
+    expect(page.records).toHaveLength(25);
+    expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 13 of 25 records/)]);
   });
 
   it("does not go on asking once WHOOP fails", async () => {
