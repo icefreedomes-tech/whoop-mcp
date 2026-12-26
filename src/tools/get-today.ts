@@ -214,7 +214,7 @@ function recordedDays({ recovery, sleep, cycle, workout }: Sources, now: Date): 
 /** The night that ended today, or else the latest one before. The cycle open now may have none. */
 function chooseNight({ days, today }: RecordedDays): { current?: CycleDay; earlier?: CycleDay } {
   const nights = days.filter((day) => day.sleep ?? day.recovery);
-  // A night that is over cannot be of a later day, whatever its approximate date says.
+  // A night that is over cannot be of a later day, whatever the offset of its record says.
   const current = nights.find((night) => night.date >= today);
   return current ? { current } : { earlier: nights[0] };
 }
@@ -415,19 +415,25 @@ function describeNight({ recovery, sleep }: Pick<TodaySnapshot, "recovery" | "sl
   return parts;
 }
 
+/** @param estimated - The sleep of the night on show could not be read, only its recovery */
 function summarize(
   sections: Pick<TodaySnapshot, "recovery" | "sleep" | "strain" | "last_recorded_night">,
-  sources: Record<string, SourceQuality>
+  sources: Record<string, SourceQuality>,
+  estimated: boolean
 ): string {
   const { strain, last_recorded_night: earlier } = sections;
   const parts = describeNight(sections);
   if (strain?.day_strain != null) parts.push(`strain ${strain.day_strain}`);
   else if (strain) parts.push(`${strain.steps} steps`);
   const sentences = [parts.length ? parts.join(", ") : "No data available yet today"];
+  if (sections.recovery && estimated)
+    sentences.push("Its sleep could not be read, so the day of this recovery is estimated");
 
   const before = earlier ? describeNight(earlier) : [];
-  if (earlier && before.length)
-    sentences.push(`Last recorded night (${earlier.date}): ${before.join(", ")}`);
+  if (earlier && before.length) {
+    const date = estimated ? `${earlier.date}, day estimated` : earlier.date;
+    sentences.push(`Last recorded night (${date}): ${before.join(", ")}`);
+  }
 
   const unavailable = Object.entries(sources)
     .filter(([, quality]) => quality.status !== "available")
@@ -495,7 +501,7 @@ export async function getToday(
     timestamp: now.toISOString(),
     date: recorded.today,
     ...sections,
-    summary: summarize(sections, qualities),
+    summary: summarize(sections, qualities, !(current ?? earlier)?.sleep),
     data_quality: {
       evaluated_at: now.toISOString(),
       requested_period: {

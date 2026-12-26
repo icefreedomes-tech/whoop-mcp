@@ -32,7 +32,7 @@ export interface WhoopRecords {
 }
 
 export interface CycleDay {
-  /** Local YYYY-MM-DD you woke up in this cycle. */
+  /** Local YYYY-MM-DD you woke up in this cycle; an estimate while `sleep` is undefined. */
   date: string;
   cycleId: number;
   /** Undefined when only the cycle's sleep could be read. */
@@ -52,11 +52,17 @@ function duration(record: { start: string; end: string }): number {
 
 /**
  * Local day a cycle covers when its sleep is unknown. A cycle starts at
- * bedtime, so twelve hours later usually falls in the day you woke up.
+ * bedtime, so twelve hours later usually falls in the day you woke up. A
+ * recovery is written once the sleep is over, so its day is the latest possible.
  */
-export function cycleCoveredDay(cycle: { start: string; timezone_offset: string }): string {
+function estimatedDay(
+  cycle: { start: string; timezone_offset: string },
+  recovery: RecoveryRecord | undefined
+): string {
   const later = new Date(Date.parse(cycle.start) + 12 * HOUR_MS).toISOString();
-  return localDay(later, cycle.timezone_offset);
+  const covered = localDay(later, cycle.timezone_offset);
+  const written = recovery && localDay(recovery.created_at, cycle.timezone_offset);
+  return written !== undefined && written < covered ? written : covered;
 }
 
 /**
@@ -130,18 +136,19 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
     const sleep = main[0];
     const opened = cycle ?? sleep;
     if (!opened) continue;
-    const recovery = recoveries.get(cycleId);
+    const candidate = recoveries.get(cycleId);
     const linked = main.length
-      ? main.some((record) => record.id === recovery?.sleep_id)
+      ? main.some((record) => record.id === candidate?.sleep_id)
       : !sleepsComplete;
+    const recovery = linked ? candidate : undefined;
     days.push({
       start: Date.parse(opened.start),
-      date: sleep ? localDay(sleep.end, sleep.timezone_offset) : cycleCoveredDay(opened),
+      date: sleep ? localDay(sleep.end, sleep.timezone_offset) : estimatedDay(opened, recovery),
       cycleId,
       cycle,
       sleep,
       naps: own.filter((record) => record.nap),
-      recovery: linked ? recovery : undefined,
+      recovery,
       workouts: workoutsDuring(cycle, workouts, now),
     });
   }

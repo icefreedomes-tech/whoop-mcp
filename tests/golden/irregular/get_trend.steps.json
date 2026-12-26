@@ -94,7 +94,7 @@
     },
     "method_version": "trend-2",
     "limitations": [
-      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, so that date is approximate.",
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
       "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
       "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
       "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",

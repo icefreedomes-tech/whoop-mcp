@@ -10,7 +10,12 @@ import { WhoopApiError, type WhoopClient } from "../../src/api/client.js";
 import { getToday } from "../../src/tools/get-today.js";
 import type { Recovery, Sleep, Cycle, Workout } from "../../src/api/types.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
-import { bandOffWorld, GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
+import {
+  bandOffWorld,
+  GOLDEN_NOW,
+  lateShiftWorld,
+  regularWorld,
+} from "../helpers/golden-worlds.js";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -934,6 +939,28 @@ describe("getToday around midnight", () => {
       recovery: { score: 71 },
       last_recorded_night: null,
     });
+  });
+
+  it("does not take last evening's recovery for today's when no sleep can be read", async () => {
+    const world = { ...lateShiftWorld(), outages: ["/v2/activity/sleep"] };
+
+    const result = await at(world, GOLDEN_NOW);
+
+    expect(result).toMatchObject({
+      date: "2026-04-15",
+      recovery: null,
+      last_recorded_night: { date: "2026-04-14", recovery: { score: 71 } },
+    });
+    expect(result.summary).toContain("Last recorded night (2026-04-14, day estimated): ");
+  });
+
+  it("says that the day of a recovery is estimated while its sleep cannot be read", async () => {
+    const outage = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
+
+    expect((await at(outage, GOLDEN_NOW)).summary).toContain(
+      "Recovery 71% (green), strain 2.3517. Its sleep could not be read, so the day of this recovery is estimated"
+    );
+    expect((await at(regularWorld(), GOLDEN_NOW)).summary).not.toContain("estimated");
   });
 
   it("tells the day by a workout recorded after a flight", async () => {
