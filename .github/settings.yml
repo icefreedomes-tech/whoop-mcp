@@ -8,7 +8,9 @@ branches:
       required_status_checks:
         strict: true
         checks:
-          - context: "Test, Lint & Build (20.x)"
-          - context: "Test, Lint & Build (22.x)"
+          - context: "Test, Lint & Build (ubuntu-latest, 22.x)"
+          - context: "Test, Lint & Build (ubuntu-latest, 24.x)"
+          - context: "Test, Lint & Build (windows-latest, 22.x)"
+          - context: "Test, Lint & Build (windows-latest, 24.x)"
       enforce_admins: true
       restrictions: null

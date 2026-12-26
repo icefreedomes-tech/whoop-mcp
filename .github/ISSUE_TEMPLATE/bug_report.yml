@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible bug to help us improve whoop-ai-mcp.
+description: Report a reproducible bug to help us improve WHOOP MCP.
 title: "[Bug]: "
 labels:
   - bug
@@ -22,7 +22,7 @@ body:
       label: Steps to reproduce
       description: Tell us how to reproduce the issue.
       placeholder: |
-        1. Configure whoop-ai-mcp with ...
+        1. Configure the server with ...
         2. Run ...
         3. Observe ...
     validations:
@@ -44,8 +44,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: whoop-ai-mcp version
-      placeholder: "e.g. 0.2.1"
+      label: Version or commit
+      placeholder: "e.g. 0.7.0, or the output of git rev-parse --short HEAD"
     validations:
       required: true
   - type: input

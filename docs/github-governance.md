@@ -16,8 +16,10 @@ Branch protection intent is captured in `.github/settings.yml` for `main`:
 - Require pull request reviews before merge (minimum 1 approval)
 - Dismiss stale approvals when new commits are pushed
 - Require status checks to pass before merge:
-  - `Test, Lint & Build (20.x)`
-  - `Test, Lint & Build (22.x)`
+  - `Test, Lint & Build (ubuntu-latest, 22.x)`
+  - `Test, Lint & Build (ubuntu-latest, 24.x)`
+  - `Test, Lint & Build (windows-latest, 22.x)`
+  - `Test, Lint & Build (windows-latest, 24.x)`
 - Require branches to be up to date before merge (`strict: true`)
 - Enforce rules for administrators
 
@@ -31,4 +33,4 @@ Branch protection intent is captured in `.github/settings.yml` for `main`:
 3. Create a fine-grained PAT with `project` write access and set it as `ADD_TO_PROJECT_PAT`.
 4. The workflow `.github/workflows/project-backlog.yml` will automatically add new issues and PRs to the board.
 
-Issue templates link users to the project board from `.github/ISSUE_TEMPLATE/config.yml`.
+`.github/ISSUE_TEMPLATE/config.yml` sends security problems to private reports.

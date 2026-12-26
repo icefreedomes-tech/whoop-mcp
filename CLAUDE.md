@@ -54,7 +54,7 @@ node dist/index.js   # Run MCP server (production)
 - `src/index.ts`: startup, authentication and transport selection.
 - `src/config.ts`: how environment variables are read; `doctor` asks the same functions, so a rule is never copied there.
 - `src/server.ts`: 20 tool registrations, five prompts and four resources; privacy policy.
-- `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet), private files and local callback.
+- `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet), token refresh (one rule for the server and `setup`), private files and local callback.
 - `src/transport/`: stdio, HTTP, call queue, MCP sessions, bearer auth, OAuth connector, connections, DCR, device grants and JWT helpers.
 - `src/api/`: client, errors, endpoints, types, record schemas and pagination.
 - `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, statistics and output-contract helpers. The rules of a day live in one place: `daily-rows` joins records into days, `day-values` turns a day into figures, `day-history` loads and chooses days. A tool about days asks them and never dates a record itself; its output schema stands in its own file.

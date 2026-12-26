@@ -1,6 +1,7 @@
 {
   "name": "whoop-ai-mcp",
   "version": "0.7.0",
+  "private": true,
   "mcpName": "io.github.shashankswe2020-ux/whoop",
   "description": "MCP server wrapping the WHOOP REST API for AI assistant access to health and fitness data",
   "type": "module",
@@ -40,11 +41,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shashankswe2020-ux/whoop-mcp.git"
+    "url": "git+https://github.com/icefreedomes-tech/whoop-mcp.git"
   },
-  "homepage": "https://github.com/shashankswe2020-ux/whoop-mcp#readme",
+  "homepage": "https://github.com/icefreedomes-tech/whoop-mcp#readme",
   "bugs": {
-    "url": "https://github.com/shashankswe2020-ux/whoop-mcp/issues"
+    "url": "https://github.com/icefreedomes-tech/whoop-mcp/issues"
   },
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
