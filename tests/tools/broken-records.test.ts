@@ -86,14 +86,16 @@ describe("a broken workout", () => {
     const lost = {
       get: async <T>(path: string): Promise<T> => {
         const answer = await client.get<{ records: Loose[] }>(path);
-        if (path.startsWith("/v2/activity/workout?")) delete answer.records[0]!["start"];
+        const isFirstPage = path.startsWith("/v2/activity/workout?") && !path.includes("nextToken");
+        if (isFirstPage) delete answer.records[0]!["start"];
         return answer as T;
       },
     };
 
-    const { days } = await getDailyMetrics(lost, { days: 3 });
+    const { days, data_quality } = await getDailyMetrics(lost, { days: 3 });
 
     expect(days.map((row) => row.workouts)).toEqual([null, null, null]);
+    expect(data_quality.sources["workout"]?.exclusions).toMatchObject({ invalid: 1 });
   });
 });
 
