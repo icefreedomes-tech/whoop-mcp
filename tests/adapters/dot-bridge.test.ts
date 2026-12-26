@@ -39,17 +39,26 @@ async function ask(method: string, params?: unknown, env?: unknown): Promise<unk
   return result;
 }
 
+/** What an assistant reads of a tool before it calls it. */
+const contract = ({ name, description, inputSchema }: Tool): Tool => ({
+  name,
+  description,
+  inputSchema,
+});
+
+/** The tools of a server in this mode, in the server's own words. */
+const contractsOf = (mode: PrivacyMode): Tool[] =>
+  (JSON.parse(readFileSync(`tests/golden/tools/${mode}.json`, "utf-8")) as Tool[]).map(contract);
+
+const toolsOf = (mode: PrivacyMode): string[] => contractsOf(mode).map(({ name }) => name);
+
 it("offers the tools of the server in the server's words", async () => {
   const { tools } = (await ask("tools/list")) as { tools: Tool[] };
-  const server = JSON.parse(readFileSync("tests/golden/tools/standard.json", "utf-8")) as Tool[];
-  const contract = ({ name, description, inputSchema }: Tool): Tool => ({
-    name,
-    description,
-    inputSchema,
-  });
   const own = tools.filter(({ name }) => /connection/.test(name));
   expect(own).toHaveLength(5);
-  expect(tools.filter((tool) => !own.includes(tool)).map(contract)).toEqual(server.map(contract));
+  expect(tools.filter((tool) => !own.includes(tool)).map(contract)).toEqual(
+    contractsOf("standard")
+  );
 });
 
 /** The storage of a hosted Site, with the migration of the bridge. */
@@ -107,14 +116,18 @@ async function startServer(
 function startBridge(address: string): {
   asked: string[];
   call: (name: string, args?: unknown) => Promise<{ isError: boolean; text: string }>;
-  offered: () => Promise<string[]>;
-  described: () => Promise<string[]>;
+  offered: () => Promise<Tool[]>;
   connect: () => Promise<string>;
+  /** Whether the server fails to say which tools it has. */
+  silent: { tools: boolean };
 } {
   const direct = fetch;
   const asked: string[] = [];
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+  const silent = { tools: false };
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(new URL(url).pathname);
+    if (silent.tools && String(init?.body).includes('"tools/list"'))
+      return new Response("synthetic outage", { status: 503 });
     return direct(url.replace(ORIGIN, address), init);
   });
   const env = { DB: storage(), BRIDGE_ENCRYPTION_KEY: randomBytes(32).toString("hex") };
@@ -126,15 +139,14 @@ function startBridge(address: string): {
     const { isError, content } = answer as { isError: boolean; content: { text: string }[] };
     return { isError, text: content[0]!.text };
   };
-  const list = async (): Promise<Tool[]> => {
-    const { tools } = (await ask("tools/list", {}, env)) as { tools: Tool[] };
-    return tools.filter(({ name }) => !/connection/.test(name));
-  };
   return {
     asked,
     call,
-    offered: async () => (await list()).map(({ name }) => name),
-    described: async () => (await list()).map(({ description }) => description),
+    silent,
+    offered: async () => {
+      const { tools } = (await ask("tools/list", {}, env)) as { tools: Tool[] };
+      return tools.filter(({ name }) => !/connection/.test(name)).map(contract);
+    },
     connect: async () => {
       const { text } = await call("begin_whoop_connection");
       const { user_code } = JSON.parse(text) as { user_code: string };
@@ -147,11 +159,6 @@ function startBridge(address: string): {
   };
 }
 
-const toolsOf = (mode: PrivacyMode): string[] =>
-  (JSON.parse(readFileSync(`tests/golden/tools/${mode}.json`, "utf-8")) as Tool[]).map(
-    ({ name }) => name
-  );
-
 describe("a connection through the bridge", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -162,13 +169,11 @@ describe("a connection through the bridge", () => {
     "offers what a server in %s mode has once it is connected",
     async (mode) => {
       const { address, stop } = await startServer(createConnectionStore(), { mode });
-      const { call, connect, offered, described } = startBridge(address);
+      const { call, connect, offered } = startBridge(address);
       try {
-        expect(await offered()).toEqual(toolsOf("standard"));
+        expect(await offered()).toEqual(contractsOf("standard"));
         await connect();
-        expect(await offered()).toEqual(toolsOf(mode));
-        const reduced = (await described()).filter((text) => /aggregate privacy mode/.test(text));
-        expect(reduced).toHaveLength(mode === "aggregate" ? toolsOf(mode).length : 0);
+        expect(await offered()).toEqual(contractsOf(mode));
         const status = JSON.parse((await call("whoop_connection_status")).text) as unknown;
         expect(status).toMatchObject({ status: "authorized", available_tools: toolsOf(mode) });
         expect(await call("get_baselines")).toMatchObject({ isError: false });
@@ -182,6 +187,87 @@ describe("a connection through the bridge", () => {
     }
   );
 
+  it.each<PrivacyMode>(["standard", "aggregate"])(
+    "offers nothing of a server in %s mode until that server has said what it has",
+    async (mode) => {
+      const { address, stop } = await startServer(createConnectionStore(), { mode });
+      const { call, connect, offered, silent } = startBridge(address);
+      const status = async (): Promise<unknown> =>
+        JSON.parse((await call("whoop_connection_status")).text);
+      try {
+        silent.tools = true;
+        const unknown = { status: "authorized", available_tools: [] };
+        expect(JSON.parse(await connect())).toMatchObject(unknown);
+        expect(await offered()).toEqual([]);
+        expect(await status()).toMatchObject({
+          ...unknown,
+          advice: expect.stringMatching(/did not say which tools/) as string,
+        });
+        expect(await offered()).toEqual([]);
+
+        silent.tools = false;
+        expect(await status()).toMatchObject({
+          status: "authorized",
+          available_tools: toolsOf(mode),
+        });
+        expect(await offered()).toEqual(contractsOf(mode));
+      } finally {
+        await stop();
+      }
+    }
+  );
+
+  it("finds out what the server has after its access token ran out, too", async () => {
+    const { address, stop } = await startServer(createConnectionStore());
+    const { call, connect, offered, silent } = startBridge(address);
+    try {
+      silent.tools = true;
+      await connect();
+      silent.tools = false;
+      const later = Date.now() + 25 * 3_600_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+
+      expect((await call("whoop_connection_status")).text).toContain('"get_today"');
+      expect(await offered()).toEqual(contractsOf("standard"));
+    } finally {
+      await stop();
+    }
+  });
+
+  it("does not call a connection authorized that the server has ended", async () => {
+    const connections = createConnectionStore();
+    const { address, stop } = await startServer(connections);
+    const { call, connect, silent } = startBridge(address);
+    try {
+      silent.tools = true;
+      await connect();
+      silent.tools = false;
+      await connections.close(connections.list()[0]!.id);
+
+      expect(await call("whoop_connection_status")).toMatchObject({ isError: true });
+      expect((await call("whoop_connection_status")).text).toContain("not_connected");
+    } finally {
+      await stop();
+    }
+  });
+
+  it("keeps the last confirmed list while the server does not answer", async () => {
+    const { address, stop } = await startServer(createConnectionStore(), { mode: "aggregate" });
+    const { call, connect, offered, silent } = startBridge(address);
+    try {
+      await connect();
+      silent.tools = true;
+      // A renewal asks for the list again.
+      const later = Date.now() + 25 * 3_600_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+
+      expect(await call("get_baselines")).toMatchObject({ isError: false });
+      expect(await offered()).toEqual(contractsOf("aggregate"));
+    } finally {
+      await stop();
+    }
+  });
+
   it("notices when the server changes its mode", async () => {
     const privacy: { mode: PrivacyMode } = { mode: "standard" };
     const { address, stop } = await startServer(createConnectionStore(), privacy);
@@ -190,10 +276,10 @@ describe("a connection through the bridge", () => {
       await connect();
       privacy.mode = "aggregate";
       expect((await call("get_profile")).text).toMatch(/does not offer this tool/);
-      expect(await offered()).toEqual(toolsOf("aggregate"));
+      expect(await offered()).toEqual(contractsOf("aggregate"));
       privacy.mode = "standard";
       expect(await call("get_profile")).toMatchObject({ isError: false });
-      expect(await offered()).toEqual(toolsOf("standard"));
+      expect(await offered()).toEqual(contractsOf("standard"));
     } finally {
       await stop();
     }
