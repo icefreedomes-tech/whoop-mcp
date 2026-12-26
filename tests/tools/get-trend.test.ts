@@ -109,9 +109,10 @@ describe("get_trend series", () => {
   });
 
   it("reads only the collections the metric needs", async () => {
-    const get = vi.fn(createFakeWhoop(regularWorld()).get);
+    const client = createFakeWhoop(regularWorld());
+    const get = vi.spyOn(client, "get");
 
-    await getTrend({ get }, { metric: "steps", days: 7 });
+    await getTrend(client, { metric: "steps", days: 7 });
     expect(get.mock.calls.some(([path]) => path.startsWith("/v2/recovery"))).toBe(false);
   });
 });

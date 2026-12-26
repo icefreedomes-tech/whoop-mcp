@@ -35,7 +35,7 @@ npm run lint      # No lint warnings
 | `npm test` | Run tests (Vitest) |
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run test:coverage` | Run tests with coverage report |
-| `npm run typecheck` | Type check (`tsc --noEmit`) |
+| `npm run typecheck` | Type check of the source, and of the tests of the tools and prompts |
 | `npm run lint` | Lint (ESLint) |
 | `npm run lint:fix` | Lint + auto-fix |
 | `npm run format` | Format (Prettier) |

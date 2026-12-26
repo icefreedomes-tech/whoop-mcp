@@ -3,6 +3,7 @@ import {
   getRecoveryCollection,
   type OrderedRecoveries as RecoveryCollection,
 } from "../../src/tools/get-recovery.js";
+import type { WhoopClient } from "../../src/api/client.js";
 import { WhoopApiError } from "../../src/api/errors.js";
 import { ENDPOINT_RECOVERY } from "../../src/api/endpoints.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
@@ -161,9 +162,10 @@ describe("order of a page of recoveries", () => {
     vi.useRealTimers();
   });
 
-  function spied(world: WhoopWorld): { get: ReturnType<typeof vi.fn>; paths: () => string[] } {
-    const get = vi.fn(createFakeWhoop(world).get);
-    return { get, paths: () => get.mock.calls.map(([path]) => String(path)) };
+  function spied(world: WhoopWorld): WhoopClient & { paths: () => string[] } {
+    const client = createFakeWhoop(world);
+    const { mock } = vi.spyOn(client, "get");
+    return { get: client.get, paths: () => mock.calls.map(([path]) => path) };
   }
 
   /** Days on which the nights of these recoveries ended. */
