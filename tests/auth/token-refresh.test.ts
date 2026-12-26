@@ -15,8 +15,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("keeps the new tokens before it answers with the access token", async () => {
   const keep = vi.fn(async () => undefined);
-  const refresh = createTokenRefresh(config, { load: async () => stored, keep });
+  const onRefreshed = vi.fn();
+  const refresh = createTokenRefresh(config, { load: async () => stored, keep }, onRefreshed);
   await expect(refresh()).resolves.toBe("new");
+  expect(onRefreshed).toHaveBeenCalledOnce();
   expect(keep).toHaveBeenCalledWith(expect.objectContaining({ refresh_token: "refresh-new" }));
 });
 
