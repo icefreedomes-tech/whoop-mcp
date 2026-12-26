@@ -86,7 +86,7 @@ wake dates unchanged and returns a recent open cycle outside a default date rang
 - Named exports (no default exports)
 - Errors throw typed errors, never return error codes
 - Report through the logger, not `console.error`: hosting platforms show a plain line on stderr as an error. Plain lines are for what a person has to act on
-- A log entry names the tool, the endpoint and the kind of failure, never the text of an error: it quotes arguments
+- The log of a failed call names the tool, the endpoint and the kind of failure, never the text of its error: it quotes arguments
 - A vulnerability is reported in private (`SECURITY.md`), never in an issue, a commit or a public report
 - Tests co-located in `tests/` directory mirroring `src/`
 
