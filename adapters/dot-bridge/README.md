@@ -1,6 +1,6 @@
 # WHOOP Dot Bridge (optional)
 
-A separate, owner-private ChatGPT Sites adapter for WHOOP MCP. It exposes the connector's 20 read-only WHOOP tools and five bridge tools for setup, status, disconnect and connectivity. Once connected to a server in the aggregate privacy mode it offers only the summaries which that server has. The adapter is included as portable source; a hosted instance is **not** included. It is not an official WHOOP or OpenAI integration.
+A separate, owner-private ChatGPT Sites adapter for WHOOP MCP. It exposes the connector's 20 read-only WHOOP tools and five bridge tools for setup, status, disconnect and connectivity. Before a connection it lists all of them; once connected it offers only the WHOOP tools which your server has confirmed, so five summaries in the aggregate privacy mode. The adapter is included as portable source; a hosted instance is **not** included. It is not an official WHOOP or OpenAI integration.
 
 ## Requirements
 
@@ -42,14 +42,14 @@ Install the MCP-enabled Site as your private app using the supported client inte
 3. Call `whoop_connection_status`, then `get_today` twice sequentially. Check that the values match the source, without exposing them outside your own private assistant.
 4. Verify another call after the access token naturally expires. A revoked grant or uncertain refresh requires new device authorization.
 
-The `whoop_cloud_connection_test` tool checks reachability only. It does not retrieve health data or prove that the grant is valid. `whoop_connection_status` names the tools that your server offers. `forget_whoop_connection` deletes local credentials only, also those that can no longer be read; use the upstream connector's administrative revocation mechanism if you need to invalidate that server-side grant. Neither operation revokes WHOOP itself.
+The `whoop_cloud_connection_test` tool checks reachability only. It does not retrieve health data or prove that the grant is valid. `whoop_connection_status` names the tools that your server offers. When the list is empty, the server has not said yet what it has: the bridge then offers its own five tools only. Ask for the status again, and let your client read the list of tools anew. The same is needed once after an update from a bridge that did not keep the list. `forget_whoop_connection` deletes local credentials only, also those that can no longer be read; use the upstream connector's administrative revocation mechanism if you need to invalidate that server-side grant. Neither operation revokes WHOOP itself.
 
 ## Architecture and safeguards
 
 - The upstream URL is selected at build time, not by an agent or caller. Redirects are rejected. Device verification URLs must match the configured origin and path.
 - Each owner-approved grant is encrypted with AES-GCM; its additional authenticated data binds credentials to the Site user identity and upstream origin.
 - A database lease serializes requests per owner, including refresh. Old refresh credentials are cleared before renewal, and never retried following an uncertain response. A lost or rejected grant fails closed until reauthorized.
-- The bridge forwards only the explicit read-only tool allowlist and validated arguments. New upstream tools or changed input schemas require updating this template; the list is a versioned snapshot, not unlimited dynamic discovery. After connecting, at every renewal and when a tool is missing the bridge asks the server for its tools and offers only those on both lists.
+- The bridge forwards only the explicit read-only tool allowlist and validated arguments. New upstream tools or changed input schemas require updating this template; the list is a versioned snapshot, not unlimited dynamic discovery. After connecting, at every renewal and when a tool is missing the bridge asks the server for its tools and offers only those on both lists, described as in the privacy mode of the server. When that question fails, the last confirmed list stays; a connection without one, or one that cannot be read, gets no WHOOP tool.
 - Of a failed read only the kind is passed on, such as wrong dates or WHOOP being down, in fixed sentences of the bridge. The words of the server and of the caller are not repeated.
 - WHOOP values are fetched on demand; the adapter persists no measurements or profile records. The AI host may process or retain responses according to its own terms and settings. This is not medical advice.
 - The source contains no owner identity, live URL, actual token, or encryption key. Do not send your private `.openai/hosting.json`, config, secret files, generated artifact, or database back to the public repository.

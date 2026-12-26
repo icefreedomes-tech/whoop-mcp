@@ -176,6 +176,8 @@ for(const [what,damage] of Object.entries(damages))test(`with ${what} nothing is
   }
   assert.deepEqual(here.row("a"),before);
   assert.deepEqual(requests,[]);
+  // Nobody knows what the server has, so only the commands of the bridge are offered
+  assert.equal((await here.ask("a","tools/list")).tools.length,5);
 
   assert.equal((await here.call("a","forget_whoop_connection")).isError,false);
   assert.equal(here.row("a").ciphertext,null);
