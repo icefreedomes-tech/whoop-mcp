@@ -71,7 +71,7 @@ export interface SetupOptions {
  *   --client-id=<value> | --client-id <value>
  *   --client-secret=<value> | --client-secret <value>
  *   --client=<claude-desktop|claude-code|codex|copilot>
- *   --verify
+ *   --verify | --verify=<true|false>
  *   --config-path=<value>   (test hook)
  */
 export function parseSetupArgs(argv: readonly string[]): SetupOptions {
@@ -114,9 +114,15 @@ export function parseSetupArgs(argv: readonly string[]): SetupOptions {
         out.client = v;
         break;
       }
-      case "--verify":
-        out.verify = true;
+      case "--verify": {
+        const isSwitch = (text = ""): boolean => text === "true" || text === "false";
+        const given = inlineValue ?? (isSwitch(argv[i + 1]) ? valueAt() : "true");
+        if (!isSwitch(given)) {
+          throw new Error(`Invalid --verify value: "${given}". Must be "true" or "false".`);
+        }
+        out.verify = given === "true";
         break;
+      }
       case "--config-path":
         out.configPath = valueAt();
         break;

@@ -152,6 +152,22 @@ describe("parseSetupArgs", () => {
     expect(() => parseSetupArgs(["--client-id", "--verify"])).toThrow(/Missing value/);
   });
 
+  it.each([
+    [["--verify"], true],
+    [["--verify=true"], true],
+    [["--verify", "true"], true],
+    [["--verify=false"], false],
+    [["--verify", "false"], false],
+    [["--verify", "--client=codex"], true],
+  ])("reads whether to verify: %j", (argv, verify) => {
+    expect(parseSetupArgs(argv).verify).toBe(verify);
+  });
+
+  // A sign-in changes the saved tokens, so nobody may get one by a slip.
+  it.each(["--verify=no", "--verify=", "--verify=0"])("rejects %s", (flag) => {
+    expect(() => parseSetupArgs([flag])).toThrow(/Invalid --verify value.*"true" or "false"/);
+  });
+
   it("captures --config-path", () => {
     expect(parseSetupArgs(["--config-path=/tmp/c.json"]).configPath).toBe("/tmp/c.json");
   });
