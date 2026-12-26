@@ -93,7 +93,7 @@ export const todayOutputSchema = z.object({
     .nullable(),
   strain: z
     .object({
-      /** Null while WHOOP has not scored the cycle, whose steps already count. */
+      /** Null while WHOOP has not scored the cycle, whose steps already count, or while none is open. */
       day_strain: nullable,
       energy_burned_kj: nullable,
       /** Steps in the current cycle. Null when WHOOP reports none. */
@@ -340,8 +340,8 @@ function strainSection(
 ): TodayStrain {
   const score = scoreOf(cycle);
   const steps = cycle?.step_count ?? null;
-  if (!score && steps === null) return null;
   const effort = scoreOf(workout);
+  if (!score && steps === null && !effort) return null;
   return {
     day_strain: score?.strain ?? null,
     energy_burned_kj: score?.kilojoule ?? null,
@@ -377,7 +377,7 @@ function summarize(
   const { strain, last_recorded_night: earlier } = sections;
   const parts = describeNight(sections);
   if (strain?.day_strain != null) parts.push(`strain ${strain.day_strain}`);
-  else if (strain) parts.push(`${strain.steps} steps`);
+  else if (strain?.steps != null) parts.push(`${strain.steps} steps`);
   const sentences = [parts.length ? parts.join(", ") : "No data available yet today"];
   if (sections.recovery && estimated)
     sentences.push("Its sleep could not be read, so the day of this recovery is estimated");
@@ -459,7 +459,7 @@ export async function getToday(
       },
       observed_period: observedPeriod([
         ...(sections.sleep && night ? [night.end] : []),
-        ...(sections.strain && cycleNow ? [cycleNow.start] : []),
+        ...(cycleNow && (scoreOf(cycleNow) || cycleNow.step_count != null) ? [cycleNow.start] : []),
       ]),
       sources: qualities,
       method_version: "today-3",
