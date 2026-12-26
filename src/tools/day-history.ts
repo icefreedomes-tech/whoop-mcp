@@ -136,14 +136,15 @@ function rangeAt(rangeFor: RangeFor, localNow: Date): DayRange {
 interface Reading {
   /** The widest span of UTC time the range can mean, whatever the local offset is. */
   period: DayRange;
-  /** Whether the range names other days where the clock shows another date. */
-  relative: boolean;
+  /** Whether the answer depends on where the person is: other days are meant, or none have come. */
+  local: boolean;
 }
 
 function planReading({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): Reading {
   // First where the day is latest: a day that has not come even there has come nowhere.
   const aheadOfUtc = rangeAt(rangeFor, new Date(now.getTime() + 14 * HOUR_MS));
-  const behindUtc = rangeFor(new Date(now.getTime() - 12 * HOUR_MS));
+  const whereDayIsEarliest = new Date(now.getTime() - 12 * HOUR_MS);
+  const behindUtc = rangeFor(whereDayIsEarliest);
   const start = behindUtc.start < aheadOfUtc.start ? behindUtc.start : aheadOfUtc.start;
   const end = behindUtc.end > aheadOfUtc.end ? behindUtc.end : aheadOfUtc.end;
   // Two more days on either side: a night starts the evening before its day,
@@ -154,7 +155,10 @@ function planReading({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): R
       start: `${addDays(start, -2 - daysBefore)}T00:00:00.000Z`,
       end: new Date(Math.min(now.getTime(), until)).toISOString(),
     },
-    relative: behindUtc.start !== aheadOfUtc.start || behindUtc.end !== aheadOfUtc.end,
+    local:
+      behindUtc.start !== aheadOfUtc.start ||
+      behindUtc.end !== aheadOfUtc.end ||
+      behindUtc.start > whereDayIsEarliest.toISOString().slice(0, 10),
   };
 }
 
@@ -187,17 +191,19 @@ export async function loadNewestPages(
   return { cycle, sleep, workout };
 }
 
+/** Records that tell where the person was. */
+type Located = Pick<WhoopRecords, "cycles" | "sleeps" | "workouts">;
+
 /**
- * Offset of what WHOOP recorded last: where the person was last seen. A cycle
+ * What WHOOP recorded last: when and where the person was last seen. A cycle
  * counts from its start, a sleep or a workout from its end, so a cycle begun
- * before a flight does not outweigh a night or a workout after it. UTC when
- * nothing was recorded.
+ * before a flight does not outweigh a night or a workout after it.
  */
-export function latestOffset({
+function lastSeen({
   cycles,
   sleeps,
   workouts,
-}: Pick<WhoopRecords, "cycles" | "sleeps" | "workouts">): string {
+}: Located): { at: number; offset: string } | undefined {
   const seen = [
     ...cycles.map((record) => ({ at: Date.parse(record.start), offset: record.timezone_offset })),
     ...[...sleeps, ...workouts].map((record) => ({
@@ -206,8 +212,51 @@ export function latestOffset({
     })),
   ];
   const [first, ...rest] = seen;
-  if (!first) return "Z";
-  return rest.reduce((latest, record) => (record.at > latest.at ? record : latest), first).offset;
+  return first && rest.reduce((latest, record) => (record.at > latest.at ? record : latest), first);
+}
+
+/** Offset of what WHOOP recorded last, UTC when nothing was recorded. */
+export function latestOffset(records: Located): string {
+  return lastSeen(records)?.offset ?? "Z";
+}
+
+/** The records of the newest pages that hold now. See loadNewestPages for `known`. */
+async function newestRecords(
+  client: WhoopClient,
+  now: Date,
+  known?: ReadonlySet<DaySource>
+): Promise<Located> {
+  const pages = await loadNewestPages(client, known);
+  keepCurrent({ ...pages, recovery: { records: [], quality: sourceQuality() } }, now);
+  return {
+    cycles: pages.cycle.records,
+    sleeps: pages.sleep.records,
+    workouts: pages.workout.records,
+  };
+}
+
+function together(some: Located, more: Located): Located {
+  return {
+    cycles: [...some.cycles, ...more.cycles],
+    sleeps: [...some.sleeps, ...more.sleeps],
+    workouts: [...some.workouts, ...more.workouts],
+  };
+}
+
+/**
+ * Offset of what WHOOP recorded last, which get_today finds on the newest pages.
+ * After days without a synchronisation the period that was read holds nothing,
+ * or only a cycle opened before it, perhaps before a flight. Then the newest
+ * pages tell, as they do there.
+ */
+async function offsetSince(
+  start: string,
+  read: Located,
+  readNewest: () => Promise<Located>
+): Promise<string> {
+  const seen = lastSeen(read);
+  if (seen && seen.at >= Date.parse(start)) return seen.offset;
+  return latestOffset(together(read, await readNewest()));
 }
 
 /**
@@ -222,7 +271,7 @@ export async function loadDayHistory(
   request: HistoryRequest,
   now: Date
 ): Promise<DayHistory> {
-  const { period, relative } = planReading(request, now);
+  const { period, local } = planReading(request, now);
   const wanted = new Set<DaySource>(["cycle", "sleep", ...(request.sources ?? [])]);
   const readUpToNow = period.end === now.toISOString() ? wanted : undefined;
   const read = async <T>(endpoint: string, schema: z.ZodType<T>): Promise<AnalyticsSource<T>> =>
@@ -238,7 +287,7 @@ export async function loadDayHistory(
 
   const [newest, cycle, sleep, recovery, workout] = await Promise.all([
     // A tool that needs no workouts would else miss a flight that get_today knows of.
-    relative ? loadNewestPages(client, readUpToNow) : undefined,
+    local ? newestRecords(client, now, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
     load("sleep", ENDPOINT_SLEEP, sleepRecordSchema),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
@@ -265,12 +314,9 @@ export async function loadDayHistory(
     recoveries: loaded.recovery.records,
     workouts: workout.records,
   };
-  if (newest) keepCurrent({ ...newest, recovery }, now);
-  const offset = latestOffset({
-    cycles: [...records.cycles, ...(newest?.cycle.records ?? [])],
-    sleeps: [...records.sleeps, ...(newest?.sleep.records ?? [])],
-    workouts: [...records.workouts, ...(newest?.workout.records ?? [])],
-  });
+  const offset = newest
+    ? await offsetSince(period.start, together(records, newest), () => newestRecords(client, now))
+    : latestOffset(records);
   const localNow = localTime(now.toISOString(), offset);
   for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
   return {

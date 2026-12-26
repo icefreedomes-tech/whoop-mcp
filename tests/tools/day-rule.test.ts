@@ -362,6 +362,155 @@ describe("today", () => {
   });
 });
 
+describe("today after days without synchronisation", () => {
+  type State = "closed" | "open" | "unread";
+
+  /** Records end with the night that ended on this day; its cycle is in this state. */
+  function silentSince(day: string, state: State, whole: WhoopWorld): WhoopWorld {
+    const until = Date.parse(`${addDays(day, 1)}T00:00:00.000Z`);
+    const sleeps = whole.sleeps.filter((sleep) => Date.parse(sleep.end) < until);
+    const nights = new Set(sleeps.map((sleep) => sleep.cycle_id));
+    const cycles = whole.cycles.filter((cycle) => nights.has(cycle.id));
+    const [last] = cycles;
+    last!.end = state === "open" ? null : `${day}T21:00:00.000Z`;
+    return {
+      ...whole,
+      cycles,
+      sleeps,
+      recoveries: whole.recoveries.filter((recovery) => nights.has(recovery.cycle_id)),
+      workouts: whole.workouts.filter((workout) => Date.parse(workout.end) < until),
+      outages: state === "unread" ? ["/v2/cycle"] : [],
+    };
+  }
+
+  function movedTo(timezone_offset: string, world: WhoopWorld): WhoopWorld {
+    for (const record of [...world.cycles, ...world.sleeps, ...world.workouts])
+      record.timezone_offset = timezone_offset;
+    return world;
+  }
+
+  /** The day that each tool takes for today, asked by itself and when today is named. */
+  async function todays(world: WhoopWorld, named: string): Promise<Record<string, string>> {
+    const client = createFakeWhoop(world);
+    const start = named;
+    const period = { period_a_start: "2026-03-10", period_a_end: "2026-03-11" };
+    return {
+      get_today: (await getToday(client)).date,
+      get_calendar: (await getCalendar(client, { days: 1 })).period.end,
+      get_daily_metrics: (await getDailyMetrics(client, { days: 1 })).period.end,
+      get_trend: (await getTrend(client, { metric: "recovery", days: 7 })).period.end,
+      get_sleep_debt: (await getSleepDebt(client, { days: 3 })).period.end,
+      get_baselines: (await getBaselines(client, { baseline_days: 14 })).data_quality
+        .requested_period.end,
+      "get_calendar from today": (await getCalendar(client, { days: 1, start })).period.end,
+      "get_daily_metrics from today": (await getDailyMetrics(client, { days: 1, start })).period
+        .end,
+      "get_sleep_debt from today": (await getSleepDebt(client, { days: 3, start })).period.end,
+      "get_weekly_summary from today": (await getWeeklySummary(client, { week_start: start }))
+        .week_start,
+      "compare_periods with today": (
+        await comparePeriods(client, { ...period, period_b_start: start, period_b_end: start })
+      ).period_b.end,
+    };
+  }
+
+  const STATES: State[] = ["closed", "open", "unread"];
+  const PLACES: Array<[string, string, string, () => WhoopWorld]> = [
+    // name, day of the last night, time in UTC that is another day there, records
+    ["far east", "2026-04-14", "T20:00:00.000Z", farEastWorld],
+    ["Madrid, all in summer time", "2026-04-06", "T22:30:00.000Z", regularWorld],
+    ["Madrid, clocks changed since", "2026-03-27", "T23:30:00.000Z", regularWorld],
+    ["New York", "2026-04-06", "T03:30:00.000Z", () => movedTo("-05:00", regularWorld())],
+  ];
+
+  it.each(
+    PLACES.flatMap(([name, lastDay, time, world]) =>
+      STATES.flatMap((state) =>
+        [1, 2, 3, 6, 9, 35].map((gap) => ({ name, lastDay, time, world, state, gap }))
+      )
+    )
+  )(
+    "is one day in every tool: $name, last cycle $state, $gap days later",
+    async ({ name, lastDay, time, world, state, gap }) => {
+      const utcDay = addDays(lastDay, gap);
+      vi.setSystemTime(new Date(`${utcDay}${time}`));
+      const today = addDays(utcDay, name === "New York" ? -1 : 1);
+
+      const told = await todays(silentSince(lastDay, state, world()), today);
+
+      expect(told).toEqual(Object.fromEntries(Object.keys(told).map((tool) => [tool, today])));
+    }
+  );
+
+  it.each(STATES)("keeps the last known clock until WHOOP tells a new one: %s", async (state) => {
+    // 00:30 in Madrid by summer time, which no record knows of yet: 23:30 by the last one.
+    vi.setSystemTime(new Date("2026-04-02T22:30:00.000Z"));
+    const world = silentSince("2026-03-27", state, regularWorld());
+
+    const told = await todays(world, "2026-04-02");
+
+    expect(told).toEqual(Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-02"])));
+    await expect(getCalendar(createFakeWhoop(world), { start: "2026-04-03" })).rejects.toThrow(
+      "which has not come yet"
+    );
+  });
+
+  it("follows a nap after a flight, not the cycle that was opened before it", async () => {
+    // 21 April in Madrid, where the cycle began; still the 20th in New York, where the nap was.
+    vi.setSystemTime(new Date("2026-04-20T23:00:00.000Z"));
+    const world = silentSince("2026-04-15", "open", regularWorld());
+    world.sleeps.unshift({
+      ...structuredClone(world.sleeps[0]!),
+      id: "00000000-0000-4000-8000-000000009002",
+      nap: true,
+      start: "2026-04-15T20:00:00.000Z",
+      end: "2026-04-15T21:00:00.000Z",
+      timezone_offset: "-04:00",
+    });
+
+    const told = await todays(world, "2026-04-20");
+
+    expect(told).toEqual(Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-20"])));
+  });
+
+  it("follows a workout after a flight when a day is named that has come only in some places", async () => {
+    // 16 April in Sydney after the flight, the 15th in Madrid and in UTC.
+    vi.setSystemTime(new Date("2026-04-15T20:00:00.000Z"));
+    const world = regularWorld();
+    world.workouts.unshift({
+      ...structuredClone(world.workouts[0]!),
+      id: "00000000-0000-4000-8000-000000009003",
+      start: "2026-04-15T17:00:00.000Z",
+      end: "2026-04-15T18:00:00.000Z",
+      timezone_offset: "+10:00",
+    });
+
+    const told = await todays(world, "2026-04-16");
+
+    expect(told).toEqual(Object.fromEntries(Object.keys(told).map((tool) => [tool, "2026-04-16"])));
+  });
+
+  it.each([
+    ["forward", "2026-03-29", "+01:00", "+02:00"],
+    ["back", "2026-04-08", "+02:00", "+01:00"],
+  ])("loses and doubles no day when the clocks go %s", async (_, changed, before, after) => {
+    const world = regularWorld();
+    for (const sleep of world.sleeps)
+      sleep.timezone_offset = sleep.end.slice(0, 10) < changed ? before : after;
+    for (const cycle of world.cycles)
+      cycle.timezone_offset = cycle.start.slice(0, 10) < changed ? before : after;
+    const range = { start: addDays(changed, -3), days: 7 };
+
+    const { days } = await getCalendar(createFakeWhoop(world), range);
+    const daily = await getDailyMetrics(createFakeWhoop(world), range);
+
+    const dates = Array.from({ length: 7 }, (_, day) => addDays(range.start, day));
+    expect(days.map((day) => day.date)).toEqual(dates);
+    expect(days.every((day) => day.sleep_hours !== null && day.steps !== null)).toBe(true);
+    expect(daily.days.map((day) => day.date).sort()).toEqual(dates);
+  });
+});
+
 describe("a period that has not come", () => {
   const FUTURE = "2026-05-01";
 

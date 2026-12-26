@@ -3,7 +3,7 @@
  * which records belong to a day, and what is said when some are missing.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
 import {
   averageOf,
@@ -688,10 +688,15 @@ describe("requests", () => {
   });
 
   /** What is asked of WHOOP for some days; whole pages are the ones get_today shares. */
-  async function asked(request: Partial<HistoryRequest>): Promise<string[]> {
-    const get = vi.fn().mockResolvedValue({ records: [], next_token: null });
+  async function asked(
+    request: Partial<HistoryRequest>,
+    { world = regularWorld(), now = GOLDEN_NOW }: { world?: WhoopWorld; now?: Date } = {}
+  ): Promise<string[]> {
+    vi.setSystemTime(now);
+    const whoop = createFakeWhoop(world);
+    const get = vi.fn((path: string) => whoop.get(path)) as unknown as WhoopClient["get"] & Mock;
     const rangeFor = (localNow: Date): DayRange => lastDays(localNow, 7);
-    await loadDayHistory({ get }, { rangeFor, ...request }, GOLDEN_NOW);
+    await loadDayHistory({ get }, { rangeFor, ...request }, now);
     return get.mock.calls
       .map(([path]) => String(path))
       .map((path) => (path.includes("start=") ? path.split("?")[0]! : path))
@@ -707,6 +712,36 @@ describe("requests", () => {
     expect(await asked({ sources: ["workout"] })).toEqual([
       "/v2/activity/sleep",
       "/v2/activity/workout",
+      "/v2/cycle",
+    ]);
+  });
+
+  it("ask for the newest pages when the days that were read are after the last record", async () => {
+    const world = regularWorld();
+    world.cycles[0]!.end = "2026-04-15T21:00:00.000Z";
+    const now = new Date("2026-05-20T12:00:00.000Z");
+
+    expect(new Set(await asked({}, { world, now }))).toEqual(
+      new Set([
+        "/v2/activity/sleep",
+        "/v2/activity/sleep?limit=25",
+        "/v2/activity/workout?limit=25",
+        "/v2/cycle",
+        "/v2/cycle?limit=25",
+      ])
+    );
+  });
+
+  it("ask where the person is for a named day that has come only in some places", async () => {
+    const today = { start: "2026-04-15", end: "2026-04-15" };
+    const yesterday = { start: "2026-04-14", end: "2026-04-14" };
+    const now = new Date("2026-04-15T09:00:00.000Z");
+
+    expect(await asked({ rangeFor: () => today }, { now })).toContain(
+      "/v2/activity/workout?limit=25"
+    );
+    expect(await asked({ rangeFor: () => yesterday }, { now })).toEqual([
+      "/v2/activity/sleep",
       "/v2/cycle",
     ]);
   });
