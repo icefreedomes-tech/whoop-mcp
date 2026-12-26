@@ -8,12 +8,50 @@
 
 import type { Logger } from "../logging/logger.js";
 import { reasonOf } from "./private-file.js";
-import type { OAuthTokens } from "./token-store.js";
+import { isTokenExpired, type OAuthTokens } from "./token-store.js";
 
 /** How long to wait before each new attempt to write; the last one repeats. */
 const WRITE_AGAIN_MS = [1_000, 5_000, 30_000, 60_000];
 
-export interface TokenKeeper {
+/** Runs work while no other process that shares the tokens runs the same. */
+type Lock = <T>(work: () => Promise<T>) => Promise<T>;
+
+/** What a renewal reads and writes. */
+export interface RenewableTokens {
+  load(): Promise<OAuthTokens | null>;
+  keep(tokens: OAuthTokens): Promise<void>;
+  /** Without one, no other process may share the tokens. */
+  lock?: Lock;
+}
+
+/**
+ * Exchanges the refresh token for new tokens, one process at a time.
+ *
+ * @param rejected - The access token that is no longer good. If the stored one
+ *   is another, a process that shares them has renewed them: they are used, and
+ *   its refresh token is not spent.
+ */
+export async function renewTokens(
+  tokens: RenewableTokens,
+  rejected: string,
+  exchange: (refreshToken: string) => Promise<OAuthTokens>
+): Promise<OAuthTokens> {
+  const renew = async (): Promise<OAuthTokens> => {
+    const stored = await tokens.load();
+    if (!stored) {
+      throw new Error(
+        "Token refresh failed: no stored tokens found. Re-authentication may be required."
+      );
+    }
+    if (stored.access_token !== rejected && !isTokenExpired(stored)) return stored;
+    const renewed = await exchange(stored.refresh_token);
+    await tokens.keep(renewed);
+    return renewed;
+  };
+  return tokens.lock ? tokens.lock(renew) : renew();
+}
+
+export interface TokenKeeper extends RenewableTokens {
   /** The newest tokens: those still waiting to be stored, or the stored ones. */
   load(): Promise<OAuthTokens | null>;
   /** Take new tokens over. Resolves after the first attempt to store them. */
@@ -25,10 +63,11 @@ export interface TokenKeeper {
 export interface TokenStorage {
   load: () => Promise<OAuthTokens | null>;
   save: (tokens: OAuthTokens) => Promise<void>;
+  lock?: Lock;
   logger?: Pick<Logger, "info" | "error">;
 }
 
-export function createTokenKeeper({ load, save, logger }: TokenStorage): TokenKeeper {
+export function createTokenKeeper({ load, save, lock, logger }: TokenStorage): TokenKeeper {
   let waiting: OAuthTokens | undefined;
   let failures = 0;
   let again: NodeJS.Timeout | undefined;
@@ -75,6 +114,7 @@ export function createTokenKeeper({ load, save, logger }: TokenStorage): TokenKe
       }
       return flush();
     },
+    lock,
     flush,
   };
 }

@@ -22,8 +22,8 @@ export interface WhoopClientOptions {
   accessToken: string;
   /** Override base URL — useful for testing. Defaults to WHOOP_API_BASE_URL. */
   baseUrl?: string;
-  /** Callback to refresh the access token on 401. Returns a new access token. */
-  onTokenRefresh?: () => Promise<string>;
+  /** Gets the access token that WHOOP refused with 401 and returns a good one. */
+  onTokenRefresh?: (rejected: string) => Promise<string>;
   /**
    * Optional structured logger for API call observability.
    * Successful calls log at `debug` with `durationMs`; 429 responses log at
@@ -168,8 +168,11 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
   // first succeeds, and every refresh invalidates the access token before it.
   // All requests that hit 401 together therefore wait on one shared refresh.
   let refreshInFlight: Promise<string> | undefined;
-  function refreshOnce(refresh: () => Promise<string>, endpoint: string): Promise<string> {
-    refreshInFlight ??= refresh()
+  function refreshOnce(
+    refresh: (rejected: string) => Promise<string>,
+    endpoint: string
+  ): Promise<string> {
+    refreshInFlight ??= refresh(accessToken)
       .then((token) => {
         accessToken = token;
         logger?.info("whoop token refreshed", logExtras({ endpoint }));

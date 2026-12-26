@@ -618,7 +618,8 @@ describe("createWhoopClient", () => {
       const result = await client.get<{ user_id: number }>("/v2/user/profile/basic");
 
       expect(result.user_id).toBe(42);
-      expect(onTokenRefresh).toHaveBeenCalledOnce();
+      // With the refused token, so that newer ones of another process are not spent
+      expect(onTokenRefresh.mock.calls).toEqual([[TEST_TOKEN]]);
       // Second fetch should use the refreshed token
       expect(mockFetch).toHaveBeenCalledTimes(2);
       const retryCall = mockFetch.mock.calls[1] as [string, RequestInit];

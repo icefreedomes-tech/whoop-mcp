@@ -186,7 +186,7 @@ The included [Dockerfile](Dockerfile) provides the HTTP transport and runs as th
 
 1. Deploy this source repository using your hosting platform's Docker integration.
 2. Configure a public HTTPS origin that you control, such as `https://your-mcp.example`. Register the exact WHOOP redirect URI `https://your-mcp.example/callback` in your own WHOOP developer application.
-3. Mount persistent storage at `/home/node/.whoop-mcp`. Keep that volume private and never replace it casually during upgrades.
+3. Mount persistent storage at `/home/node/.whoop-mcp`. Keep that volume private and never replace it casually during upgrades. Run one instance on it: the connections of your agents are kept by one process.
 4. Configure the following secrets and settings through the host's protected environment controls. Use real values only in secret storage; never commit them.
 5. On first startup, open the WHOOP consent URL from your deployment logs and complete your WHOOP authorization. The callback arrives on the port of the HTTP server (`MCP_PORT`, else the `PORT` of the platform, else 3000), so one public route serves both. For Railway, do not set a blocking health-check path before the first consent succeeds. Set the health check to `/health` after the first authorization.
 6. Confirm the deployment returns HTTP 200 on `/health` before connecting your agents. Enable the platform's CI-before-deploy setting where supported.

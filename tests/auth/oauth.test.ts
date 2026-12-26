@@ -694,6 +694,7 @@ vi.mock("../../src/auth/token-store.js", () => ({
   loadTokens: vi.fn(),
   saveTokens: vi.fn(),
   isTokenExpired: vi.fn(),
+  lockTokens: (work: () => Promise<unknown>) => work(),
 }));
 
 vi.mock("../../src/auth/callback-server.js", async (importOriginal) => ({
@@ -739,7 +740,7 @@ describe("authenticate", () => {
   });
 
   it("returns existing access_token if tokens are valid (not expired)", async () => {
-    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(false);
 
     const token = await authenticate(TEST_CONFIG);
@@ -754,7 +755,7 @@ describe("authenticate", () => {
       ...VALID_TOKENS,
       expires_at: Date.now() - 1000,
     };
-    mockLoadTokens.mockResolvedValueOnce(expiredTokens);
+    mockLoadTokens.mockResolvedValue(expiredTokens);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockSaveTokens.mockResolvedValueOnce(undefined);
 
@@ -770,6 +771,18 @@ describe("authenticate", () => {
     expect(mockFetch).toHaveBeenCalledOnce();
     expect(mockSaveTokens).toHaveBeenCalledOnce();
     expect(mockStartCallbackServer).not.toHaveBeenCalled();
+  });
+
+  // Two clients opened in the morning: both find the tokens of yesterday.
+  it("uses the tokens that another process has renewed meanwhile", async () => {
+    mockLoadTokens
+      .mockResolvedValueOnce({ ...VALID_TOKENS, expires_at: 0 })
+      .mockResolvedValue({ ...VALID_TOKENS, access_token: "theirs" });
+    mockIsTokenExpired.mockImplementation((tokens: OAuthTokens) => tokens.expires_at === 0);
+
+    expect(await authenticate(TEST_CONFIG)).toBe("theirs");
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockSaveTokens).not.toHaveBeenCalled();
   });
 
   it("runs full OAuth flow when no tokens exist", async () => {
@@ -827,7 +840,7 @@ describe("authenticate", () => {
       ...VALID_TOKENS,
       expires_at: Date.now() - 1000,
     };
-    mockLoadTokens.mockResolvedValueOnce(expiredTokens);
+    mockLoadTokens.mockResolvedValue(expiredTokens);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockSaveTokens.mockResolvedValueOnce(undefined);
 
@@ -885,7 +898,7 @@ describe("authenticate", () => {
       ...VALID_TOKENS,
       expires_at: Date.now() - 1000,
     };
-    mockLoadTokens.mockResolvedValueOnce(expiredTokens);
+    mockLoadTokens.mockResolvedValue(expiredTokens);
     mockIsTokenExpired.mockReturnValueOnce(true);
 
     // Refresh fetch fails at transport level — refreshAccessToken wraps in WhoopNetworkError.
@@ -903,7 +916,7 @@ describe("authenticate", () => {
     ["the client credentials are wrong", reply({ error: "invalid_client" }, 401)],
     ["the request is wrong", reply({ error: "invalid_scope" }, 400)],
   ])("does not ask for a new consent when %s", async (_name, answer) => {
-    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockFetch.mockResolvedValueOnce(answer);
 
@@ -914,7 +927,7 @@ describe("authenticate", () => {
 
   // The refresh token that was sent is spent: storing it again would hide the loss.
   it("stores a new access token without the used refresh token", async () => {
-    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockFetch.mockResolvedValueOnce(reply({ ...MOCK_TOKEN_RESPONSE, refresh_token: undefined }));
 
@@ -942,7 +955,7 @@ describe("authenticate", () => {
   });
 
   it("goes on with refreshed tokens that could not be stored", async () => {
-    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
     mockSaveTokens.mockRejectedValueOnce(new Error("disk full"));
@@ -954,7 +967,7 @@ describe("authenticate", () => {
 
   // `setup` hands over no logger, and nothing else would tell its user.
   it("says without a logger too that the tokens could not be stored", async () => {
-    mockLoadTokens.mockResolvedValueOnce(VALID_TOKENS);
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockFetch.mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
     mockSaveTokens.mockRejectedValueOnce(
@@ -970,7 +983,7 @@ describe("authenticate", () => {
 
   it("tells the logger how the sign-in goes, a problem as a warning", async () => {
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-    mockLoadTokens.mockResolvedValueOnce({ ...VALID_TOKENS, refresh_token: "" });
+    mockLoadTokens.mockResolvedValue({ ...VALID_TOKENS, refresh_token: "" });
     mockIsTokenExpired.mockReturnValueOnce(false);
     const plain = vi.spyOn(console, "error");
     await authenticate(TEST_CONFIG, { logger });
@@ -986,7 +999,7 @@ describe("authenticate", () => {
       ...VALID_TOKENS,
       expires_at: Date.now() - 1000,
     };
-    mockLoadTokens.mockResolvedValueOnce(expiredTokens);
+    mockLoadTokens.mockResolvedValue(expiredTokens);
     mockIsTokenExpired.mockReturnValueOnce(true);
     mockSaveTokens.mockResolvedValueOnce(undefined);
 

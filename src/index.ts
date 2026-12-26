@@ -33,7 +33,7 @@ import { checkSignInSettings } from "./auth/callback-server.js";
 import { DATA_DIRECTORY } from "./auth/private-file.js";
 import { createTokenKeeper, type TokenKeeper } from "./auth/token-keeper.js";
 import { createTokenRefresh } from "./auth/token-refresh.js";
-import { loadTokens, saveTokens } from "./auth/token-store.js";
+import { loadTokens, lockTokens, saveTokens } from "./auth/token-store.js";
 import { isWhoopOutage } from "./api/errors.js";
 import { createWhoopClient, type WhoopClient } from "./api/client.js";
 import { MemoryCache } from "./cache/memory-cache.js";
@@ -227,6 +227,7 @@ export async function main(): Promise<void> {
   const keeper = createTokenKeeper({
     load: () => loadTokens(),
     save: (tokens) => saveTokens(tokens),
+    lock: (work) => lockTokens(work),
     logger,
   });
   const accessToken = await firstAccessToken(oauthConfig, keeper, logger);

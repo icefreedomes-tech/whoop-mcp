@@ -32,10 +32,13 @@ vi.mock("../src/auth/oauth.js", () => ({
 
 const mockLoadTokens = vi.fn();
 const mockSaveTokens = vi.fn();
+const mockLockTokens = vi.fn();
 
 vi.mock("../src/auth/token-store.js", () => ({
   loadTokens: (...args: unknown[]) => mockLoadTokens(...args),
   saveTokens: (...args: unknown[]) => mockSaveTokens(...args),
+  isTokenExpired: ({ expires_at }: { expires_at: number }) => expires_at <= Date.now(),
+  lockTokens: (work: () => Promise<unknown>) => mockLockTokens(work),
 }));
 
 const mockCreateWhoopClient = vi.fn();
@@ -91,6 +94,7 @@ async function importMain(): Promise<{ main: () => Promise<void> }> {
 /** Set up mocks for the happy path */
 function setupHappyPath(): void {
   mockAuthenticate.mockResolvedValue("test-access-token");
+  mockLockTokens.mockImplementation((work: () => Promise<unknown>) => work());
   const mockClient = { get: vi.fn() };
   mockCreateWhoopClient.mockReturnValue(mockClient);
   const mockServer = { connect: mockConnect };
@@ -374,10 +378,11 @@ describe("main() entry point", () => {
 
       // Extract the onTokenRefresh callback
       const clientOptions = mockCreateWhoopClient.mock.calls[0][0] as {
-        onTokenRefresh: () => Promise<string>;
+        onTokenRefresh: (rejected: string) => Promise<string>;
       };
-      const newAccessToken = await clientOptions.onTokenRefresh();
+      const newAccessToken = await clientOptions.onTokenRefresh("old-access");
 
+      expect(mockLockTokens).toHaveBeenCalledOnce();
       expect(mockLoadTokens).toHaveBeenCalled();
       expect(mockRefreshAccessToken).toHaveBeenCalledWith(
         "stored-refresh-token",
@@ -399,9 +404,9 @@ describe("main() entry point", () => {
       await main();
 
       const clientOptions = mockCreateWhoopClient.mock.calls[0][0] as {
-        onTokenRefresh: () => Promise<string>;
+        onTokenRefresh: (rejected: string) => Promise<string>;
       };
-      await expect(clientOptions.onTokenRefresh()).rejects.toThrow(/no stored tokens/i);
+      await expect(clientOptions.onTokenRefresh("old")).rejects.toThrow(/no stored tokens/i);
     });
 
     it("refreshes with the newest token when the last one could not be stored", async () => {
@@ -419,11 +424,11 @@ describe("main() entry point", () => {
       const { main } = await importMain();
       await main();
       const { onTokenRefresh } = mockCreateWhoopClient.mock.calls[0][0] as {
-        onTokenRefresh: () => Promise<string>;
+        onTokenRefresh: (rejected: string) => Promise<string>;
       };
 
-      expect(await onTokenRefresh()).toBe("access-second");
-      expect(await onTokenRefresh()).toBe("access-third");
+      expect(await onTokenRefresh("access-stored")).toBe("access-second");
+      expect(await onTokenRefresh("access-second")).toBe("access-third");
       expect(mockRefreshAccessToken.mock.calls.map(([token]) => token as string)).toEqual([
         "refresh-stored",
         "refresh-second",
@@ -443,7 +448,7 @@ describe("main() entry point", () => {
           steps.push("closed");
         },
       });
-      mockLoadTokens.mockResolvedValue({ refresh_token: "stored" });
+      mockLoadTokens.mockResolvedValue({ access_token: "stored", refresh_token: "stored" });
       mockToOAuthTokens.mockReturnValue({ access_token: "new", refresh_token: "new" });
       const diskFull = new Error("disk full");
       mockSaveTokens.mockRejectedValueOnce(diskFull).mockImplementation(async () => {
@@ -454,13 +459,13 @@ describe("main() entry point", () => {
       const { main } = await importMain();
       await main();
       const { onTokenRefresh } = mockCreateWhoopClient.mock.calls[0][0] as {
-        onTokenRefresh: () => Promise<string>;
+        onTokenRefresh: (rejected: string) => Promise<string>;
       };
-      await onTokenRefresh();
+      await onTokenRefresh("stored");
       // A call that is still running refreshes once more, and that write fails as well
       duringClose = () => {
         mockSaveTokens.mockRejectedValueOnce(diskFull);
-        return onTokenRefresh();
+        return onTokenRefresh("stored");
       };
 
       const ended = new Promise<void>((resolve) => {
@@ -508,12 +513,12 @@ describe("main() entry point", () => {
 
       // The shared cache is constructed inside main() and passed to the client.
       const clientOptions = mockCreateWhoopClient.mock.calls[0][0] as {
-        onTokenRefresh: () => Promise<string>;
+        onTokenRefresh: (rejected: string) => Promise<string>;
         cache: { clear: () => void };
       };
       const clearSpy = vi.spyOn(clientOptions.cache, "clear");
 
-      await clientOptions.onTokenRefresh();
+      await clientOptions.onTokenRefresh("old");
 
       expect(clearSpy).toHaveBeenCalledOnce();
     });
@@ -595,9 +600,9 @@ describe("main() entry point", () => {
       await logged(main);
 
       const { onTokenRefresh } = mockCreateWhoopClient.mock.calls[0]![0] as {
-        onTokenRefresh: () => Promise<string>;
+        onTokenRefresh: (rejected: string) => Promise<string>;
       };
-      expect(await logged(onTokenRefresh)).toEqual([]);
+      expect(await logged(() => onTokenRefresh("old"))).toEqual([]);
     });
   });
 

@@ -29,7 +29,7 @@ This is a personal open-source project. Reports are read and answered as soon as
 - The token directory is created with `0700` permissions.
 - Tokens are never logged, printed to stdout, or included in error messages.
 - Connections of remote agents are kept in `connections.json` beside the WHOOP tokens, without any token in it.
-- Access tokens are refreshed automatically before expiry (with a 60-second safety buffer).
+- Access tokens are renewed at the start when less than 60 seconds are left, and whenever WHOOP refuses one. Processes that share the sign-in, such as the servers of several clients on one computer, do it one at a time, behind `tokens.lock` in the same directory; it holds no token.
 
 ### OAuth Flow
 
