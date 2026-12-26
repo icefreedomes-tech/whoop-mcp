@@ -51,12 +51,18 @@ export function circularStats(minutes: number[]): { mean: number | null; sd: num
 // Basic statistics
 // ---------------------------------------------------------------------------
 
+/** Whether one value repeats. A sum of equal decimals is off by a rounding error, so it cannot tell. */
+function isConstant(values: number[]): boolean {
+  return values.every((value) => value === values[0]);
+}
+
 /**
- * Arithmetic mean.
+ * Arithmetic mean; of one repeated value exactly that value.
  * @throws Error if values is empty
  */
 export function mean(values: number[]): number {
   assertNonEmpty(values, "mean");
+  if (isConstant(values)) return values[0]!;
   let sum = 0;
   for (const v of values) {
     sum += v;
@@ -125,7 +131,7 @@ export function linearRegression(
   assertNonEmpty(values, "linearRegression");
   const n = values.length;
 
-  if (n === 1) {
+  if (isConstant(values)) {
     return { slope: 0, r2: 0 };
   }
 
@@ -183,8 +189,12 @@ export interface Anomaly {
   deviation: number;
 }
 
+/** Far more than decimals lose in a sum, far less than a deviation anybody could mean. */
+const ROUNDING_ERROR = 1e-9;
+
 /**
- * Detect values more than `threshold` standard deviations from the mean.
+ * Detect values more than `threshold` standard deviations from the mean. A
+ * value exactly that far is none, also when a rounding error puts it beyond.
  *
  * Returns empty array for constant values or single value (stddev=0).
  *
@@ -206,7 +216,7 @@ export function detectAnomalies(values: number[], threshold: number = 2): Anomal
   const anomalies: Anomaly[] = [];
   for (let i = 0; i < values.length; i++) {
     const deviation = Math.abs(values[i]! - avg) / stdDev;
-    if (deviation > threshold) {
+    if (deviation > threshold + ROUNDING_ERROR) {
       anomalies.push({ index: i, value: values[i]!, deviation });
     }
   }
