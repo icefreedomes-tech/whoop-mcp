@@ -159,6 +159,26 @@ describe("saveTokens", () => {
     mkdirSpy.mockRestore();
   });
 
+  // A volume, or a directory that a person made, comes with rights of its own.
+  it("closes a directory that was there before to everybody else", async () => {
+    const chmodSpy = vi.spyOn(fs, "chmod");
+    const open = join(tempDir, "open");
+    await fs.mkdir(open, { mode: 0o755 });
+
+    await saveTokens(sampleTokens, open);
+
+    expect(chmodSpy).toHaveBeenCalledWith(open, 0o700);
+    if (process.platform !== "win32") expect((await stat(open)).mode & 0o777).toBe(0o700);
+    chmodSpy.mockRestore();
+  });
+
+  it("stores the tokens where the rights of the directory cannot be changed", async () => {
+    const chmodSpy = vi.spyOn(fs, "chmod").mockRejectedValue(new Error("not the owner"));
+    await saveTokens(sampleTokens, tempDir);
+    expect(await loadTokens(tempDir)).toEqual(sampleTokens);
+    chmodSpy.mockRestore();
+  });
+
   it("creates the token file with 0600 permissions", async () => {
     const writeSpy = vi.spyOn(fs, "writeFile");
     await saveTokens(sampleTokens, tempDir);

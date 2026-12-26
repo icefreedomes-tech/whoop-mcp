@@ -8,7 +8,7 @@
 import { readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DATA_DIRECTORY, reasonOf, writePrivateFile } from "./private-file.js";
+import { DATA_DIRECTORY, reasonOf, writeServerFile } from "./private-file.js";
 import { withLock } from "./token-lock.js";
 
 // ---------------------------------------------------------------------------
@@ -81,7 +81,7 @@ export function tokenFilePath(tokenDir?: string): string {
  * then atomically replaces the token file without changing the storage format.
  */
 export async function saveTokens(tokens: OAuthTokens, tokenDir?: string): Promise<void> {
-  await writePrivateFile(tokenFilePath(tokenDir), JSON.stringify(tokens, null, 2));
+  await writeServerFile(tokenFilePath(tokenDir), JSON.stringify(tokens, null, 2));
 }
 
 /** Renew the tokens while no other process that shares them does; see `token-lock.ts`. */

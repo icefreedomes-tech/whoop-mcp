@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -42,4 +42,16 @@ export async function writePrivateFile(target: string, content: string): Promise
     await unlink(temporary).catch(() => {});
   }
   await flushDirectory(directory);
+}
+
+/**
+ * Replace a file in the directory of the server itself, which nobody else may
+ * enter. One that was there before, such as a mounted volume, has rights of its
+ * own. The files stay private where these cannot be changed.
+ */
+export async function writeServerFile(target: string, content: string): Promise<void> {
+  const directory = dirname(target);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await chmod(directory, 0o700).catch(() => {});
+  await writePrivateFile(target, content);
 }

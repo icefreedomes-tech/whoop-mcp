@@ -24,7 +24,7 @@ describe.skipIf(!hasShell)("docker-entrypoint.sh", () => {
   /** Start as this user id; what it would do to the system is printed instead. */
   function start(uid: number): { done: string[]; said: string[] } {
     command("id", `echo ${uid}`);
-    for (const name of ["mkdir", "chown", "su-exec"]) command(name, `echo "${name} $*"`);
+    for (const name of ["mkdir", "chown", "chmod", "su-exec"]) command(name, `echo "${name} $*"`);
     command("server", 'echo "server $* in $HOME"');
     // Set inside the shell: the sh of Git for Windows puts its own commands before a given PATH
     const invented = 'PATH="$(cd "$0" && pwd):$PATH"; export PATH; exec sh "$@"';
@@ -34,11 +34,12 @@ describe.skipIf(!hasShell)("docker-entrypoint.sh", () => {
     return { done: run.stdout.trim().split("\n"), said: run.stderr.trim().split("\n") };
   }
 
-  it("hands the token volume to node before it gives up root", () => {
+  it("hands the token volume to node alone before it gives up root", () => {
     const { done, said } = start(0);
     expect(done).toEqual([
       "mkdir -p /home/node/.whoop-mcp",
       "chown -R node:node /home/node/.whoop-mcp",
+      "chmod 700 /home/node/.whoop-mcp",
       "su-exec node server --flag",
     ]);
     expect(said).toHaveLength(1);

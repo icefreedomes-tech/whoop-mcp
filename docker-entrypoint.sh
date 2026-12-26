@@ -1,8 +1,8 @@
 #!/bin/sh
 # Railway and Docker mount volumes owned by root, but the server runs as the
 # unprivileged `node` user, so writing tokens.json into a fresh mount fails
-# with EACCES. Take ownership while we still have root, then drop privileges
-# so the server itself never runs as root.
+# with EACCES. Take ownership and shut everybody else out while we still have
+# root, then drop privileges so the server itself never runs as root.
 set -e
 
 # Pin HOME to the node user rather than inheriting root's /root: the token
@@ -21,6 +21,7 @@ say() {
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$TOKEN_DIR"
   chown -R node:node "$TOKEN_DIR"
+  chmod 700 "$TOKEN_DIR"
   say "dropping root, running as node"
   exec su-exec node "$@"
 fi
