@@ -143,6 +143,25 @@ describe("the date of a cycle while its sleep cannot be read", () => {
   });
 });
 
+describe("a day that is only an estimate", () => {
+  it.each([
+    ["get_calendar", getCalendar],
+    ["get_daily_metrics", getDailyMetrics],
+  ])("says so in the row that rests on it: %s", async (_, tool) => {
+    const world = regularWorld();
+    // Asleep from 00:15, so all of that night was on the 14th; the one before began at 23:30.
+    for (const sleep of [world.sleeps[1]!, world.sleeps[2]!]) sleep.end = sleep.start;
+
+    const { days } = await tool(createFakeWhoop(world), { days: 3 });
+
+    expect(days.map((day) => [day.date, day.recovery_score, day.date_estimated])).toEqual([
+      ["2026-04-15", 71, undefined],
+      ["2026-04-14", 64, undefined],
+      ["2026-04-13", 38, true],
+    ]);
+  });
+});
+
 describe("today", () => {
   // Past midnight in Madrid, still the evening of the 15th in New York.
   const PAST_MIDNIGHT = new Date("2026-04-15T22:30:00.000Z");

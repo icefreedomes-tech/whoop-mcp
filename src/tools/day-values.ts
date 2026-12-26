@@ -11,8 +11,12 @@ import type { CycleDay } from "./daily-rows.js";
 const KJ_PER_KCAL = 4.184;
 const value = z.number().finite().nullable();
 
+/** Only there, and true, when the sleep is unknown and the date is the likely one. */
+export const dateEstimatedSchema = z.literal(true).optional();
+
 export const dayValuesSchema = z.object({
   date: z.string(),
+  date_estimated: dateEstimatedSchema,
   cycle_id: z.number().int(),
   /** Null when the cycle itself could not be read. */
   cycle_complete: z.boolean().nullable(),
@@ -104,6 +108,7 @@ export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayVa
 
   return {
     date: day.date,
+    ...(day.dateEstimated && { date_estimated: true as const }),
     cycle_id: day.cycleId,
     cycle_complete: day.cycle ? day.cycle.end != null : null,
     recovery_score: recovery?.recovery_score ?? null,
@@ -160,7 +165,7 @@ export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayVa
 
 /** Measurements an average, a trend or a norm can be taken of. */
 export type DayMetric = {
-  [Key in keyof DayValues]: DayValues[Key] extends number | null ? Key : never;
+  [Key in keyof DayValues]-?: DayValues[Key] extends number | null ? Key : never;
 }[keyof DayValues];
 
 /**

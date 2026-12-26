@@ -7,6 +7,7 @@
   "days": [
     {
       "date": "2026-04-15",
+      "date_estimated": true,
       "recovery_score": 71,
       "recovery_zone": "green",
       "sleep_hours": null,
@@ -29,6 +30,7 @@
     },
     {
       "date": "2026-04-13",
+      "date_estimated": true,
       "recovery_score": 38,
       "recovery_zone": "yellow",
       "sleep_hours": null,
@@ -62,6 +64,7 @@
     },
     {
       "date": "2026-04-10",
+      "date_estimated": true,
       "recovery_score": 90,
       "recovery_zone": "green",
       "sleep_hours": null,

@@ -19,7 +19,7 @@ import {
   type DayRange,
   type HistoryDay,
 } from "./day-history.js";
-import { round, type DayMetric } from "./day-values.js";
+import { dateEstimatedSchema, round, type DayMetric } from "./day-values.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -30,6 +30,7 @@ const count = z.number().int();
 
 const calendarDaySchema = z.object({
   date: z.string(),
+  date_estimated: dateEstimatedSchema,
   recovery_score: value,
   recovery_zone: z.enum(["green", "yellow", "red"]).nullable(),
   sleep_hours: value,
@@ -73,6 +74,7 @@ function calendarDay(date: string, day: HistoryDay | undefined): CalendarDay {
   const values = day?.values;
   return {
     date,
+    ...(values?.date_estimated && { date_estimated: true as const }),
     recovery_score: values?.recovery_score ?? null,
     recovery_zone: values?.recovery_zone ?? null,
     sleep_hours: values?.asleep_hours ?? null,

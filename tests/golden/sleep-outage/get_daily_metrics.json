@@ -7,6 +7,7 @@
   "days": [
     {
       "date": "2026-04-15",
+      "date_estimated": true,
       "cycle_id": -5000,
       "cycle_complete": false,
       "recovery_score": 71,
@@ -95,6 +96,7 @@
     },
     {
       "date": "2026-04-13",
+      "date_estimated": true,
       "cycle_id": -5002,
       "cycle_complete": true,
       "recovery_score": 38,
