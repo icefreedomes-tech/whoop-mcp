@@ -119,3 +119,118 @@ test('concurrent reads cannot replay an expired refresh token; uncertain refresh
     assert.equal(db.prepare('SELECT kind FROM oauth_connection WHERE owner=?').get(owner).kind,'none');
   } finally {release();globalThis.fetch=original;db.close();}
 });
+
+/** The storage of a Site, and the owner's calls to the bridge that uses it. */
+async function site(key){
+  const {DatabaseSync}=await import("node:sqlite");
+  const {readFileSync}=await import("node:fs");
+  const db=new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../drizzle/0000_oauth.sql",import.meta.url),"utf8"));
+  const prepare=sql=>{
+    const statement=db.prepare(sql);
+    return {bind:(...args)=>({
+      run:async()=>({meta:{changes:Number(statement.run(...args).changes)}}),
+      first:async()=>statement.get(...args),
+    })};
+  };
+  const env={BRIDGE_ENCRYPTION_KEY:key,DB:{prepare}};
+  const ask=async(owner,method,params)=>{
+    const body=JSON.stringify({jsonrpc:"2.0",id:1,method,params});
+    const headers={"oai-authenticated-user-id":owner};
+    const request=new Request("https://test.invalid/mcp",{method:"POST",headers,body});
+    return (await (await worker.fetch(request,env)).json()).result;
+  };
+  const call=async(owner,name)=>{
+    const {isError,content}=await ask(owner,"tools/call",{name,arguments:{}});
+    return {isError,text:content[0].text};
+  };
+  const row=owner=>db.prepare("SELECT kind,ciphertext FROM oauth_connection WHERE owner=?").get(owner);
+  const store=async(owner,value)=>db
+    .prepare("INSERT INTO oauth_connection (owner,kind,ciphertext) VALUES (?,'connected',?)")
+    .run(owner,await encryptState(env,owner,value));
+  return {db,env,ask,call,row,store};
+}
+const synthetic=name=>({access_token:`synthetic-access-${name}`,refresh_token:`synthetic-refresh-${name}`,expires_at:Date.now()+3600000});
+const damages={
+  "another key":({env})=>{env.BRIDGE_ENCRYPTION_KEY="ef".repeat(32);},
+  "a damaged record":({db})=>{db.prepare("UPDATE oauth_connection SET ciphertext='AAAA.BBBB' WHERE owner='a'").run();},
+};
+for(const [what,damage] of Object.entries(damages))test(`with ${what} nothing is lost until the owner says so`,async t=>{
+  const here=await site("ab".repeat(32));
+  t.after(()=>here.db.close());
+  await here.store("a",synthetic("a"));
+  await here.store("b",synthetic("b"));
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async url=>{
+    requests.push(new URL(url).pathname);
+    return Response.json({device_code:"synthetic-device-code-123456",user_code:"ABC1-DEF2",verification_uri_complete:"https://whoop-mcp.example/device?user_code=ABC1-DEF2",expires_in:600});
+  });
+  damage(here);
+  const before=here.row("a"),other=here.row("b");
+
+  assert.equal(JSON.parse((await here.call("a","whoop_connection_status")).text).status,"unreadable");
+  for(const name of ["begin_whoop_connection","finish_whoop_connection","get_today"]){
+    const {isError,text}=await here.call("a",name);
+    assert.equal(isError,true);
+    assert.match(text,/cannot be read.*Nothing was deleted.*forget_whoop_connection/);
+  }
+  assert.deepEqual(here.row("a"),before);
+  assert.deepEqual(requests,[]);
+
+  assert.equal((await here.call("a","forget_whoop_connection")).isError,false);
+  assert.equal(here.row("a").ciphertext,null);
+  assert.deepEqual(here.row("b"),other);
+  assert.equal(JSON.parse((await here.call("a","begin_whoop_connection")).text).status,"authorization_required");
+});
+test("without a usable key it says so, and only forgetting works",async t=>{
+  const here=await site("ab".repeat(32));
+  t.after(()=>here.db.close());
+  await here.store("a",synthetic("a"));
+  t.mock.method(globalThis,"fetch",async()=>assert.fail("no request"));
+  here.env.BRIDGE_ENCRYPTION_KEY="too short";
+  for(const name of ["whoop_connection_status","begin_whoop_connection","get_today"]){
+    const {isError,text}=await here.call("a",name);
+    assert.equal(isError,true);
+    assert.match(text,/BRIDGE_ENCRYPTION_KEY/);
+    assert.doesNotMatch(text,/too short/);
+  }
+  assert.equal(here.row("a").kind,"connected");
+  assert.equal((await here.call("a","forget_whoop_connection")).isError,false);
+  assert.equal(here.row("a").kind,"none");
+});
+test("a renewal without a certain answer asks for a new connection",async t=>{
+  const here=await site("ab".repeat(32));
+  t.after(()=>here.db.close());
+  await here.store("a",{...synthetic("a"),expires_at:0});
+  t.mock.method(globalThis,"fetch",async()=>{throw new Error("synthetic secret detail");});
+  const {isError,text}=await here.call("a","get_today");
+  assert.equal(isError,true);
+  assert.match(text,/reconnect/i);
+  assert.doesNotMatch(text,/secret/);
+});
+test("tells by its own words what kind of error the server reports",async()=>{
+  const said=async result=>{
+    const fetcher=async(_url,opts)=>{
+      if(opts.method==="DELETE")return new Response(null,{status:204});
+      const {method,id}=JSON.parse(opts.body);
+      if(method==="notifications/initialized")return new Response(null,{status:202});
+      const results={initialize:{protocolVersion:"2025-03-26"},"tools/list":{tools:[{name:"get_today"}]},"tools/call":result};
+      return Response.json({jsonrpc:"2.0",id,result:results[method]});
+    };
+    const answer=await callMcp("synthetic-access","get_today",{},fetcher);
+    assert.equal(answer.isError,true);
+    return answer.content[0].text;
+  };
+  const failed=_meta=>said({isError:true,content:[{type:"text",text:"upstream words"}],_meta});
+  const kinds=[
+    {reason:"invalid_dates"},{reason:"invalid_input"},{reason:"whoop_error",status:404},{reason:"whoop_error",status:503},
+    {reason:"whoop_unreachable"},{reason:"whoop_authorization"},{reason:"contract"},{reason:"unexpected"},
+  ];
+  const texts=await Promise.all(kinds.map(failed));
+  assert.equal(new Set(texts).size,kinds.length);
+  for(const text of texts)assert.doesNotMatch(text,/upstream words/);
+  assert.match(texts[0],/YYYY-MM-DD/);
+  // A server without categories, or one with a name from elsewhere, gets the general sentence
+  const general=texts.at(-1);
+  assert.deepEqual(await Promise.all([failed(undefined),failed({reason:"constructor"}),failed({reason:7})]),[general,general,general]);
+});

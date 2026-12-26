@@ -874,6 +874,9 @@ describe("createWhoopServer (error handling)", () => {
 
     expect(result.isError).toBe(true);
     expect(warn.mock.calls).toEqual([["tool call failed", { tool: "get_profile", ...expected }]]);
+    // A client that passes the answer on, such as the Dot Bridge, tells the kind by it
+    const { reason, status } = expected;
+    expect(result._meta).toEqual({ reason, ...(status !== undefined && { status }) });
     await mcpClient.close();
   });
 

@@ -153,7 +153,7 @@ function describeContractIssues(error: z.ZodError): string {
  */
 interface ToolFailure {
   text: string;
-  reason: { reason: string } & Record<string, unknown>;
+  reason: { reason: string; status?: number; error?: string; fields?: string };
 }
 
 type ToolOutcome = { data: unknown } | { failure: ToolFailure };
@@ -281,7 +281,12 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
         // The user only ever sees the model's paraphrase of a failure
         const { text, reason } = outcome.failure;
         options?.logger?.warn("tool call failed", { tool: name, ...reason });
-        return { isError: true, content: [{ type: "text", text }] };
+        // For a client that passes answers on and has words of its own for each kind
+        const _meta = {
+          reason: reason.reason,
+          ...(reason.status !== undefined && { status: reason.status }),
+        };
+        return { isError: true, content: [{ type: "text", text }], _meta };
       }
     );
   }
