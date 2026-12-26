@@ -24,7 +24,7 @@ import { createInterface, type Interface } from "node:readline";
 import { authenticate } from "../auth/oauth.js";
 import type { OAuthConfig } from "../auth/oauth.js";
 import { loadTokens, saveTokens } from "../auth/token-store.js";
-import { refreshAccessToken, toOAuthTokens } from "../auth/oauth.js";
+import { createTokenRefresh } from "../auth/token-refresh.js";
 import { createWhoopClient } from "../api/client.js";
 import { getProfile } from "../tools/get-profile.js";
 
@@ -259,22 +259,17 @@ const DEFAULT_DEPS: SetupDeps = {
   },
 };
 
+/** Fetch the profile as the server would: it renews a sign-in that WHOOP no longer accepts. */
 async function defaultFetchProfile(accessToken: string): Promise<unknown> {
-  // Build a real client that supports refresh, in case the cached token
-  // expired between authenticate() and now. This mirrors src/index.ts.
-  const onTokenRefresh = async (): Promise<string> => {
-    const tokens = await loadTokens();
-    if (!tokens) throw new Error("No stored tokens to refresh");
-    const refreshed = await refreshAccessToken(tokens.refresh_token, {
-      clientId: process.env.WHOOP_CLIENT_ID ?? "",
-      clientSecret: process.env.WHOOP_CLIENT_SECRET ?? "",
-    });
-    const fresh = toOAuthTokens(refreshed);
-    await saveTokens(fresh);
-    return fresh.access_token;
+  const config = {
+    clientId: process.env.WHOOP_CLIENT_ID ?? "",
+    clientSecret: process.env.WHOOP_CLIENT_SECRET ?? "",
   };
-  const client = createWhoopClient({ accessToken, onTokenRefresh });
-  return getProfile(client);
+  const onTokenRefresh = createTokenRefresh(config, {
+    load: () => loadTokens(),
+    keep: (tokens) => saveTokens(tokens),
+  });
+  return getProfile(createWhoopClient({ accessToken, onTokenRefresh }));
 }
 
 /**

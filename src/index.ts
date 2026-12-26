@@ -25,10 +25,11 @@ import {
   parsePort,
   parseTransport,
 } from "./config.js";
-import { authenticate, refreshAccessToken, toOAuthTokens } from "./auth/oauth.js";
+import { authenticate } from "./auth/oauth.js";
 import type { OAuthConfig } from "./auth/oauth.js";
 import { DATA_DIRECTORY } from "./auth/private-file.js";
 import { createTokenKeeper, type TokenKeeper } from "./auth/token-keeper.js";
+import { createTokenRefresh } from "./auth/token-refresh.js";
 import { loadTokens, saveTokens } from "./auth/token-store.js";
 import { isWhoopOutage } from "./api/errors.js";
 import { createWhoopClient, type WhoopClient } from "./api/client.js";
@@ -73,29 +74,6 @@ async function firstAccessToken(
     });
     return last.access_token;
   }
-}
-
-/** Exchanges the stored refresh token for new tokens and answers with the access token. */
-function createTokenRefresh(
-  config: OAuthConfig,
-  keeper: TokenKeeper,
-  cache: MemoryCache
-): () => Promise<string> {
-  return async () => {
-    const tokens = await keeper.load();
-    if (!tokens) {
-      throw new Error(
-        "Token refresh failed: no stored tokens found. Re-authentication may be required."
-      );
-    }
-
-    const refreshed = await refreshAccessToken(tokens.refresh_token, config);
-    const newTokens = toOAuthTokens(refreshed);
-    await keeper.keep(newTokens);
-
-    cache.clear();
-    return newTokens.access_token;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +231,7 @@ export async function main(): Promise<void> {
   // A single process-wide cache is shared by the client (opt-in per request)
   // and the MCP resources; it is cleared whenever tokens are refreshed.
   const cache = new MemoryCache();
-  const onTokenRefresh = createTokenRefresh(oauthConfig, keeper, cache);
+  const onTokenRefresh = createTokenRefresh(oauthConfig, keeper, () => cache.clear());
   const client = createWhoopClient({ accessToken, onTokenRefresh, logger, cache });
 
   // 4. The MCP server with all WHOOP tools and resources.
