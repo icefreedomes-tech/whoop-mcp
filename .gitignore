@@ -25,3 +25,4 @@ coverage/
 # Token storage (never commit)
 tokens.json
 tokens.json.*.tmp
+connections.json
