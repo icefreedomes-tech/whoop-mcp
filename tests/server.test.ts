@@ -880,6 +880,21 @@ describe("createWhoopServer (error handling)", () => {
     await mcpClient.close();
   });
 
+  it.each([
+    ["a range that is no number of days", "get_calendar", { days: 0 }],
+    ["a page larger than WHOOP has", "get_sleep_collection", { limit: 26 }],
+    ["a metric that does not exist", "get_trend", { metric: "luck" }],
+  ])("lets the protocol refuse %s, without a reason of ours", async (_what, name, args) => {
+    const { client: errClient, cleanup } = await createErrorServer(new Error("WHOOP was asked"));
+
+    const result = await errClient.callTool({ name, arguments: args });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("-32602");
+    expect(result._meta).toBeUndefined();
+    await cleanup();
+  });
+
   // A bare "did not match the contract" made an upstream shape change impossible
   // to diagnose. Name the fields — but never echo values, which are health data.
   it("names the mismatched fields of a broken output contract without echoing values", async () => {

@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Steps: the cycle's `step_count` (added by WHOOP on 2026-09-23) is validated, shown in `get_today` and `get_calendar`, and available to `get_trend`.
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
-- A failed tool call names its kind in `_meta.reason`, such as `invalid_dates` or `whoop_unreachable`, for a client that has words of its own for it.
+- A call that fails in the tool names its kind in `_meta.reason`, such as `invalid_dates` or `whoop_unreachable`, for a client that has words of its own for it. Arguments that do not fit the input schema never reach the tool: they are refused with error `-32602` and no reason.
 - The Dot Bridge offers only the tools that its server has confirmed, so five in aggregate mode with the descriptions of that mode, and says what kind of failure a read met. A connection whose server has not said what it has gets the commands of the bridge only; `whoop_connection_status` asks again. A saved connection that can no longer be read, after a change of the encryption key, is reported as `unreadable`; only an explicit `forget_whoop_connection` removes it. That command used to fail with all others.
 - `doctor` checks the redirect URI and the callback timeout, and `setup --verify` signs in with the settings that the client gets.
 
