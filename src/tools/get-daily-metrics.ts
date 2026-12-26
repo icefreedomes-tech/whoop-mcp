@@ -141,8 +141,10 @@ function flagRow(row: DayValues, allRows: DayValues[]): DailyRow {
     const current = normValue(row, metric);
     const norm = current === null ? null : normFor(allRows, row.date, metric);
     if (current === null || !norm) continue;
-    if (current < norm.low) outOfNorm[metric] = "low";
-    else if (current > norm.high) outOfNorm[metric] = "high";
+    // As precise as the bounds, which are rounded: else 58.4021 would lie above a norm of 58.4.
+    const compared = round(current);
+    if (compared < norm.low) outOfNorm[metric] = "low";
+    else if (compared > norm.high) outOfNorm[metric] = "high";
   }
   return { ...row, out_of_norm: outOfNorm };
 }
