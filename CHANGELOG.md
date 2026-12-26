@@ -127,6 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_trend` orders points by date before fitting. WHOOP returns collections newest first, so every slope ran backwards and a confident rise read as declining.
 - `get_trend` direction follows each metric's polarity: a rising resting heart rate or respiratory rate is declining, and strain and skin temperature read rising or falling.
 - `get_baselines` names the days it was asked for. It named the first and the last measured one, so in aggregate mode a short history gave away the date of a single measurement.
+- A sleep, workout or cycle that ends no later than it starts is left out and counted as invalid. A recovery from the future, and a version of a record written in the future, are left out and counted as well.
 
 ## [0.7.0] - 2026-09-10
 

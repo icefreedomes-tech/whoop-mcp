@@ -253,6 +253,106 @@ describe("records from the future", () => {
     for (const source of ["cycle", "sleep", "workout"] as const)
       expect(loaded.sources[source]?.exclusions, source).toEqual({ future: 1 });
   });
+
+  it("are left out when they are recoveries, and counted", async () => {
+    const world = regularWorld();
+    world.recoveries[0]!.created_at = TOMORROW;
+    world.recoveries[0]!.updated_at = TOMORROW;
+
+    const loaded = await history(world, { days: 2 });
+
+    expect(outline(loaded)).toEqual([
+      ["2026-04-15", null, 2.3517],
+      ["2026-04-14", 64, 8.0731],
+    ]);
+    expect(loaded.sources.recovery?.exclusions).toEqual({ future: 1 });
+  });
+
+  it("do not replace the version of a record that holds now", async () => {
+    const world = regularWorld();
+    const ahead = <T extends { updated_at: string }>(record: T, changed: Partial<T>): T => ({
+      ...structuredClone(record),
+      ...changed,
+      updated_at: TOMORROW,
+    });
+    const [cycle, sleep, recovery, workout] = [
+      world.cycles[1]!,
+      world.sleeps[1]!,
+      world.recoveries[1]!,
+      world.workouts[0]!,
+    ];
+    world.cycles.push(ahead(cycle, { score: { ...cycle.score!, strain: 20 } }));
+    world.sleeps.push(ahead(sleep, { score_state: "UNSCORABLE", score: null }));
+    world.recoveries.push(ahead(recovery, { score: { ...recovery.score!, recovery_score: 1 } }));
+    world.workouts.push(ahead(workout, { sport_name: "later" }));
+
+    const loaded = await history(world, { days: 2 });
+    const expected = await history(regularWorld(), { days: 2 });
+
+    expect(daysInRange(loaded)).toEqual(daysInRange(expected));
+    expect(workoutsInRange(loaded)).toEqual(workoutsInRange(expected));
+    for (const source of ["cycle", "sleep", "recovery", "workout"] as const)
+      expect(loaded.sources[source]?.exclusions, source).toEqual({ future: 1 });
+  });
+
+  it("are not seen in a record written while the clocks differ by a minute", async () => {
+    const world = regularWorld();
+    const aMinuteAhead = new Date(GOLDEN_NOW.getTime() + 60_000).toISOString();
+    world.cycles[0]!.updated_at = aMinuteAhead;
+    world.recoveries[0]!.created_at = aMinuteAhead;
+    world.recoveries[0]!.updated_at = aMinuteAhead;
+
+    expect(outline(await history(world, { days: 1 }))).toEqual([["2026-04-15", 71, 2.3517]]);
+  });
+});
+
+describe("intervals that cannot be", () => {
+  /** The time between start and end of the second latest night, day and workout. */
+  type Broken = (record: { start: string; end?: string | null }) => void;
+  const NONE: Broken = (record) => {
+    record.end = record.start;
+  };
+  const NEGATIVE: Broken = (record) => {
+    record.end = new Date(Date.parse(record.start) - 3_600_000).toISOString();
+  };
+
+  it.each([
+    ["no time", NONE],
+    ["negative time", NEGATIVE],
+  ])("are left out and counted as invalid: %s", async (_, breakInterval) => {
+    const world = regularWorld();
+    breakInterval(world.cycles[1]!);
+    breakInterval(world.sleeps[1]!);
+    breakInterval(world.workouts[0]!);
+
+    const loaded = await history(world, { days: 7 });
+
+    for (const source of ["cycle", "sleep", "workout"] as const)
+      expect(loaded.sources[source], source).toMatchObject({
+        status: "available",
+        exclusions: { invalid: 1 },
+      });
+    expect(outline(loaded).slice(0, 3)).toEqual([
+      ["2026-04-15", 71, 2.3517],
+      ["2026-04-13", 38, 14.6619],
+      ["2026-04-12", 82, 5.4402],
+    ]);
+    expect(evidence(loaded, "test-1").warnings).toEqual(
+      ["cycle", "sleep", "workout"].map(
+        (source) => `${source}: 1 record did not match WHOOP's documented format and was left out.`
+      )
+    );
+  });
+
+  it("leave the recovery of a night whose sleep is one of them", async () => {
+    const world = regularWorld();
+    NONE(world.sleeps[1]!);
+
+    const loaded = await history(world, { days: 2 });
+
+    expect(outline(loaded)[1]).toEqual(["2026-04-14", 64, 8.0731]);
+    expect(daysInRange(loaded)[1]?.values).toMatchObject({ asleep_hours: null, naps: null });
+  });
 });
 
 describe("averages and trends", () => {
