@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDailyMetrics, type DailyRow } from "../../src/tools/get-daily-metrics.js";
+import { TREND_RULE } from "../../src/tools/day-history.js";
 import { getTrend, type TrendAnalysis, type TrendMetric } from "../../src/tools/get-trend.js";
 import { aggregateOutputSchemas } from "../../src/tools/output-contracts.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
@@ -207,6 +208,30 @@ describe("get_trend without enough data", () => {
       trend: null,
       anomalies: [],
     });
+  });
+
+  it.each([
+    ["two", [null, null, null, null, null, 60, 80], 70],
+    ["three", [null, null, null, null, 60, 80, 70], 70],
+  ])("describes %s values without calling them a trend", async (_, scores, mean) => {
+    const result = await trend(withScores(scores), "recovery", 7);
+
+    expect(result).toMatchObject({
+      status: "insufficient_data",
+      measured_days: result.values.length,
+      statistics: { mean, min: 60, max: 80 },
+      trend: null,
+      anomalies: [],
+    });
+    expect(result.dates.at(-1)).toBe("2026-04-15");
+  });
+
+  it("speaks of a trend from four values on, by its own rule and saying so", async () => {
+    const result = await trend(withScores([null, null, null, 50, 60, 70, 80]), "recovery", 7);
+
+    expect(result).toMatchObject({ status: "available", trend: { direction: "improving" } });
+    expect(result.data_quality.limitations).toContain(TREND_RULE);
+    expect(TREND_RULE).toContain("this server's rule, not a WHOOP standard");
   });
 
   it("dates days by their cycles when sleeps cannot be read, and says so", async () => {

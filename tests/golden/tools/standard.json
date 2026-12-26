@@ -1819,7 +1819,7 @@
   },
   {
     "name": "get_weekly_summary",
-    "description": "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count with average and highest strain, plus recovery trend direction. Strain is not a linear scale: never add strains up; the load of a day is its own day strain. The week is seven local days, each named by the day you woke up. A value without data is null. Workout figures rest on the workouts that have a score; totals_complete is false while any has none. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
+    "description": "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count with average and highest strain, plus recovery trend direction (null with fewer than four measured days, by this server's rule). Strain is not a linear scale: never add strains up; the load of a day is its own day strain. The week is seven local days, each named by the day you woke up. A value without data is null. Workout figures rest on the workouts that have a score; totals_complete is false while any has none. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2688,7 +2688,7 @@
   },
   {
     "name": "get_trend",
-    "description": "Analyze one health metric over the last local days, today included: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. Values and their dates run oldest first; sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than two values status is insufficient_data. warnings names any WHOOP source that could not be read in full.",
+    "description": "Analyze one health metric over the last local days, today included: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. Values and their dates run oldest first; sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than four measured days status is insufficient_data and trend is null, while the values and their statistics stay; this limit is this server's rule, not a WHOOP standard. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {

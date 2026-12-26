@@ -9,6 +9,7 @@ import { getDailyMetrics } from "../../src/tools/get-daily-metrics.js";
 import { getWeeklySummary, type WeeklySummary } from "../../src/tools/get-weekly-summary.js";
 import { aggregateOutputSchemas } from "../../src/tools/output-contracts.js";
 import { mean } from "../../src/tools/stats-utils.js";
+import { TREND_RULE } from "../../src/tools/day-history.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
   emptyWorld,
@@ -236,13 +237,15 @@ describe("get_weekly_summary recovery trend", () => {
     expect((await week(withScores(scores), LAST_WEEK)).recovery.trend).toBe("stable");
   });
 
-  it("is null when there are not two scores to compare", async () => {
-    const scores = [50, null, null, null, null, null, null];
+  it.each([
+    ["one score", [50, null, null, null, null, null, null], 50, null],
+    ["three scores in a clear rise", [50, 60, 70, null, null, null, null], 60, null],
+    ["four", [50, 60, 70, 80, null, null, null], 65, "improving"],
+  ])("needs four scores, as in get_trend: %s", async (_, scores, average_score, trend) => {
+    const { recovery, data_quality } = await week(withScores(scores), LAST_WEEK);
 
-    expect((await week(withScores(scores), LAST_WEEK)).recovery).toMatchObject({
-      average_score: 50,
-      trend: null,
-    });
+    expect(recovery).toMatchObject({ average_score, trend });
+    expect(data_quality.limitations).toContain(TREND_RULE);
   });
 });
 

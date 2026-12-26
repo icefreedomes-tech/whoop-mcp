@@ -413,6 +413,11 @@ function assessedSources(
   return sources;
 }
 
+/** Fewer measured days than this are described, but not called a trend. */
+export const MIN_TREND_DAYS = 4;
+
+export const TREND_RULE = `A trend is told from ${MIN_TREND_DAYS} measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard.`;
+
 interface Evidence {
   warnings?: string[];
   data_quality: DataQuality;
@@ -440,6 +445,13 @@ export function evidence(
       limitations: LIMITATIONS,
     },
   };
+}
+
+/** The evidence of an answer that tells a trend. */
+export function trendEvidence(history: DayHistory, methodVersion: string): Evidence {
+  const { data_quality, ...rest } = evidence(history, methodVersion);
+  const limitations = [...data_quality.limitations, TREND_RULE];
+  return { ...rest, data_quality: { ...data_quality, limitations } };
 }
 
 /** The evidence of several histories as one, each source named after its history. */
