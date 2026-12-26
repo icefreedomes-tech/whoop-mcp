@@ -34,11 +34,14 @@ references/
 !package.json
 
 # Local secrets / env files — never bake these into images
-.env
-.env.*
+**/.env
+**/.env.*
 !.env.example
-.whoop-mcp/
+**/.whoop-mcp/
 **/tokens.json
+**/tokens.json.*.tmp
+**/connections.json
+**/connections.json.*.tmp
 
 # Misc
 CHANGELOG.md

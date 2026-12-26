@@ -6,7 +6,8 @@ dist/
 
 # Environment variables
 .env
-.env.local
+.env.*
+!.env.example
 
 # TypeScript build info
 *.tsbuildinfo
@@ -22,7 +23,13 @@ Thumbs.db
 # Test coverage
 coverage/
 
-# Token storage (never commit)
+# Tokens and agent connections, with their unfinished writes (never commit)
+.whoop-mcp/
 tokens.json
 tokens.json.*.tmp
 connections.json
+connections.json.*.tmp
+
+# Private configuration of a hosted Dot Bridge
+bridge.config.local.json
+.openai/hosting.json
