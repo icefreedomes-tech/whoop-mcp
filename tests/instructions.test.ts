@@ -1,6 +1,6 @@
 /** What the instructions for people and agents say of the code, compared with the code. */
 import { existsSync, globSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { outputSchemas } from "../src/tools/output-contracts.js";
 
@@ -9,7 +9,7 @@ const { scripts, dependencies } = JSON.parse(readFileSync("package.json", "utf-8
   dependencies: Record<string, string>;
 };
 
-describe.each(["CLAUDE.md", "CONTRIBUTING.md"])("%s", (file) => {
+describe.each(["CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-instructions.md"])("%s", (file) => {
   const text = readFileSync(file, "utf-8");
   const all = (pattern: RegExp): string[] => [...text.matchAll(pattern)].map((match) => match[1]!);
 
@@ -35,6 +35,13 @@ it("CLAUDE.md names every tool", () => {
   const tools = Object.keys(outputSchemas);
   expect(tools.filter((tool) => !text.includes(`\`${tool}\``))).toEqual([]);
   expect(text).toContain(`\`src/server.ts\`: ${tools.length} tool registrations`);
+});
+
+it("agent-usage-instructions.md names every Copilot agent, and no others", () => {
+  const text = readFileSync("agent-usage-instructions.md", "utf-8");
+  const named = [...text.matchAll(/^\| \*\*.+?\*\* \| `@([\w-]+)`/gm)].map((match) => match[1]!);
+  const files = globSync(".github/agents/*.agent.md").map((file) => basename(file, ".agent.md"));
+  expect(named.sort()).toEqual(files.sort());
 });
 
 /** The heading as GitHub names it in a link. */

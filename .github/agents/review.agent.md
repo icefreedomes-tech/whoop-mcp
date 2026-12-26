@@ -78,7 +78,7 @@ Invoke the `code-review-and-quality` skill, then evaluate:
 - Consistent with existing patterns in the codebase?
 
 #### 3. Architecture
-- One tool per file with co-located Zod schema?
+- One tool per file, with its input schema registered in `src/server.ts`?
 - Functional style — no classes except where MCP SDK requires?
 - Named exports only (no default exports)?
 - No `any` — strict TypeScript throughout?

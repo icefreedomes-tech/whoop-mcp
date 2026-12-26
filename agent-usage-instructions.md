@@ -14,7 +14,6 @@ Located in `.github/agents/`, these are specialized personas that Copilot can ad
 | **Code Simplify** | `@code-simplify` | Simplify code for clarity and maintainability without changing behavior |
 | **Plan** | `@plan` | Break work into small verifiable tasks with acceptance criteria |
 | **Review** | `@review` | Five-axis code review tailored to the WHOOP MCP project |
-| **Ship** | `@ship` | Pre-launch checklist for npm publish + Claude Desktop integration |
 | **Spec** | `@spec` | Write or update specifications before writing code |
 | **Test** | `@test` | TDD workflow — failing tests first, Prove-It pattern for bugs |
 | **Issue Orchestrator** | `@issue-orchestrator` | Triage open GitHub issues and dispatch sub-agents to resolve them |
@@ -27,11 +26,10 @@ Located in `.github/agents/`, these are specialized personas that Copilot can ad
 In GitHub Copilot Chat (VS Code, GitHub.com, or CLI), use the `@` symbol followed by the agent name:
 
 ```
-@build Implement the next task from the implementation plan
+@build Implement the task described in issue #14
 @code-simplify Simplify the error handling in src/api/client.ts
 @plan Break down Task 9 into sub-tasks
 @review Review recent changes to src/auth/
-@ship Run the full pre-launch checklist
 @spec Write a spec for adding a new workout endpoint
 @test Write tests for the token refresh flow
 @issue-orchestrator triage
@@ -45,7 +43,7 @@ In GitHub Copilot Chat (VS Code, GitHub.com, or CLI), use the `@` symbol followe
 
 #### @build
 Implements features using a strict TDD cycle:
-1. Picks the next task from the implementation plan
+1. Takes the task from the request or the issue
 2. Writes failing tests (RED), implements code (GREEN), refactors
 3. Runs full verification (test, build, typecheck, lint)
 4. Dispatches sub-agents for review before committing
@@ -75,16 +73,6 @@ Conducts project-specific five-axis code review:
 3. Dispatches specialized sub-agents for deep analysis
 
 Skills used: `code-review-and-quality`, `security-and-hardening`, `performance-optimization`
-
-#### @ship
-Runs the complete pre-launch checklist:
-1. Code quality — tests, build, typecheck, lint, coverage
-2. Security — npm audit, secrets check, token permissions
-3. Packaging — bin field, shebang, tarball contents
-4. Integration — MCP Inspector, Claude Desktop config
-5. Documentation — README, changelog, license
-
-Skills used: `shipping-and-launch`, `ci-cd-and-automation`, `documentation-and-adrs`, `git-workflow-and-versioning`
 
 #### @spec
 Writes specifications before code:

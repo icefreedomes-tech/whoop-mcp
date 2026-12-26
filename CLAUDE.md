@@ -154,7 +154,7 @@ Reuse these shared contracts rather than adding duplicate schemas per endpoint.
 > **Current phase:** v0.7.0 plus unreleased improvements. The standard server exposes 20 read-only tools. The original 10-task MVP completed in April 2026; its original test count is historical. See the latest test output, rather than a fixed count here.
 > ✅ **MCP Inspector tested** (2026-04-12) — OAuth grant flow + `get_profile` returning real data.
 > ✅ **Claude Desktop tested** (2026-04-12) — server connected, OAuth completed, tools accessible from chat.
-> ✅ **Published to npm** (2026-04-12) — `whoop-ai-mcp@0.1.0` at https://www.npmjs.com/package/whoop-ai-mcp
+> **npm:** `whoop-ai-mcp` there belongs to the original project. This repository is private to npm and is installed from source.
 > **Plan:** `docs/specs/implementation-plan.md`
 > **Spec:** `docs/specs/whoop-mcp-server.md`
 > **Code review:** `docs/reviews/code-review-checkpoint-1.md` (Tasks 1–5 approved)

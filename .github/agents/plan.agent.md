@@ -50,7 +50,7 @@ When asked to plan, follow these steps **in order**:
 
 1. Read the spec at `docs/specs/whoop-mcp-server.md`
 2. Read the current implementation plan at `docs/specs/implementation-plan.md`
-3. Check implementation status in `CLAUDE.md` or `.github/copilot-instructions.md`
+3. Check the current state of the project in `CLAUDE.md`
 4. Read the current codebase to understand what already exists
 
 ### Step 2: Plan

@@ -54,7 +54,7 @@ Invoke the `spec-driven-development` skill, then gather:
 1. **Objective** — What WHOOP data does the user want to access via MCP?
 2. **MCP Tools** — Which WHOOP API endpoints should be exposed? What input schemas?
 3. **OAuth & Auth** — Scopes needed? Token storage approach?
-4. **Tech constraints** — TypeScript strict, no `any`, Zod validation, Vitest, no runtime deps beyond SDK + Zod
+4. **Tech constraints** — TypeScript strict, no `any`, Zod validation, Vitest, no runtime deps beyond those in `package.json`
 5. **Boundaries** — What to always do, ask first about, and never do
 
 Ask clarifying questions if any of these are unclear.
@@ -65,7 +65,7 @@ Generate a structured spec covering:
 
 - **Objective and target users** (AI assistants like Claude Desktop)
 - **MCP tool definitions** (name, description, input schema, WHOOP endpoint, response shape)
-- **Project structure** (one tool per file, handler + Zod schema co-located)
+- **Project structure** (one tool per file, input schemas in `src/server.ts`)
 - **Code conventions** (kebab-case files, PascalCase types, camelCase functions, snake_case MCP tools)
 - **Testing strategy** (TDD, mock WHOOP API with `vi.fn()`, coverage targets)
 - **Security boundaries** (tokens at `~/.whoop-mcp/tokens.json` with 0600, no secrets in code)

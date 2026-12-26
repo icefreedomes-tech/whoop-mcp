@@ -2,7 +2,7 @@
   "name": "whoop-ai-mcp",
   "version": "0.7.0",
   "private": true,
-  "mcpName": "io.github.shashankswe2020-ux/whoop",
+  "mcpName": "io.github.icefreedomes-tech/whoop",
   "description": "MCP server wrapping the WHOOP REST API for AI assistant access to health and fitness data",
   "type": "module",
   "main": "dist/index.js",

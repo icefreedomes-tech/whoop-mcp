@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
 ### Changed
-- Package links, issue templates and release notes point to this repository. The package is marked private, because the npm name belongs to the original project. The GitHub Actions run on their current major versions.
+- Package links, the MCP name, issue templates and release notes point to this repository. The package is marked private, because the npm name belongs to the original project; its npm workflow, registry manifest, website and release agent are removed. The GitHub Actions run on their current major versions.
 - `setup` connects clients to the server of its own folder. It used to write configurations that start the npm package of the original project. An existing Claude Desktop entry that does not run Node.js with this server is changed over with its settings kept and the previous file saved, and `WHOOP_REDIRECT_URI` is passed on.
 - **Breaking:** connector tokens issued before connections were stored are refused, because nobody could end them. Each agent signs in once with the connector password. Client registrations, `MCP_AUTH_TOKEN` and the WHOOP authorization stay as they are.
 - **Breaking:** `/mcp` answers 403 to an `Origin` that is not accepted, as the MCP specification requires. Accepted are `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, the server's own address and `MCP_ALLOWED_ORIGINS`; a request without `Origin` passes. Each refused origin is logged once.

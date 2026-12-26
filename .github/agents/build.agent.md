@@ -51,9 +51,9 @@ When asked to build, follow these steps **in order**:
 
 ### Step 1: Pick the Task
 
-1. Read `docs/specs/implementation-plan.md` for the next pending task
-2. Check `CLAUDE.md` or `.github/copilot-instructions.md` for current implementation status
-3. Read the task's acceptance criteria
+1. Take the task from the request or the issue; the tasks of `docs/specs/implementation-plan.md` are done
+2. Read `CLAUDE.md` for the current state of the project
+3. Agree on acceptance criteria
 
 ### Step 2: Load Context
 
@@ -71,7 +71,7 @@ Invoke the `test-driven-development` skill, then:
    - Use Vitest conventions (`describe`, `it`, `expect`, `vi.fn()`)
 2. **GREEN** — Implement the minimum code to pass the test:
    - Follow project conventions: strict TypeScript, no `any`, named exports only
-   - One tool per file with co-located Zod schema
+   - One tool per file; its input schema is registered in `src/server.ts`
    - Explicit return types on all exported functions
    - Functional style — no classes except where SDK requires
 3. **REFACTOR** — Clean up while keeping tests green

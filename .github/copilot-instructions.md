@@ -3,9 +3,10 @@
 An MCP server wrapping the WHOOP REST API for AI assistant access to health/fitness data.
 
 ## Tech Stack
-- TypeScript ~5.x (strict, no `any`), Node.js >= 18, native `fetch`
-- `@modelcontextprotocol/sdk`, Zod, Vitest, ESLint, Prettier
-- Build: `tsc` — no bundler. No runtime deps beyond SDK + Zod.
+- TypeScript ~5.x (strict, no `any`), Node.js 22.12+, 24 or >= 26, native `fetch`
+- Runtime dependencies, and no others without asking: `@modelcontextprotocol/sdk`, `zod`, `express`, `express-rate-limit`, `jose`
+- Vitest, ESLint, Prettier. Build: `tsc`, no bundler
+- `CLAUDE.md` describes the structure and the rules in full
 
 ## Commands
 ```bash
@@ -14,6 +15,7 @@ npm test            # Run tests (Vitest)
 npm run lint        # ESLint
 npm run lint:fix    # ESLint + fix
 npm run format      # Prettier
+npm run format:check # Formatting as CI checks it
 npm run typecheck   # tsc --noEmit
 npm run dev         # Dev mode (tsx)
 ```
@@ -34,6 +36,7 @@ npm run dev         # Dev mode (tsx)
 - Mock the WHOOP API — never hit real API in tests. Use `vi.fn()` for fetch.
 - Coverage target: >80% on `src/auth/` and `src/api/`, >70% overall
 - Run `npm test` after every change
+- `tests/golden/` holds the exact answers of all tools; only a deliberate change of an answer may touch them
 
 ## Code Quality
 - Review across five axes: correctness, readability, architecture, security, performance
@@ -47,17 +50,10 @@ npm run dev         # Dev mode (tsx)
 
 ## Key References
 - **Spec:** `docs/specs/whoop-mcp-server.md`
-- **Implementation plan:** `docs/specs/implementation-plan.md`
+- **Implementation plan (completed):** `docs/specs/implementation-plan.md`
 - **Code review:** `docs/reviews/code-review-checkpoint-1.md` (Tasks 1–5 approved)
 - **WHOOP API base:** `https://api.prod.whoop.com/developer` (v2 endpoints)
-- **OAuth:** Authorization Code flow, tokens at `~/.whoop-mcp/tokens.json` (0600 perms)
-
-## Implementation Status
-- All 10 tasks complete (scaffold, types, token store, API client, OAuth, MCP server shell, tool implementations, error handling, entry point + CLI, docs + publish prep)
-- 212 tests passing, typecheck clean, build clean, lint clean
-- ✅ MCP Inspector integration tested 2026-04-12 — OAuth flow, `get_profile` tool returning real data
-- ✅ Claude Desktop integration tested 2026-04-12 — server connected, OAuth completed, tools accessible
-- ✅ Published to npm 2026-04-12 — `whoop-ai-mcp@0.1.0` at https://www.npmjs.com/package/whoop-ai-mcp
+- **OAuth:** Authorization Code flow, WHOOP tokens at `~/.whoop-mcp/tokens.json`, connections of agents beside them in `connections.json` (0600 perms)
 
 ## Boundaries
 - **Always:** Run tests before commits, validate input with Zod, store tokens securely (0600)
