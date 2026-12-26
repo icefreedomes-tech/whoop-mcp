@@ -41,6 +41,7 @@ import {
   type SourceQuality,
 } from "./analytics-utils.js";
 import {
+  byMainSleep,
   joinByCycle,
   keepCurrent,
   type CycleDay,
@@ -291,14 +292,14 @@ export async function loadDayHistory(
 
 /**
  * One day per date, newest first. A date on which WHOOP opened two cycles is
- * told by the one with the longer sleep.
+ * told by the one with the main sleep, as a cycle with two sleeps is. While that
+ * one waits for its score, the date has no sleep yet.
  */
 export function onePerDate(days: HistoryDay[]): HistoryDay[] {
   const chosen = new Map<string, HistoryDay>();
-  const asleep = (day: HistoryDay): number => day.values.asleep_hours ?? 0;
   for (const day of days) {
     const known = chosen.get(day.date);
-    if (!known || asleep(day) > asleep(known)) chosen.set(day.date, day);
+    if (!known || byMainSleep(day.sleep, known.sleep) < 0) chosen.set(day.date, day);
   }
   return [...chosen.values()].sort((left, right) => right.date.localeCompare(left.date));
 }

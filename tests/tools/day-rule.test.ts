@@ -143,6 +143,69 @@ describe("the date of a cycle while its sleep cannot be read", () => {
   });
 });
 
+describe("a day of two cycles whose night still waits for its score", () => {
+  /** Seven hours of the 14th without a score yet, and four of the afternoon with one. */
+  function waitingNight(): WhoopWorld {
+    const world = secondSleepWorld();
+    const night = world.sleeps.find((sleep) => sleep.cycle_id === -5001)!;
+    Object.assign(night, { score_state: "PENDING_SCORE", score: null });
+    return world;
+  }
+  const client = (): WhoopClient => createFakeWhoop(waitingNight());
+
+  it("has no sleep yet in get_calendar, and the strain and steps of the night's cycle", async () => {
+    const { days } = await getCalendar(client(), { days: 3 });
+
+    expect(days.find((day) => day.date === "2026-04-14")).toMatchObject({
+      sleep_hours: null,
+      day_strain: 8.0731,
+      steps: 7288,
+    });
+  });
+
+  it("is a gap in get_trend and get_sleep_debt", async () => {
+    const { dates } = await getTrend(client(), { metric: "sleep_duration", days: 7 });
+    const { nights } = await getSleepDebt(client(), { days: 7 });
+
+    expect(dates).toHaveLength(6);
+    expect(dates).not.toContain("2026-04-14");
+    expect(nights.map((night) => night.date)).toEqual([...dates].reverse());
+  });
+
+  it("counts in no average of sleep", async () => {
+    const week = await getWeeklySummary(client(), { week_start: "2026-04-13" });
+    const { sleep, strain } = await comparePeriods(client(), {
+      period_a_start: "2026-04-14",
+      period_a_end: "2026-04-14",
+      period_b_start: "2026-04-15",
+      period_b_end: "2026-04-15",
+    });
+
+    expect(week.measured_days).toMatchObject({ sleep_duration: 2, strain: 2 });
+    expect(sleep).toMatchObject({ period_a_avg_hours: null, period_a_measured_days: 0 });
+    expect(strain.period_a_avg).toBe(8.0731);
+  });
+
+  it("counts in no norm of sleep", async () => {
+    const { metrics } = await getBaselines(client(), { baseline_days: 18 });
+    const { norms } = await getDailyMetrics(client(), { days: 3 });
+
+    expect(metrics.sleep_hours?.sample_size).toBe(17);
+    expect(norms.asleep_hours?.samples).toBe(18);
+  });
+
+  it("shows both cycles as they are in get_daily_metrics", async () => {
+    const { days } = await getDailyMetrics(client(), { days: 3 });
+
+    expect(
+      days.filter((day) => day.date === "2026-04-14").map((day) => [day.cycle_id, day.asleep_hours])
+    ).toEqual([
+      [-4999, 3.77],
+      [-5001, null],
+    ]);
+  });
+});
+
 describe("a day that is only an estimate", () => {
   it.each([
     ["get_calendar", getCalendar],

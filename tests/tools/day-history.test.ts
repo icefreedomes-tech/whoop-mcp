@@ -16,6 +16,7 @@ import {
   type DayHistory,
   type DayRange,
   type DaySource,
+  type HistoryDay,
   type HistoryRequest,
 } from "../../src/tools/day-history.js";
 import { addDays } from "../../src/tools/analytics-utils.js";
@@ -114,6 +115,66 @@ describe("the day a cycle belongs to", () => {
     ]);
     const { data_quality } = evidence(loaded, "test-1");
     expect(data_quality.sources.cycle?.exclusions.second_cycle_same_day).toBe(1);
+  });
+
+  describe("when WHOOP opened two cycles on it", () => {
+    /** The night of the 14th in this state, and four hours of the afternoon with a score. */
+    function nightInState(score_state: "PENDING_SCORE" | "UNSCORABLE"): WhoopWorld {
+      const world = secondSleepWorld();
+      const night = world.sleeps.find((sleep) => sleep.cycle_id === -5001)!;
+      Object.assign(night, { score_state, score: null });
+      return world;
+    }
+    const the14th = (loaded: DayHistory): HistoryDay | undefined =>
+      daysInRange(loaded).find((day) => day.date === "2026-04-14");
+
+    it("waits for the longer sleep while WHOOP is still scoring it", async () => {
+      const loaded = await history(nightInState("PENDING_SCORE"), { days: 2 });
+
+      expect(the14th(loaded)?.values).toMatchObject({
+        cycle_id: -5001,
+        asleep_hours: null,
+        sleep_need_hours: null,
+        day_strain: 8.0731,
+      });
+      expect(evidence(loaded, "test-1").data_quality.sources).toMatchObject({
+        cycle: { exclusions: { second_cycle_same_day: 1 } },
+        sleep: { records_used: 1, exclusions: { pending: 1 } },
+      });
+    });
+
+    it("is told by the scored sleep when WHOOP will never score the longer one", async () => {
+      const loaded = await history(nightInState("UNSCORABLE"), { days: 2 });
+
+      expect(the14th(loaded)?.values).toMatchObject({ cycle_id: -4999, asleep_hours: 3.77 });
+    });
+
+    it("is not held up by a shorter sleep that waits for its score", async () => {
+      const world = secondSleepWorld();
+      const afternoon = world.sleeps.find((sleep) => sleep.cycle_id === -4999)!;
+      Object.assign(afternoon, { score_state: "PENDING_SCORE", score: null });
+
+      expect(the14th(await history(world, { days: 2 }))?.values).toMatchObject({
+        cycle_id: -5001,
+        asleep_hours: 6.88,
+      });
+    });
+
+    it("measures sleeps by their length, as within one cycle", async () => {
+      const world = secondSleepWorld();
+      const night = world.sleeps.find((sleep) => sleep.cycle_id === -5001)!;
+      // Six hours of it awake: less sleep than in the afternoon, but still the night.
+      Object.assign(night.score!.stage_summary, {
+        total_light_sleep_time_milli: 3_600_000,
+        total_slow_wave_sleep_time_milli: 0,
+        total_rem_sleep_time_milli: 0,
+      });
+
+      expect(the14th(await history(world, { days: 2 }))?.values).toMatchObject({
+        cycle_id: -5001,
+        asleep_hours: 1,
+      });
+    });
   });
 });
 

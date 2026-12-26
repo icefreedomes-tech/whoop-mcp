@@ -25,7 +25,10 @@ the [changelog](../../CHANGELOG.md) says why.
   latest night can be dated a day ahead of today, and `get_today` says so in the same place.
 - One night per day in every tool: the longest sleep that has or can still get a score. A longer
   one that waits for its score keeps its place, and the day has no value until then; one that
-  WHOOP cannot score gives way to the longest scored sleep.
+  WHOOP cannot score gives way to the longest scored sleep. The rule is the same for two sleeps
+  of one cycle and for two cycles that end on one day. Only `get_today` differs for the latter:
+  it shows the later one, which opened the current cycle, and says so. `get_daily_metrics` lists
+  both cycles and takes one for its norms.
 - An interval that ends no later than it starts, a recovery from the future and a version of a
   record written in the future are left out and counted in `data_quality`.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or

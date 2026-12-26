@@ -47,11 +47,7 @@ export interface CycleDay {
   cycleId: number;
   /** Undefined when only the cycle's sleep could be read. */
   cycle: CycleRecord | undefined;
-  /**
-   * The cycle's main (non-nap) sleep. Of several, the longest that has a score or
-   * is waiting for one: the shorter part of a night must not pass for all of it
-   * while WHOOP is still scoring the rest.
-   */
+  /** The cycle's main (non-nap) sleep; of several, the first by byMainSleep. */
   sleep: SleepRecord | undefined;
   naps: SleepRecord[];
   /** Recovery WHOOP scored from this cycle's main sleep. */
@@ -67,6 +63,19 @@ function isUnscorable(record: { score_state: string }): boolean {
 
 function duration(record: { start: string; end: string }): number {
   return Date.parse(record.end) - Date.parse(record.start);
+}
+
+/**
+ * Order of the sleeps that could tell one night, of one cycle or of two, the main
+ * one first: the longest that has a score or is waiting for one. The shorter part
+ * of a night must not pass for all of it while WHOOP is still scoring the rest. A
+ * sleep it will never score comes after these, and an unknown one last.
+ */
+export function byMainSleep(left: SleepRecord | undefined, right: SleepRecord | undefined): number {
+  if (!left || !right) return Number(!left) - Number(!right);
+  return (
+    Number(isUnscorable(left)) - Number(isUnscorable(right)) || duration(right) - duration(left)
+  );
 }
 
 /**
@@ -214,13 +223,7 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
   for (const cycleId of new Set([...cycles.keys(), ...sleeps.keys()])) {
     const cycle = cycles.get(cycleId);
     const own = sleeps.get(cycleId) ?? [];
-    const main = own
-      .filter((record) => !record.nap)
-      .sort(
-        (left, right) =>
-          Number(isUnscorable(left)) - Number(isUnscorable(right)) ||
-          duration(right) - duration(left)
-      );
+    const main = own.filter((record) => !record.nap).sort(byMainSleep);
     const sleep = main[0];
     const opened = cycle ?? sleep;
     if (!opened) continue;
