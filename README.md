@@ -283,7 +283,7 @@ Before intentionally revoking or rotating any credential, identify which connect
 | 403 Origin rejection | Check the actual refused origin in server logs; add only its exact trusted value if appropriate. |
 | WHOOP timeout or 5xx | Try later. Provider outages are not proof that the authorization expired. |
 | A new WHOOP sign-in is asked for after a lost connection | WHOOP takes a refresh token once. When its answer to one is lost, nobody can tell whether it was used, and the server does not send it again. Sign in once more. |
-| `tokens.lock` cannot be made or is held | Nothing was sent to WHOOP. The message names the reason or the process that holds the lock: free space or rights in the data directory, or end that process. |
+| `tokens.lock` cannot be made or is held | Nothing was sent to WHOOP. The message names the reason or the process that holds the lock. Free space or correct the rights in the data directory. End that process if it is a WHOOP server; if it is another program, the lock was left behind, so delete `tokens.lock`. |
 | An error that is gone from the log | The server writes its log to the process output and keeps no copy. How long it lives is up to the host: Railway, for example, deletes it after a few days, depending on the plan. Copy what you need in time, or send it to storage of your own. |
 | 429 or 503 | Respect the rate limit and Retry-After; avoid parallel bursts. |
 | Missing current sleep or recovery | Read the status and local record date. Do not substitute prior-day data or a zero score. |
