@@ -25,6 +25,7 @@ import { CYCLE_TTL_MS, DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   addDays,
   daysFrom,
+  discount,
   exclude,
   finishQuality,
   HOUR_MS,
@@ -447,8 +448,7 @@ function countGaps(
 ): void {
   if (!quality?.exclusions["invalid"]) return;
   const elsewhere = gaps.filter((date) => date !== undefined && !isShown(date)).length;
-  quality.exclusions["invalid"] -= elsewhere;
-  if (!quality.exclusions["invalid"]) delete quality.exclusions["invalid"];
+  discount(quality, "invalid", elsewhere);
 }
 
 /**

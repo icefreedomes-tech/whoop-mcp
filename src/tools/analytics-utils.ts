@@ -65,6 +65,13 @@ export function exclude(quality: SourceQuality, reason: string, count = 1): void
   if (count > 0) quality.exclusions[reason] = (quality.exclusions[reason] ?? 0) + count;
 }
 
+/** Take back what exclude counted, for records that turn out not to matter. */
+export function discount(quality: SourceQuality, reason: string, count: number): void {
+  const left = (quality.exclusions[reason] ?? 0) - count;
+  if (left > 0) quality.exclusions[reason] = left;
+  else delete quality.exclusions[reason];
+}
+
 /** Why a record without a usable score is left out. */
 export function unscoredReason(record: { score_state: string }): "pending" | "unscored" {
   return record.score_state === "PENDING_SCORE" ? "pending" : "unscored";
@@ -136,6 +143,11 @@ export function isBroken(record: object): boolean {
   return BROKEN in record;
 }
 
+/** The record with only its time and place, for the figures of an earlier version no longer hold. */
+export function withoutScore<T extends { score?: unknown }>(earlier: T): T {
+  return { ...earlier, score: null, [BROKEN]: true };
+}
+
 /**
  * The record without its measurements, when all the rest of it holds. A night of
  * unknown quality is still a night, and nothing shorter may take its place.
@@ -158,6 +170,7 @@ const whereaboutsSchema = z
   .object({
     id: known(z.union([z.number().int(), z.string()])),
     cycle_id: known(z.number().int()),
+    updated_at: known(timestampSchema),
     nap: known(z.boolean()),
     start: known(timestampSchema),
     timezone_offset: known(offsetSchema),
@@ -165,23 +178,29 @@ const whereaboutsSchema = z
   .partial()
   .catch({});
 
-/** What a record that cannot be used still says of the day that lacks it. */
+/** What a record that cannot be used still says of itself and of the day that lacks it. */
 export interface Whereabouts {
+  /** Its own id, which a recovery does not have. */
+  id?: number | string | undefined;
   cycleId?: number | undefined;
+  /** When this version of it was written. */
+  updated_at?: string | undefined;
   start?: string | undefined;
   offset?: string | undefined;
-  /** The id of a sleep that is known to be of the daytime. */
-  napId?: string | undefined;
+  /** Whether it is a sleep of the daytime. */
+  nap?: boolean | undefined;
 }
 
 export function whereaboutsOf(record: unknown): Whereabouts {
-  const { id, cycle_id, nap, start, timezone_offset } = whereaboutsSchema.parse(record);
+  const { id, cycle_id, updated_at, nap, start, timezone_offset } = whereaboutsSchema.parse(record);
   return {
+    id,
     // Only a cycle has a number for its own id.
     cycleId: cycle_id ?? (typeof id === "number" ? id : undefined),
+    updated_at,
     start,
     offset: timezone_offset,
-    napId: nap && typeof id === "string" ? id : undefined,
+    nap,
   };
 }
 

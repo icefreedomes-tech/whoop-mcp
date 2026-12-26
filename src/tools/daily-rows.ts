@@ -18,12 +18,14 @@ import type {
 } from "../api/record-schemas.js";
 import {
   DAY_MS,
+  discount,
   exclude,
   HOUR_MS,
   isBroken,
   localDay,
   nothingRead,
   whereaboutsOf,
+  withoutScore,
   type AnalyticsSource,
   type Place,
   type Whereabouts,
@@ -119,7 +121,10 @@ export function isCurrentCycle(cycle: { start: string; end?: string | null }, no
   return cycle.end == null && age >= 0 && age <= 2 * DAY_MS;
 }
 
-/** Each record once, in its latest version: WHOOP can serve two while it is rescoring. */
+/**
+ * Each record once, in its latest version: WHOOP can serve two while it is
+ * rescoring. Of two written at the same time a broken one does not count.
+ */
 function latestVersions<T extends { updated_at: string }, K>(
   records: T[],
   keyOf: (record: T) => K
@@ -127,8 +132,8 @@ function latestVersions<T extends { updated_at: string }, K>(
   const latest = new Map<K, T>();
   for (const record of records) {
     const known = latest.get(keyOf(record));
-    if (!known || Date.parse(known.updated_at) < Date.parse(record.updated_at))
-      latest.set(keyOf(record), record);
+    const later = known ? Date.parse(record.updated_at) - Date.parse(known.updated_at) : 1;
+    if (later > 0 || (later === 0 && known && isBroken(known))) latest.set(keyOf(record), record);
   }
   return latest;
 }
@@ -152,6 +157,56 @@ function keepPast<T extends { updated_at: string }>(
 
 function isWritten(timestamp: string, now: Date): boolean {
   return Date.parse(timestamp) <= now.getTime() + CLOCK_DIFFERENCE_MS;
+}
+
+type Version = { updated_at: string };
+type Key = number | string;
+
+/** Whether one version was written after another, or after none. */
+function isLater(version: Version, other: Version | undefined): boolean {
+  return !other || Date.parse(version.updated_at) > Date.parse(other.updated_at);
+}
+
+/**
+ * Compare the versions that cannot be used with the others, by the rules of
+ * keepPast. One that is the latest takes the place of the earlier ones, whose
+ * figures no longer hold. One that has a later version is no loss.
+ *
+ * @param lostKeyOf - What keyOf tells, of a record that cannot be used
+ * @param standIn - What the version before a lost one still tells of the record, by default nothing
+ */
+function weighLost<T extends Version>(
+  source: AnalyticsSource<T>,
+  now: Date,
+  keyOf: (record: T) => Key,
+  lostKeyOf: (record: Whereabouts) => Key | undefined,
+  standIn?: (earlier: T) => T
+): void {
+  const { records, lost, quality } = source;
+  const isComparable = (record: Whereabouts): record is Whereabouts & Version =>
+    record.updated_at !== undefined && lostKeyOf(record) !== undefined;
+  const isPresent = ({ updated_at }: Whereabouts): boolean =>
+    !updated_at || isWritten(updated_at, now);
+
+  const written = lost.filter(isPresent);
+  const losses = latestVersions(written.filter(isComparable), lostKeyOf);
+  const known = latestVersions(records.filter(isPresent), keyOf);
+  const kept = records.filter((record) => {
+    const loss = losses.get(keyOf(record));
+    return !loss || !isLater(loss, record);
+  });
+  for (const [key, record] of known) {
+    const loss = losses.get(key);
+    if (!loss) continue;
+    if (!isLater(loss, record)) losses.delete(key);
+    else if (standIn && losses.delete(key)) kept.push(standIn(record));
+  }
+
+  source.records = kept;
+  source.lost = [...written.filter((record) => !isComparable(record)), ...losses.values()];
+  exclude(quality, "future", lost.length - written.length);
+  discount(quality, "invalid", lost.length - source.lost.length);
+  if (!kept.length && records.length) quality.status = "invalid";
 }
 
 /** Leave out intervals that end no later than they start, as records that broke the format. */
@@ -181,6 +236,18 @@ export function keepCurrent(sources: RecordSources, now: Date): void {
   cycle.records = dropImpossible(cycle);
   sleep.records = dropImpossible(sleep);
   workout.records = dropImpossible(workout);
+  const idOf = <K>({ id }: { id: K }): K => id;
+  const lostIdOf = ({ id }: Whereabouts): Key | undefined => id;
+  weighLost(cycle, now, idOf, lostIdOf);
+  // A night whose figures are lost is still a night, and no shorter rest may pass for it.
+  weighLost(sleep, now, idOf, lostIdOf, withoutScore);
+  weighLost(workout, now, idOf, lostIdOf);
+  weighLost(
+    recovery,
+    now,
+    ({ cycle_id }) => cycle_id,
+    ({ cycleId }) => cycleId
+  );
   cycle.records = keepPast(
     cycle,
     now,
@@ -247,9 +314,12 @@ function noneMissing(
 }
 
 /** The ids of all sleeps known to be of the daytime, whether or not their figures hold. */
-function napIds({ records, lost }: RecordSources["sleep"]): Set<string> {
-  const naps = records.filter((record) => record.nap).map((record) => record.id);
-  return new Set([...naps, ...lost.flatMap(({ napId }) => napId ?? [])]);
+function napIds({ records, lost }: RecordSources["sleep"]): Set<unknown> {
+  const isNap = ({ nap }: { nap?: boolean | undefined }): boolean => nap === true;
+  return new Set([
+    ...records.filter(isNap).map(({ id }) => id),
+    ...lost.filter(isNap).map(({ id }) => id),
+  ]);
 }
 
 /**
