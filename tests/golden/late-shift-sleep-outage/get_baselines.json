@@ -1,0 +1,143 @@
+{
+  "period": {
+    "start": "2026-03-16",
+    "end": "2026-04-14"
+  },
+  "metrics": {
+    "hrv": {
+      "sample_size": 20,
+      "mean": 54.747625000000006,
+      "median": 55.6613,
+      "std_dev": 10.02013336592258,
+      "p10": 40.60516,
+      "p25": 49.8804,
+      "p50": 55.6613,
+      "p75": 60.0382,
+      "p90": 66.80599000000001,
+      "latest": 58.4021,
+      "latest_date": "2026-04-14",
+      "latest_percentile": 63.1578947368421,
+      "constant_baseline": false
+    },
+    "rhr": {
+      "sample_size": 20,
+      "mean": 53,
+      "median": 52.5,
+      "std_dev": 4.312771730569565,
+      "p10": 47.9,
+      "p25": 50.25,
+      "p50": 52.5,
+      "p75": 55.75,
+      "p90": 58.300000000000004,
+      "latest": 51,
+      "latest_date": "2026-04-14",
+      "latest_percentile": 31.57894736842105,
+      "constant_baseline": false
+    },
+    "respiratory_rate": null,
+    "sleep_hours": null,
+    "recovery_score": {
+      "sample_size": 20,
+      "mean": 63.8,
+      "median": 67,
+      "std_dev": 18.83772810080876,
+      "p10": 37.1,
+      "p25": 53,
+      "p50": 67,
+      "p75": 77.5,
+      "p90": 85.5,
+      "latest": 71,
+      "latest_date": "2026-04-14",
+      "latest_percentile": 60.526315789473685,
+      "constant_baseline": false
+    }
+  },
+  "metric_status": {
+    "hrv": {
+      "status": "available",
+      "sample_size": 20,
+      "unit": "ms"
+    },
+    "rhr": {
+      "status": "available",
+      "sample_size": 20,
+      "unit": "bpm"
+    },
+    "respiratory_rate": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "breaths/min"
+    },
+    "sleep_hours": {
+      "status": "insufficient_data",
+      "sample_size": 0,
+      "unit": "hours"
+    },
+    "recovery_score": {
+      "status": "available",
+      "sample_size": 20,
+      "unit": "%"
+    }
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-16",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-03-26",
+      "end": "2026-04-14"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-13T23:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 19,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 20,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "baselines-3",
+    "limitations": [
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
+      "Descriptive personal distributions, not population norms or diagnosis.",
+      "Each baseline covers the days before today, like the norms of get_daily_metrics. While today has no value, the newest observation is one of those days and is compared with the others."
+    ]
+  },
+  "truncated": false,
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "disclaimer": "Statistical observation from your data, not medical advice."
+}

@@ -1,0 +1,117 @@
+{
+  "metric": "recovery",
+  "period": {
+    "start": "2026-04-02",
+    "end": "2026-04-15",
+    "days": 14
+  },
+  "status": "available",
+  "measured_days": 13,
+  "dates": [
+    "2026-04-02",
+    "2026-04-03",
+    "2026-04-04",
+    "2026-04-05",
+    "2026-04-06",
+    "2026-04-07",
+    "2026-04-08",
+    "2026-04-09",
+    "2026-04-10",
+    "2026-04-11",
+    "2026-04-12",
+    "2026-04-13",
+    "2026-04-14"
+  ],
+  "values": [
+    64,
+    71,
+    85,
+    47,
+    76,
+    67,
+    29,
+    90,
+    55,
+    82,
+    38,
+    64,
+    71
+  ],
+  "statistics": {
+    "mean": 64.53846153846153,
+    "median": 67,
+    "std_dev": 17.451538987085108,
+    "min": 29,
+    "max": 90
+  },
+  "trend": {
+    "direction": "stable",
+    "slope": -0.521978021978022,
+    "confidence": "low"
+  },
+  "anomalies": [
+    {
+      "date": "2026-04-08",
+      "value": 29,
+      "deviation_from_mean": 2.036408454564467
+    }
+  ],
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-02",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-04-02",
+      "end": "2026-04-14"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-13T23:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 16,
+        "records_used": 12,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 15,
+        "records_used": 13,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "trend-3",
+    "limitations": [
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
+      "A trend is told from 4 measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard."
+    ]
+  }
+}

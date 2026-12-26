@@ -177,6 +177,11 @@ const SCENARIOS: Record<string, Scenario> = {
       { tool: "get_daily_metrics", args: { days: 1 }, variant: "open-cycle" },
     ],
   },
+  // Without their sleeps the cycles are dated by their recoveries, in every tool alike.
+  "late-shift-sleep-outage": {
+    world: { ...lateShiftWorld(), outages: ["/v2/activity/sleep"] },
+    calls: analytics(),
+  },
   "steady-change": { world: steadyChangeWorld(), calls: [...analytics(), ...trends("30-days")] },
   "second-sleep": { world: secondSleepWorld(), calls: analytics() },
   "pending-scores": { world: pendingWorld(), calls: analytics() },

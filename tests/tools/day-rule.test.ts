@@ -15,6 +15,7 @@ import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
 import { getToday } from "../../src/tools/get-today.js";
 import { getTrend } from "../../src/tools/get-trend.js";
 import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
+import { mean } from "../../src/tools/stats-utils.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
   bandOffWorld,
@@ -81,6 +82,63 @@ describe("get_sleep_debt nights", () => {
       "2026-04-10",
       "2026-04-09",
     ]);
+  });
+});
+
+describe("the date of a cycle while its sleep cannot be read", () => {
+  /** One sleep of a late shift is read, though broken; the others are whole. */
+  function oneBrokenSleep(): WhoopWorld {
+    const world = lateShiftWorld();
+    world.sleeps[4]!.end = world.sleeps[4]!.start;
+    return world;
+  }
+
+  /** Late shifts whose recovery WHOOP wrote only when the band was synced two days later. */
+  function syncedLate(): WhoopWorld {
+    const world = { ...lateShiftWorld(), outages: ["/v2/activity/sleep"] };
+    world.recoveries[4]!.created_at = "2026-04-12T18:00:00.000Z";
+    return world;
+  }
+
+  it.each<[string, () => WhoopWorld]>([
+    ["regular nights", () => outageWorld("/v2/activity/sleep")],
+    ["late shift", () => ({ ...lateShiftWorld(), outages: ["/v2/activity/sleep"] })],
+    ["late shift, one sleep broken", oneBrokenSleep],
+    ["late shift, a recovery written late", syncedLate],
+  ])("is the same in every tool: %s", async (_, world) => {
+    const range = { start: "2026-04-06", days: 7 };
+    const calendar = await getCalendar(createFakeWhoop(world()), range);
+    const daily = await getDailyMetrics(createFakeWhoop(world()), range);
+    const week = await getWeeklySummary(createFakeWhoop(world()), { week_start: "2026-04-06" });
+    const { strain } = await comparePeriods(createFakeWhoop(world()), {
+      period_a_start: "2026-04-06",
+      period_a_end: "2026-04-12",
+      period_b_start: "2026-04-13",
+      period_b_end: "2026-04-14",
+    });
+
+    const strains = calendar.days.flatMap((day) => day.day_strain ?? []);
+    expect(strains.length).toBeGreaterThan(5);
+    for (const shown of calendar.days) {
+      const cycles = daily.days.filter((day) => day.date === shown.date);
+      if (shown.steps === null) expect(cycles, shown.date).toEqual([]);
+      else
+        expect(cycles, shown.date).toContainEqual(
+          expect.objectContaining({ steps: shown.steps, day_strain: shown.day_strain })
+        );
+    }
+    expect(week.strain.average_daily_strain).toBeCloseTo(mean(strains), 9);
+    expect(strain.period_a_avg).toBeCloseTo(mean(strains), 9);
+
+    for (const [metric, field] of [
+      ["steps", "steps"],
+      ["strain", "day_strain"],
+    ] as const) {
+      const trend = await getTrend(createFakeWhoop(world()), { metric, days: 10 });
+      const onDate = new Map(trend.dates.map((date, index) => [date, trend.values[index]]));
+      for (const day of calendar.days)
+        expect(onDate.get(day.date) ?? null, `${metric} ${day.date}`).toBe(day[field]);
+    }
   });
 });
 

@@ -1,0 +1,124 @@
+{
+  "period_a": {
+    "start": "2026-04-06",
+    "end": "2026-04-12",
+    "days": 7
+  },
+  "period_b": {
+    "start": "2026-04-13",
+    "end": "2026-04-15",
+    "days": 3
+  },
+  "recovery": {
+    "period_a_avg": 62.42857142857143,
+    "period_a_measured_days": 7,
+    "period_b_avg": 67.5,
+    "period_b_measured_days": 2,
+    "change_pct": 8.12356979405034,
+    "direction": "improved"
+  },
+  "sleep": {
+    "period_a_avg_hours": null,
+    "period_a_measured_days": 0,
+    "period_b_avg_hours": null,
+    "period_b_measured_days": 0,
+    "change_pct": null,
+    "direction": null
+  },
+  "strain": {
+    "period_a_avg": 10.975457142857142,
+    "period_a_measured_days": 7,
+    "period_b_avg": 8.0731,
+    "period_b_measured_days": 1,
+    "change_points": -2.9,
+    "direction": "decreased"
+  },
+  "warnings": [
+    "period_a_sleep: the WHOOP request failed, so its values are missing.",
+    "period_b_sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-06",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-04-06",
+      "end": "2026-04-14"
+    },
+    "sources": {
+      "period_a_cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-12T23:05:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-12T18:13:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 11,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-13T23:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 5,
+        "records_used": 1,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "period_b_sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 4,
+        "records_used": 2,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "compare-periods-2",
+    "limitations": [
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not."
+    ]
+  }
+}

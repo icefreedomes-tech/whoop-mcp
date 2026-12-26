@@ -629,6 +629,37 @@ describe("requests", () => {
     ]);
   });
 
+  it("ask for recoveries unasked only to date the cycles whose sleep is unknown", async () => {
+    const asked = async (world: WhoopWorld): Promise<[string[], DayHistory]> => {
+      const paths: string[] = [];
+      const whoop = createFakeWhoop(world);
+      const client: WhoopClient = {
+        get: <T>(path: string): Promise<T> => {
+          paths.push(path.split("?")[0]!);
+          return whoop.get<T>(path);
+        },
+      };
+      const loaded = await loadDayHistory(
+        client,
+        { rangeFor: (localNow) => lastDays(localNow, 3) },
+        GOLDEN_NOW
+      );
+      return [paths, loaded];
+    };
+
+    const [whole] = await asked(lateShiftWorld());
+    const [partial, loaded] = await asked({
+      ...lateShiftWorld(),
+      outages: ["/v2/activity/sleep"],
+    });
+
+    expect(whole).not.toContain("/v2/recovery");
+    expect(partial.filter((path) => path === "/v2/recovery")).toHaveLength(1);
+    expect(daysInRange(loaded).map(({ date }) => date)).toEqual(["2026-04-14", "2026-04-13"]);
+    // Nobody asked for them, so they are neither shown nor counted.
+    expect(Object.keys(loaded.sources)).toEqual(["cycle", "sleep"]);
+  });
+
   it("do not ask where the person is for a period that means the same days everywhere", async () => {
     const range = { start: "2026-03-02", end: "2026-03-08" };
 
