@@ -191,7 +191,7 @@ describe("token keeper", () => {
 
     it.each([
       new WhoopNetworkError(new TypeError("fetch failed")),
-      new WhoopTokenError("503", "unavailable"),
+      new WhoopTokenError("429", "unavailable"),
       new WhoopTokenError("bad client", "misconfigured"),
     ])("may be sent again after %s", async (error) => {
       const disk = createTokenDisk(tokens("old"));

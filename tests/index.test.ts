@@ -288,7 +288,7 @@ describe("main() entry point", () => {
 
     it.each([
       new WhoopNetworkError(new TypeError("fetch failed")),
-      new WhoopTokenError("Token refresh failed (503)", "unavailable"),
+      new WhoopTokenError("Token refresh failed (429)", "unavailable"),
       new WhoopTokenError("No tokens.lock can be made", "blocked"),
     ])("starts with the last known token after %s", async (outage) => {
       setupHappyPath();

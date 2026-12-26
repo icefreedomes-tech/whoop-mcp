@@ -31,7 +31,7 @@ This is a personal open-source project. Reports are read and answered as soon as
 - The log names the tool, the endpoint and the kind of failure, never arguments, dates, record IDs or measurements. It masks tokens, passwords, codes and e-mail addresses in their usual forms; a secret in a text without a name cannot be recognised.
 - Connections of remote agents are kept in `connections.json` beside the WHOOP tokens, without any token in it.
 - Access tokens are renewed at the start when less than 60 seconds are left, and whenever WHOOP refuses one. Processes that share the sign-in, such as the servers of several clients on one computer, do it one at a time, behind `tokens.lock` in the same directory; it holds no token. A process that runs keeps its lock, and without a lock nothing is sent.
-- A refresh token is sent to WHOOP once. `tokens.sent` holds a digest of it from before the request until its outcome is known. When the answer is lost, a new sign-in is needed. New tokens never replace those that another process has stored meanwhile.
+- A refresh token is sent to WHOOP once. `tokens.sent` holds a digest of it from before the request until its outcome is known. When the answer is lost or is a server error (5xx), a new sign-in is needed. The same token is sent again only if the request never left or was refused (4xx) for another reason than the token itself, such as too many requests or a wrong client secret. New tokens never replace those that another process has stored meanwhile.
 - Of what WHOOP answers to a sign-in or a renewal only the status and the standard OAuth error name reach a log or an error message, never its free text.
 
 ### OAuth Flow

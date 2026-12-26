@@ -16,11 +16,14 @@ const STORED = { refresh_token: "refresh-1", token_type: "Bearer" };
 function whoop(processes: number): {
   server: Server;
   asked: string[];
-  /** `hold`: hear a request and never answer; `elsewhere`: the address given to a process. */
-  answer: { hold: boolean; elsewhere?: string };
+  /**
+   * `hold`: hear a request and never answer; `gateway`: the status that comes in
+   * place of the answer; `elsewhere`: the address given to a process.
+   */
+  answer: { hold: boolean; gateway?: number; elsewhere?: string };
 } {
   const asked: string[] = [];
-  const answer: { hold: boolean; elsewhere?: string } = { hold: false };
+  const answer: { hold: boolean; gateway?: number; elsewhere?: string } = { hold: false };
   const waiting: ServerResponse[] = [];
   const server = createServer((req, res) => {
     if (req.url === "/start") {
@@ -36,6 +39,7 @@ function whoop(processes: number): {
       const used = asked.includes(token);
       asked.push(token);
       if (answer.hold) return;
+      if (answer.gateway) return void res.writeHead(answer.gateway).end("<html></html>");
       const next = asked.length + 1;
       const reply = used
         ? { error: "invalid_grant", error_description: "used before" }
@@ -123,6 +127,20 @@ describe("processes that share the WHOOP tokens", { timeout: 30_000 }, () => {
       expect(await start(address).said, `${next}`).toMatch(/^failed: .*new authorization/);
     }
     expect(endpoint.asked).toEqual(["refresh-1"]);
+    expect(await loadTokens(directory)).toMatchObject({ refresh_token: "refresh-1" });
+  });
+
+  // The endpoint has taken the token, and a gateway answers in its place.
+  it.each([500, 502, 503])("send a refresh token once although a %i came back", async (status) => {
+    const endpoint = whoop(2);
+    const address = await listen(endpoint);
+    endpoint.answer.gateway = status;
+
+    const said = await Promise.all([1, 2].map(() => start(address).said));
+
+    expect(endpoint.asked).toEqual(["refresh-1"]);
+    for (const one of said) expect(one).toMatch(/^failed: .*new authorization is needed/);
+    expect((await readdir(directory)).sort()).toEqual(["tokens.json", "tokens.sent"]);
     expect(await loadTokens(directory)).toMatchObject({ refresh_token: "refresh-1" });
   });
 

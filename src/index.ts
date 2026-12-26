@@ -55,9 +55,10 @@ import { realpathSync } from "node:fs";
 // ---------------------------------------------------------------------------
 
 /**
- * The access token to start with. While none can be had, as when WHOOP is down,
- * that is the last known one, even if it has expired: the server then answers its
- * clients with the reason, and the first call after that refreshes the token.
+ * The access token to start with. While none can be had, as when WHOOP is out
+ * of reach, that is the last known one, even if it has expired: the server then
+ * answers its clients with the reason, and the first call after that refreshes
+ * the token.
  */
 async function firstAccessToken(
   config: OAuthConfig,

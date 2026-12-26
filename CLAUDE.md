@@ -32,7 +32,7 @@ A change counts only once it is written. Only MCP_AUTH_TOKEN opens `/connections
 A refresh token used twice ends its connection. A connector token without a connection opens nothing.
 `/mcp` answers 403 to an Origin that `src/transport/origins.ts` does not accept; none is fine.
 WHOOP tokens: only `invalid_grant` and an unknown outcome ask for a new sign-in. A refresh token is sent once:
-`tokens.sent` holds its digest until the outcome is known. No lock, no request; a running holder keeps `tokens.lock`.
+`tokens.sent` holds its digest until the outcome is known, and no 5xx tells it. No lock, no request; a running holder keeps `tokens.lock`.
 Every write goes through `src/auth/token-keeper.ts` and never replaces tokens that another process stored meanwhile.
 
 ## Commands
