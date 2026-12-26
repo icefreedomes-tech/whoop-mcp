@@ -11,7 +11,7 @@ import type { OAuthTokens } from "./token-store.js";
 import { isTokenExpired, openTokenFiles } from "./token-store.js";
 import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
 import { TOKEN_TIMEOUT_MS } from "./token-lock.js";
-import { callbackPort, startCallbackServer } from "./callback-server.js";
+import { callbackHost, callbackPort, startCallbackServer } from "./callback-server.js";
 import {
   WHOOP_AUTH_URL,
   WHOOP_TOKEN_URL,
@@ -361,8 +361,10 @@ async function performOAuthFlow(config: OAuthConfig, keeper: TokenKeeper): Promi
   const pkce = generatePkcePair();
 
   // Start the callback server before opening the browser
+  const redirectUri = config.redirectUri ?? WHOOP_REDIRECT_URI;
   const callbackHandle = startCallbackServer({
-    port: callbackPort(config.redirectUri ?? WHOOP_REDIRECT_URI),
+    port: callbackPort(redirectUri),
+    host: callbackHost(redirectUri),
     expectedState: state,
   });
 

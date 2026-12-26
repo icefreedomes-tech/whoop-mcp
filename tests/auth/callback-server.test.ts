@@ -6,7 +6,7 @@
 
 import http from "node:http";
 import { describe, it, expect, vi } from "vitest";
-import { callbackPort, startCallbackServer } from "../../src/auth/callback-server.js";
+import { callbackHost, callbackPort, startCallbackServer } from "../../src/auth/callback-server.js";
 
 describe("callbackPort", () => {
   const hosted = "https://whoop.example/callback";
@@ -30,6 +30,28 @@ describe("callbackPort", () => {
       expect(() => callbackPort(redirectUri, {})).toThrow(/WHOOP_REDIRECT_URI/);
     }
   );
+});
+
+describe("callbackHost", () => {
+  it.each([
+    ["http://localhost:3000/callback", {}, "127.0.0.1"],
+    ["http://127.0.0.1:3467/callback", {}, "127.0.0.1"],
+    ["http://[::1]:3467/callback", {}, "::1"],
+    ["https://whoop.example/callback", {}, "127.0.0.1"],
+    ["http://[::1]:3467/callback", { CALLBACK_HOST: "0.0.0.0" }, "0.0.0.0"],
+    ["http://localhost:3000/callback", { CALLBACK_HOST: "" }, "127.0.0.1"],
+  ])("for %s with %j is %s", (redirectUri, env, host) => {
+    expect(callbackHost(redirectUri, env)).toBe(host);
+  });
+
+  it("is where the browser finds the server of an IPv6 address", async () => {
+    const host = callbackHost("http://[::1]:3467/callback", {});
+    const handle = startCallbackServer({ port: 0, host, expectedState: "s", timeoutMs: 5_000 });
+    await vi.waitFor(() => expect(handle.port).not.toBe(0));
+    const response = await fetch(`http://[::1]:${handle.port}/callback?code=c&state=s`);
+    expect(response.ok).toBe(true);
+    await expect(handle.result).resolves.toEqual({ code: "c", state: "s" });
+  });
 });
 
 describe("startCallbackServer", () => {
