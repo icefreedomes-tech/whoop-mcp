@@ -1,0 +1,97 @@
+{
+  "period_a": {
+    "start": "2026-03-30",
+    "end": "2026-04-05",
+    "days": 7
+  },
+  "period_b": {
+    "start": "2026-04-06",
+    "end": "2026-04-12",
+    "days": 7
+  },
+  "recovery": {
+    "period_a_avg": 69.28571428571429,
+    "period_a_measured_days": 7,
+    "period_b_avg": 63.714285714285715,
+    "period_b_measured_days": 7,
+    "change_pct": -8.041237113402069,
+    "direction": "declined"
+  },
+  "sleep": {
+    "period_a_avg_hours": 6.992857142857142,
+    "period_a_measured_days": 7,
+    "period_b_avg_hours": 7.098571428571428,
+    "period_b_measured_days": 7,
+    "change_pct": 1.5117466802860084,
+    "direction": "unchanged"
+  },
+  "strain": {
+    "period_a_avg": 10.61602857142857,
+    "period_a_measured_days": 7,
+    "period_b_avg": 10.487442857142858,
+    "period_b_measured_days": 7,
+    "change_points": -0.13,
+    "direction": "decreased"
+  },
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-03-30",
+      "end": "2026-04-12"
+    },
+    "method_version": "compare-periods-2",
+    "limitations": [
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
+      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, and answers for overlapping periods can be compared."
+    ],
+    "sources": {
+      "period_a_cycle": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_sleep": {
+        "status": "available",
+        "records_fetched": 13,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_a_recovery": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_cycle": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_sleep": {
+        "status": "available",
+        "records_fetched": 14,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "period_b_recovery": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
+  }
+}

@@ -12,10 +12,10 @@
   "recovery": {
     "period_a_avg": 63.714285714285715,
     "period_a_measured_days": 7,
-    "period_b_avg": 57.666666666666664,
+    "period_b_avg": null,
     "period_b_measured_days": 3,
-    "change_pct": -9.49177877428999,
-    "direction": "declined"
+    "change_pct": null,
+    "direction": null
   },
   "sleep": {
     "period_a_avg_hours": null,
@@ -28,10 +28,10 @@
   "strain": {
     "period_a_avg": 10.487442857142858,
     "period_a_measured_days": 7,
-    "period_b_avg": 11.3675,
+    "period_b_avg": null,
     "period_b_measured_days": 2,
-    "change_points": 0.88,
-    "direction": "increased"
+    "change_points": null,
+    "direction": null
   },
   "warnings": [
     "period_a_sleep: the WHOOP request failed, so its values are missing.",
@@ -50,7 +50,8 @@
       "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
       "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
       "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
-      "Records fetched include the days around the period; records used and exclusions do not."
+      "Records fetched include the days around the period; records used and exclusions do not.",
+      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, and answers for overlapping periods can be compared."
     ],
     "sources": {
       "period_a_cycle": {

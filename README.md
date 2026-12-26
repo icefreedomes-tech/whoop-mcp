@@ -172,7 +172,7 @@ MCP Inspector installation and UI are separate from this project.
 
 Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements.
 
-Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts.
+Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. In this mode a figure that rests on fewer than four measured days, nights or scored workouts is null. That reduces what is shown; it is not anonymity: the highest and lowest values are still values of one day, and somebody who asks about overlapping periods can work out more than either answer tells.
 
 ## Cloud deployment
 

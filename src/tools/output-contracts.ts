@@ -5,6 +5,13 @@ import {
   sleepRecordSchema,
   workoutRecordSchema,
 } from "../api/record-schemas.js";
+import {
+  AGGREGATE_RULE,
+  withholdComparison,
+  withholdSleepDebt,
+  withholdTrend,
+  withholdWeek,
+} from "./aggregate-minimum.js";
 import { dataQualitySchema, periodSchema } from "./analytics-utils.js";
 import { comparisonOutputSchema } from "./compare-periods.js";
 import { baselinesOutputSchema } from "./get-baselines.js";
@@ -79,15 +86,21 @@ const aggregateQuality = dataQualitySchema.omit({ sources: true, observed_period
     })
   ),
 });
+const aggregateWeek = weeklySummaryOutputSchema.extend({
+  workouts: weeklySummaryOutputSchema.shape.workouts.omit({ sport_breakdown: true }),
+  data_quality: aggregateQuality,
+});
+const aggregateComparison = comparisonOutputSchema.extend({ data_quality: aggregateQuality });
+const aggregateTrend = trendOutputSchema
+  .omit({ dates: true, values: true, anomalies: true })
+  .extend({ data_quality: aggregateQuality });
+const aggregateSleepDebt = sleepDebtOutputSchema
+  .omit({ nights: true, standing_debt_hours: true, standing_debt_date: true, summary: true })
+  .extend({ data_quality: aggregateQuality });
 export const aggregateOutputSchemas: Record<string, z.ZodObject> = {
-  get_weekly_summary: weeklySummaryOutputSchema.extend({
-    workouts: weeklySummaryOutputSchema.shape.workouts.omit({ sport_breakdown: true }),
-    data_quality: aggregateQuality,
-  }),
-  compare_periods: comparisonOutputSchema.extend({ data_quality: aggregateQuality }),
-  get_trend: trendOutputSchema
-    .omit({ dates: true, values: true, anomalies: true })
-    .extend({ data_quality: aggregateQuality }),
+  get_weekly_summary: aggregateWeek,
+  compare_periods: aggregateComparison,
+  get_trend: aggregateTrend,
   get_baselines: baselinesOutputSchema.extend({
     metrics: z.record(
       z.enum(["hrv", "rhr", "respiratory_rate", "sleep_hours", "recovery_score"]),
@@ -95,13 +108,23 @@ export const aggregateOutputSchemas: Record<string, z.ZodObject> = {
     ),
     data_quality: aggregateQuality,
   }),
-  get_sleep_debt: sleepDebtOutputSchema
-    .omit({ nights: true, standing_debt_hours: true, standing_debt_date: true, summary: true })
-    .extend({ data_quality: aggregateQuality }),
+  get_sleep_debt: aggregateSleepDebt,
 };
 
-export function projectAggregateDates(data: Record<string, unknown>): Record<string, unknown> {
-  const projected = { ...data };
+/** What each tool holds back; get_baselines asks for fourteen days by itself. */
+const WITHHOLD: Record<string, (answer: unknown) => Record<string, unknown>> = {
+  get_weekly_summary: (answer) => withholdWeek(aggregateWeek.parse(answer)),
+  compare_periods: (answer) => withholdComparison(aggregateComparison.parse(answer)),
+  get_trend: (answer) => withholdTrend(aggregateTrend.parse(answer)),
+  get_sleep_debt: (answer) => withholdSleepDebt(aggregateSleepDebt.parse(answer)),
+};
+
+/** An answer that fits its aggregate contract, cut down to what the mode may tell. */
+export function projectAggregate(
+  tool: string,
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  const projected = { ...(WITHHOLD[tool]?.(data) ?? data) };
   for (const key of ["period", "period_a", "period_b"]) {
     if (projected[key]) {
       const periodValue = periodSchema.passthrough().parse(projected[key]);
@@ -119,6 +142,7 @@ export function projectAggregateDates(data: Record<string, unknown>): Record<str
     const quality = aggregateQuality.parse(projected.data_quality);
     projected.data_quality = {
       ...quality,
+      limitations: [...quality.limitations, AGGREGATE_RULE],
       requested_period: {
         start: quality.requested_period.start.slice(0, 10),
         end: quality.requested_period.end.slice(0, 10),

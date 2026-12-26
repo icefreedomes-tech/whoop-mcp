@@ -133,7 +133,18 @@ const REGULAR_VARIANTS: Call[] = [
 /** The five tools of aggregate mode, which answers without daily values. */
 const AGGREGATE: Call[] = [
   { tool: "get_weekly_summary" },
+  { tool: "get_weekly_summary", variant: "last-week", args: { week_start: "last week" } },
   { tool: "compare_periods", args: LAST_WEEK_AND_THIS_WEEK },
+  {
+    tool: "compare_periods",
+    variant: "whole-weeks",
+    args: {
+      period_a_start: "2026-03-30",
+      period_a_end: "2026-04-05",
+      period_b_start: "2026-04-06",
+      period_b_end: "2026-04-12",
+    },
+  },
   { tool: "get_trend", args: { metric: "recovery" } },
   { tool: "get_baselines" },
   { tool: "get_sleep_debt" },

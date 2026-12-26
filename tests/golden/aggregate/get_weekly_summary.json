@@ -2,30 +2,30 @@
   "week_start": "2026-04-13",
   "week_end": "2026-04-19",
   "recovery": {
-    "average_score": 57.666666666666664,
-    "min_score": 38,
-    "max_score": 71,
-    "average_hrv": 50.74439999999999,
-    "average_rhr": 54,
+    "average_score": null,
+    "min_score": null,
+    "max_score": null,
+    "average_hrv": null,
+    "average_rhr": null,
     "trend": null
   },
   "sleep": {
-    "average_duration_hours": 6.94,
-    "average_time_in_bed_hours": 7.583333333333333,
-    "average_performance_pct": 76.66666666666667,
-    "average_efficiency_pct": 91.51386666666667
+    "average_duration_hours": null,
+    "average_time_in_bed_hours": null,
+    "average_performance_pct": null,
+    "average_efficiency_pct": null
   },
   "workouts": {
     "count": 2,
     "scored_count": 2,
-    "average_strain": 6.6857,
-    "max_strain": 8.4163,
-    "total_calories_kj": 2160.75,
+    "average_strain": null,
+    "max_strain": null,
+    "total_calories_kj": null,
     "totals_complete": true
   },
   "strain": {
-    "average_daily_strain": 11.3675,
-    "max_daily_strain": 14.6619
+    "average_daily_strain": null,
+    "max_daily_strain": null
   },
   "measured_days": {
     "recovery": 3,
@@ -51,7 +51,8 @@
       "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
       "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
       "Records fetched include the days around the period; records used and exclusions do not.",
-      "A trend is told from 4 measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard."
+      "A trend is told from 4 measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard.",
+      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, and answers for overlapping periods can be compared."
     ],
     "sources": {
       "cycle": {

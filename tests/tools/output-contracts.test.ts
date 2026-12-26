@@ -9,7 +9,7 @@ import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
 import {
   aggregateOutputSchemas,
   outputSchemas,
-  projectAggregateDates,
+  projectAggregate,
 } from "../../src/tools/output-contracts.js";
 import { cycleFixture, recoveryFixture, sleepFixture } from "../helpers/analytics-fixtures.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
@@ -182,7 +182,7 @@ describe("aggregate mode notes", () => {
   async function notesOf(tool: string, world: WhoopWorld): Promise<string[]> {
     const answer = await CALLS[tool]!(createFakeWhoop(world));
     const parsed = aggregateOutputSchemas[tool]!.parse(answer);
-    const { data_quality } = projectAggregateDates(parsed) as {
+    const { data_quality } = projectAggregate(tool, parsed) as {
       data_quality: { limitations: string[] };
     };
     return data_quality.limitations;
