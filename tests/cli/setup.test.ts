@@ -16,7 +16,9 @@ import {
   generateCopilotCommand,
   mergeClaudeDesktopConfig,
 } from "../../src/cli/config-generators.js";
-import { parseSetupArgs, runSetup } from "../../src/cli/setup.js";
+import { parseSetupArgs, runSetup, type SetupOptions } from "../../src/cli/setup.js";
+
+const noTokens = async (): Promise<null> => null;
 
 // ---------------------------------------------------------------------------
 // config-generators
@@ -454,7 +456,7 @@ describe("runSetup — non-interactive", () => {
         client: "claude-code",
         verify: true,
       },
-      { io, fs: fake.fs, authenticate, fetchProfile }
+      { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
     );
 
     expect(authenticate).toHaveBeenCalledWith({
@@ -464,6 +466,46 @@ describe("runSetup — non-interactive", () => {
     expect(fetchProfile).toHaveBeenCalledWith("access-token-abc");
     expect(output()).toContain("Verifying credentials");
     expect(output()).toContain("Profile OK");
+  });
+
+  const verifyCodex = { clientId: "id", clientSecret: "secret", client: "codex", verify: true };
+  const savedTokens = {
+    access_token: "saved-token",
+    refresh_token: "saved-refresh",
+    expires_at: Date.parse("2026-01-01T10:00:00Z"),
+    token_type: "bearer",
+  };
+  it.each([
+    ["a saved sign-in answered", savedTokens, "saved-token", false],
+    ["the saved sign-in was renewed", savedTokens, "renewed-token", true],
+    ["there was a new sign-in", null, "first-token", true],
+  ])("--verify when %s", async (_what, saved, accessToken, checked) => {
+    const { io, output } = makeIo();
+    await runSetup(verifyCodex as SetupOptions, {
+      io,
+      authenticate: async () => accessToken,
+      fetchProfile: async () => ({ user_id: 42 }),
+      loadTokens: async () => saved,
+    });
+    expect(output().includes("client ID and secret accepted by WHOOP")).toBe(checked);
+    expect(output().includes("client ID and secret were not checked")).toBe(!checked);
+    expect(output().includes("after 2026-01-01T10:00:00.000Z")).toBe(!checked);
+    expect(output()).not.toMatch(/saved-token|saved-refresh/);
+  });
+
+  it("--verify signs in at the redirect URI of the environment", async () => {
+    vi.stubEnv("WHOOP_REDIRECT_URI", "http://localhost:4567/callback");
+    const authenticate = vi.fn(async () => "token");
+    await runSetup(verifyCodex as SetupOptions, {
+      io: makeIo().io,
+      authenticate,
+      fetchProfile: async () => ({}),
+      loadTokens: noTokens,
+    });
+    vi.unstubAllEnvs();
+    expect(authenticate.mock.calls).toEqual([
+      [{ clientId: "id", clientSecret: "secret", redirectUri: "http://localhost:4567/callback" }],
+    ]);
   });
 
   it("falls back to WHOOP_CLIENT_ID/SECRET env vars when flags are absent", async () => {
@@ -476,7 +518,7 @@ describe("runSetup — non-interactive", () => {
 
     await runSetup(
       { client: "claude-code", verify: true },
-      { io, fs: fake.fs, authenticate, fetchProfile }
+      { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
     );
 
     expect(authenticate).toHaveBeenCalledWith({
@@ -505,7 +547,7 @@ describe("runSetup — non-interactive", () => {
 
     await runSetup(
       { client: "claude-desktop", configPath: "/fake/config.json", verify: true },
-      { io, fs: fake.fs, authenticate, fetchProfile }
+      { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
     );
 
     // Existing config is unchanged
@@ -540,7 +582,7 @@ describe("runSetup — non-interactive", () => {
 
     await runSetup(
       { client: "claude-desktop", configPath: "/fake/config.json" },
-      { io, fs: fake.fs, authenticate, fetchProfile }
+      { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
     );
 
     expect(fake.files.get("/fake/config.json")).toBe(existingConfig);
@@ -600,7 +642,7 @@ describe("runSetup — non-interactive", () => {
           client: "claude-code",
           verify: true,
         },
-        { io, fs: fake.fs, authenticate, fetchProfile }
+        { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
       )
     ).rejects.toThrow(/Verification failed during OAuth.*invalid_grant/);
 
@@ -623,7 +665,7 @@ describe("runSetup — non-interactive", () => {
           client: "claude-code",
           verify: true,
         },
-        { io, fs: fake.fs, authenticate, fetchProfile }
+        { io, fs: fake.fs, authenticate, fetchProfile, loadTokens: noTokens }
       )
     ).rejects.toThrow(/Verification failed fetching profile.*401/);
   });

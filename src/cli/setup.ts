@@ -3,8 +3,8 @@
  *
  * Walks a user through:
  *   1. WHOOP OAuth credential entry (prompted, secrets masked)
- *   2. (optional) `--verify` runs the full OAuth flow + a profile fetch
- *      to prove credentials and refresh tokens both work
+ *   2. (optional) `--verify` signs in to WHOOP, or uses the saved sign-in,
+ *      and fetches the profile. It says whether WHOOP saw the credentials
  *   3. Generates client configuration:
  *        - claude-desktop: merges a `whoop` entry into the existing config
  *          file (creates `.bak` first; restores on failure)
@@ -227,6 +227,8 @@ async function promptSecret(io: PromptIO, question: string): Promise<string> {
 export interface RunSetupDeps {
   readonly io?: PromptIO;
   readonly authenticate?: (config: OAuthConfig) => Promise<string>;
+  /** The sign-in saved before; `--verify` never deletes it. */
+  readonly loadTokens?: typeof loadTokens;
   /** Fetch the profile after authenticate() to prove the access token works. */
   readonly fetchProfile?: (accessToken: string) => Promise<unknown>;
   readonly fs?: {
@@ -240,6 +242,7 @@ export interface RunSetupDeps {
 const DEFAULT_DEPS: Required<Omit<RunSetupDeps, "io">> & { io: PromptIO } = {
   io: { input: process.stdin, output: process.stdout },
   authenticate,
+  loadTokens,
   fetchProfile: defaultFetchProfile,
   fs: {
     readFile: (p, enc) => fs.readFile(p, enc),
@@ -314,8 +317,8 @@ export async function runSetup(options: SetupOptions = {}, deps: RunSetupDeps = 
     process.env.WHOOP_CLIENT_ID = existingCreds.clientId;
     process.env.WHOOP_CLIENT_SECRET = existingCreds.clientSecret;
     if (options.verify) {
-      await verifyCredentials(existingCreds, merged, out);
-      out.write("Existing config verified — no changes made.\n");
+      const checked = await verifyCredentials(existingCreds, merged, out);
+      out.write(checked ? "Existing config verified: no changes made.\n" : "No changes made.\n");
     } else {
       out.write("Re-run with --verify to confirm credentials work.\n");
     }
@@ -412,21 +415,32 @@ async function readExistingWhoopCreds(
   return { clientId, clientSecret };
 }
 
+/**
+ * Connect to WHOOP and fetch the profile. True if WHOOP saw the credentials:
+ * it does for a new or a renewed sign-in, while a saved one that has not run
+ * out yet answers whatever client ID and secret were entered.
+ */
 async function verifyCredentials(
   creds: { clientId: string; clientSecret: string },
   deps: Required<Omit<RunSetupDeps, "io">> & { io: PromptIO },
   out: NodeJS.WritableStream
-): Promise<void> {
+): Promise<boolean> {
   out.write("\nVerifying credentials with WHOOP...\n");
+  const saved = await deps.loadTokens();
   let accessToken: string;
   try {
-    accessToken = await deps.authenticate(creds);
+    accessToken = await deps.authenticate({
+      ...creds,
+      redirectUri: process.env.WHOOP_REDIRECT_URI,
+    });
   } catch (err) {
     throw new Error(
       `Verification failed during OAuth: ${err instanceof Error ? err.message : String(err)}`
     );
   }
-  out.write("OAuth flow complete. Fetching profile...\n");
+  const checked = accessToken !== saved?.access_token;
+  out.write(checked ? "Signed in: client ID and secret accepted by WHOOP.\n" : "");
+  out.write("Fetching profile...\n");
   try {
     const profile = await deps.fetchProfile(accessToken);
     out.write(`Profile OK: ${JSON.stringify(profile)}\n\n`);
@@ -435,6 +449,14 @@ async function verifyCredentials(
       `Verification failed fetching profile: ${err instanceof Error ? err.message : String(err)}`
     );
   }
+  if (saved && !checked) {
+    out.write(
+      "The connection works with the sign-in saved on this computer, so the client ID and secret " +
+        "were not checked. WHOOP checks them when that sign-in is renewed: run setup --verify " +
+        `again after ${new Date(saved.expires_at).toISOString()}. Do not delete the saved sign-in.\n\n`
+    );
+  }
+  return checked;
 }
 
 async function writeClaudeDesktopConfig(
