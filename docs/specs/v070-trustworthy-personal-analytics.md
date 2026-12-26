@@ -41,6 +41,11 @@ the [changelog](../../CHANGELOG.md) says why.
 - A date or an expression as the `end` of a collection is sent as the first moment of the next
   day, because WHOOP leaves out the moment given. A time is sent as given. `compare_periods`
   counts a time for its date as written, and an end at exactly midnight for the day before.
+- Today is told by the offset of the newest record WHOOP holds, however old it is, in every tool.
+  An offset is what WHOOP recorded, not a time zone: when the clocks change while nothing is
+  synchronised, today follows the old offset until a new record comes.
+- A day is judged against its norm at two decimals, as the bounds are told. In `get_trend` a value
+  exactly two deviations from the mean is no anomaly. A value that repeats has no deviation.
 - An interval that ends no later than it starts, a recovery from the future and a version of a
   record written in the future are left out and counted in `data_quality`.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or

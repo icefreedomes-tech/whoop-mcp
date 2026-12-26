@@ -135,6 +135,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A cycle whose sleep cannot be read has one date in every tool. `get_trend` of strain and steps did not read the recovery that dates such a cycle, so after a day of sleep it could stand a day later than in `get_calendar`.
 - `get_daily_metrics` counts the workouts of `current_cycle` in `data_quality`. They were shown, and the source was called missing.
 - `get_today` gives every night the date that it has in the other tools. After a journey west across the date line it told the night of tomorrow's date as today's, while `get_calendar` showed the one before.
+- `get_daily_metrics` compares a day with its norm at the two decimals at which the norm is told. It compared the exact value with rounded bounds, so an HRV of 58.4021 that was the same every day was called high each time, and any value within a rounding step of a bound could be.
+- A value that repeats has itself as its mean, no deviation and no slope. The sum of many equal decimals is off by a rounding error, so `get_baselines` said `constant_baseline: false` with a deviation of 0.00000000000001.
+- `get_trend` no longer names a value an anomaly that lies exactly two deviations from the mean. Among five measured days with four equal ones the fifth always does, and a rounding error decided.
+- Every tool tells the same today after days without a synchronisation. When the days that were read held no record, today fell back to UTC: far from Greenwich a table or an average ended a day early, and `get_calendar`, `get_weekly_summary` and `compare_periods` refused the local today as a day that has not come. A day that is named and has begun only in some places is now told by the latest record of any kind, workouts included.
 
 ## [0.7.0] - 2026-09-10
 
