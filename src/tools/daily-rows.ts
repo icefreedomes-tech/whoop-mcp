@@ -40,8 +40,10 @@ export interface RecordSources {
 }
 
 export interface CycleDay {
-  /** Local YYYY-MM-DD you woke up in this cycle; an estimate while `sleep` is undefined. */
+  /** Local YYYY-MM-DD you woke up in this cycle. */
   date: string;
+  /** Whether that day is only the likely one, because the sleep is unknown. */
+  dateEstimated: boolean;
   cycleId: number;
   /** Undefined when only the cycle's sleep could be read. */
   cycle: CycleRecord | undefined;
@@ -70,16 +72,21 @@ function duration(record: { start: string; end: string }): number {
 /**
  * Local day a cycle covers when its sleep is unknown. A cycle starts at
  * bedtime, so twelve hours later usually falls in the day you woke up. A
- * recovery is written once the sleep is over, so its day is the latest possible.
+ * recovery is written once the sleep is over, so its day is the latest possible,
+ * and beyond doubt when the cycle began on it.
  */
-function estimatedDay(
+function dayWithoutSleep(
   cycle: { start: string; timezone_offset: string },
   recovery: RecoveryRecord | undefined
-): string {
+): Pick<CycleDay, "date" | "dateEstimated"> {
   const later = new Date(Date.parse(cycle.start) + 12 * HOUR_MS).toISOString();
   const covered = localDay(later, cycle.timezone_offset);
-  const written = recovery && localDay(recovery.created_at, cycle.timezone_offset);
-  return written !== undefined && written < covered ? written : covered;
+  if (!recovery) return { date: covered, dateEstimated: true };
+  const written = localDay(recovery.created_at, cycle.timezone_offset);
+  return {
+    date: written < covered ? written : covered,
+    dateEstimated: written !== localDay(cycle.start, cycle.timezone_offset),
+  };
 }
 
 /**
@@ -224,7 +231,9 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
     const recovery = linked ? candidate : undefined;
     days.push({
       start: Date.parse(opened.start),
-      date: sleep ? localDay(sleep.end, sleep.timezone_offset) : estimatedDay(opened, recovery),
+      ...(sleep
+        ? { date: localDay(sleep.end, sleep.timezone_offset), dateEstimated: false }
+        : dayWithoutSleep(opened, recovery)),
       cycleId,
       cycle,
       sleep,

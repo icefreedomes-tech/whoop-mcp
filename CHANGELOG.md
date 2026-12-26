@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Errors and logs name the OAuth error of WHOOP by its standard name only. The free text of the answer was repeated in both.
 - A redirect URI at `[::1]` gets its answer. The server that waits for it listened at `127.0.0.1` only.
 - The token directory gets `0700` also when it was there before, such as a mounted volume.
-- A night whose sleep cannot be read is dated by the time its recovery was written, and `get_today` calls that day an estimate. Twelve hours after the start of a cycle could be the next day.
+- A night whose sleep cannot be read is dated by the time its recovery was written; twelve hours after the start of a cycle could be the next day. While that day is only an estimate, `get_today` gives the recovery in `last_recorded_night` with `date_estimated: true`, not as today's.
 - Every tool tells today by the same records, counts a record that came in two versions once, and leaves out records and ends of cycles from the future.
 - A longer sleep that WHOOP cannot score no longer hides the scored one of that night. One that still waits for its score does: a part must not pass for the night.
 - `get_today` keeps the last workout when no cycle can be shown.
@@ -130,6 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A sleep, workout or cycle that ends no later than it starts is left out and counted as invalid. A recovery from the future, and a version of a record written in the future, are left out and counted as well.
 - A cycle whose sleep cannot be read has one date in every tool. `get_trend` of strain and steps did not read the recovery that dates such a cycle, so after a day of sleep it could stand a day later than in `get_calendar`.
 - `get_daily_metrics` counts the workouts of `current_cycle` in `data_quality`. They were shown, and the source was called missing.
+- `get_today` gives every night the date that it has in the other tools. After a journey west across the date line it told the night of tomorrow's date as today's, while `get_calendar` showed the one before.
 
 ## [0.7.0] - 2026-09-10
 

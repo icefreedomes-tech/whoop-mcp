@@ -1,22 +1,29 @@
 {
   "timestamp": "2026-04-15T13:00:00.000Z",
   "date": "2026-04-15",
-  "recovery": {
-    "score": 71,
-    "hrv_rmssd_milli": 58.4021,
-    "resting_heart_rate": 51,
-    "spo2_pct": 96.125,
-    "skin_temp_celsius": 33.4125
-  },
+  "recovery": null,
   "sleep": null,
-  "last_recorded_night": null,
+  "last_recorded_night": {
+    "date": "2026-04-15",
+    "date_estimated": true,
+    "recovery_status": "available",
+    "recovery": {
+      "score": 71,
+      "hrv_rmssd_milli": 58.4021,
+      "resting_heart_rate": 51,
+      "spo2_pct": 96.125,
+      "skin_temp_celsius": 33.4125
+    },
+    "sleep_status": "fetch_failed",
+    "sleep": null
+  },
   "strain": {
     "day_strain": 2.3517,
     "energy_burned_kj": 3105.4,
     "steps": 1893,
     "last_workout": null
   },
-  "summary": "Recovery 71% (green), strain 2.3517. Its sleep could not be read, so the day of this recovery is estimated. sleep: fetch_failed, workout: missing",
+  "summary": "strain 2.3517. Last recorded night (2026-04-15, day estimated): Recovery 71% (green). recovery: stale, sleep: fetch_failed, workout: missing",
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
     "requested_period": {
@@ -29,12 +36,12 @@
     },
     "sources": {
       "recovery": {
-        "status": "available",
+        "status": "stale",
         "fetched_at": null,
-        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "source_updated_at": null,
         "cache_status": "unknown",
         "records_fetched": 20,
-        "records_used": 1,
+        "records_used": 0,
         "exclusions": {},
         "truncated": false
       },
@@ -69,10 +76,10 @@
         "truncated": false
       }
     },
-    "method_version": "today-3",
+    "method_version": "today-4",
     "limitations": [
       "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
-      "Recovery and sleep are of the night that ended today. An earlier one stands only in last_recorded_night, under its own date. Latest workout may be historical.",
+      "Recovery and sleep are only of a night known to have ended today. When the latest night is another one, it stands in last_recorded_night under its own date: an earlier night, one dated a day ahead after a journey west across the date line, or one whose sleep could not be read, so that its day is an estimate (date_estimated). A source with records of such nights only is stale. Latest workout may be historical.",
       "Fetch time and cache status are not available from the client.",
       "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation."
     ]

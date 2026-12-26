@@ -81,10 +81,13 @@ export const todayOutputSchema = z.object({
   date: z.string(),
   recovery: recoverySchema,
   sleep: sleepSchema,
-  /** The latest night, by the day it ended, while none has ended today; otherwise null. */
+  /** The latest night, unless it is the one above: an earlier one, or one not known to be of today. */
   last_recorded_night: z
     .object({
+      /** Local day it ended; a day ahead of today after a journey west across the date line. */
       date: z.string(),
+      /** True when the sleep could not be read, so that the day is only the likely one. */
+      date_estimated: z.boolean(),
       recovery_status: sourceQualitySchema.shape.status,
       recovery: recoverySchema,
       sleep_status: sourceQualitySchema.shape.status,
@@ -121,7 +124,7 @@ type RecordedNight = TodaySnapshot["last_recorded_night"];
 
 const LIMITATIONS = [
   DAY_RULE,
-  "Recovery and sleep are of the night that ended today. An earlier one stands only in last_recorded_night, under its own date. Latest workout may be historical.",
+  "Recovery and sleep are only of a night known to have ended today. When the latest night is another one, it stands in last_recorded_night under its own date: an earlier night, one dated a day ahead after a journey west across the date line, or one whose sleep could not be read, so that its day is an estimate (date_estimated). A source with records of such nights only is stale. Latest workout may be historical.",
   "Fetch time and cache status are not available from the client.",
   "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation.",
 ];
@@ -166,18 +169,21 @@ function recordedDays(sources: RecordSources, now: Date): RecordedDays {
   };
 }
 
-/** The night that ended today, or else the latest one before. The cycle open now may have none. */
-function chooseNight({ days, today }: RecordedDays): { current?: CycleDay; earlier?: CycleDay } {
+/**
+ * The night known to have ended today, and the latest one when it is another.
+ * Every night keeps the date it has in the other tools. The cycle open now may
+ * have no night.
+ */
+function chooseNights({ days, today }: RecordedDays): { current?: CycleDay; other?: CycleDay } {
   const nights = days.filter((day) => day.sleep ?? day.recovery);
-  // A night that is over cannot be of a later day, whatever the offset of its record says.
-  const current = nights.find((night) => night.date >= today);
-  return current ? { current } : { earlier: nights[0] };
+  const current = nights.find((night) => night.date === today && !night.dateEstimated);
+  return { current, other: nights[0] === current ? undefined : nights[0] };
 }
 
 /** Cycles on show whose recovery was not on the first page. */
 function cyclesWithoutRecovery(recorded: RecordedDays): number[] {
-  const { current, earlier } = chooseNight(recorded);
-  const shown = current ? [current] : [recorded.days[0], earlier];
+  const { current, other } = chooseNights(recorded);
+  const shown = [current ?? recorded.days[0], other];
   const ids = shown.flatMap((day) => (day && !day.recovery ? [day.cycleId] : []));
   return [...new Set(ids)];
 }
@@ -316,7 +322,7 @@ function sleepSection(record: SleepRecord | undefined): TodaySleep {
   };
 }
 
-/** A night before today, judged like today's, without a word about today's sources. */
+/** A night other than today's, judged like it, without a word about today's sources. */
 function nightSection(night: CycleDay | undefined, sources: RecordSources): RecordedNight {
   if (!night) return null;
   const quality = structuredClone({
@@ -327,6 +333,7 @@ function nightSection(night: CycleDay | undefined, sources: RecordSources): Reco
   const sleep = sleepSection(settle(night.sleep, sleepRecordSchema, quality.sleep));
   return {
     date: night.date,
+    date_estimated: night.dateEstimated,
     recovery_status: quality.recovery.status,
     recovery,
     sleep_status: quality.sleep.status,
@@ -368,24 +375,20 @@ function describeNight({ recovery, sleep }: Pick<TodaySnapshot, "recovery" | "sl
   return parts;
 }
 
-/** @param estimated - The sleep of the night on show could not be read, only its recovery */
 function summarize(
   sections: Pick<TodaySnapshot, "recovery" | "sleep" | "strain" | "last_recorded_night">,
-  sources: Record<string, SourceQuality>,
-  estimated: boolean
+  sources: Record<string, SourceQuality>
 ): string {
-  const { strain, last_recorded_night: earlier } = sections;
+  const { strain, last_recorded_night: other } = sections;
   const parts = describeNight(sections);
   if (strain?.day_strain != null) parts.push(`strain ${strain.day_strain}`);
   else if (strain?.steps != null) parts.push(`${strain.steps} steps`);
   const sentences = [parts.length ? parts.join(", ") : "No data available yet today"];
-  if (sections.recovery && estimated)
-    sentences.push("Its sleep could not be read, so the day of this recovery is estimated");
 
-  const before = earlier ? describeNight(earlier) : [];
-  if (earlier && before.length) {
-    const date = estimated ? `${earlier.date}, day estimated` : earlier.date;
-    sentences.push(`Last recorded night (${date}): ${before.join(", ")}`);
+  const recorded = other ? describeNight(other) : [];
+  if (other && recorded.length) {
+    const date = other.date_estimated ? `${other.date}, day estimated` : other.date;
+    sentences.push(`Last recorded night (${date}): ${recorded.join(", ")}`);
   }
 
   const unavailable = Object.entries(sources)
@@ -417,8 +420,8 @@ export async function getToday(
   const recorded = await completeDays(client, sources, now);
   const newest = recorded.days[0]?.cycle;
   const open = newest && isCurrentCycle(newest, now) ? newest : undefined;
-  const { current, earlier } = chooseNight(recorded);
-  const last_recorded_night = nightSection(earlier, sources);
+  const { current, other } = chooseNights(recorded);
+  const last_recorded_night = nightSection(other, sources);
 
   const cycleNow = settle(open, cycleRecordSchema, cycle.quality, cycle.records.length > 0);
   const night = settle(
@@ -430,7 +433,7 @@ export async function getToday(
   const recoveryNow = settleRecovery(
     current?.recovery,
     recovery.quality,
-    earlier?.recovery !== undefined
+    other?.recovery !== undefined
   );
   const workoutNow = settle(latestWorkout(workout.records), workoutRecordSchema, workout.quality);
 
@@ -450,7 +453,7 @@ export async function getToday(
     timestamp: now.toISOString(),
     date: recorded.today,
     ...sections,
-    summary: summarize(sections, qualities, !(current ?? earlier)?.sleep),
+    summary: summarize(sections, qualities),
     data_quality: {
       evaluated_at: now.toISOString(),
       requested_period: {
@@ -462,7 +465,7 @@ export async function getToday(
         ...(cycleNow && (scoreOf(cycleNow) || cycleNow.step_count != null) ? [cycleNow.start] : []),
       ]),
       sources: qualities,
-      method_version: "today-3",
+      method_version: "today-4",
       limitations: LIMITATIONS,
     },
   };
