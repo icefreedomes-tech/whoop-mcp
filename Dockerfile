@@ -38,7 +38,7 @@ RUN npm prune --omit=dev
 # ---------------------------------------------------------------------------
 FROM node:22-alpine AS runtime
 
-# Drop SUID bits, install tini for proper PID-1 signal handling. Alpine's
+# Install tini for proper PID-1 signal handling. Alpine's
 # `apk` is preferred over apt (smaller layers) and tini is ~250KB.
 # su-exec lets the entrypoint drop from root to `node` without a login shell.
 RUN apk add --no-cache tini su-exec \
@@ -54,15 +54,16 @@ COPY --chown=node:node package.json ./
 
 # Required environment baseline — do NOT bake secrets into the image.
 # All sensitive values must be provided at `docker run` time via -e or --env-file.
+# No MCP_PORT: it would win over the PORT that a hosting platform gives. Without
+# both the server listens on 3000.
 ENV NODE_ENV=production \
     MCP_TRANSPORT=http \
-    MCP_PORT=3000 \
     MCP_HOST=0.0.0.0 \
     LOG_LEVEL=info \
     LOG_FORMAT=json
 
 # The entrypoint starts as root only long enough to take ownership of the
-# token volume, then execs the server as the unprivileged `node` user.
+# token volume and close it to others, then execs the server as the unprivileged `node` user.
 COPY --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 3000
@@ -71,7 +72,7 @@ EXPOSE 3000
 # Hits the unauthenticated /health endpoint; succeeds when the HTTP server
 # returns a 2xx response with status:"ok".
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.MCP_PORT||3000)+'/health').then(r=>{if(!r.ok)process.exit(1);return r.json()}).then(j=>{if(j.status!=='ok')process.exit(1)}).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.MCP_PORT||process.env.PORT||3000)+'/health').then(r=>{if(!r.ok)process.exit(1);return r.json()}).then(j=>{if(j.status!=='ok')process.exit(1)}).catch(()=>process.exit(1))"
 
 # tini reaps zombie processes and forwards SIGTERM/SIGINT cleanly to Node,
 # which is critical for graceful shutdown of the HTTP server.
