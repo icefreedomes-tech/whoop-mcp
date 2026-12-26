@@ -11,56 +11,97 @@ const CLIENT = "whoop-device";
 const GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const PASSWORD = "synthetic-password-for-test";
 
-async function start(enabled = true, connections = createConnectionStore()): Promise<{ base: string; provider: ReturnType<typeof createOAuthApp>["provider"]; stop: () => Promise<void> }> {
+async function start(
+  enabled = true,
+  connections = createConnectionStore()
+): Promise<{
+  base: string;
+  provider: ReturnType<typeof createOAuthApp>["provider"];
+  stop: () => Promise<void>;
+}> {
   const { app, close, provider } = createOAuthApp({
-    connectorPassword: PASSWORD, publicUrl: BASE, allowedRedirectUris: [LEGACY],
-    jwtSecret: randomBytes(32), scopes: ["mcp"], client: {clientId:"legacy", redirectUris:[LEGACY]},
-    deviceAuth: enabled, connections,
+    connectorPassword: PASSWORD,
+    publicUrl: BASE,
+    allowedRedirectUris: [LEGACY],
+    jwtSecret: randomBytes(32),
+    scopes: ["mcp"],
+    client: { clientId: "legacy", redirectUris: [LEGACY] },
+    deviceAuth: enabled,
+    connections,
   });
   const server = createServer(app);
-  await new Promise<void>((resolve) => server.listen(0,"127.0.0.1",resolve));
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, provider,
-    async stop() { close(); await new Promise<void>((resolve) => server.close(() => resolve())); } };
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    provider,
+    async stop() {
+      close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
 }
-function post(base: string, path: string, body: Record<string,string>): Promise<Response> {
-  return fetch(base+path,{method:"POST",body:new URLSearchParams(body)});
+function post(base: string, path: string, body: Record<string, string>): Promise<Response> {
+  return fetch(base + path, { method: "POST", body: new URLSearchParams(body) });
 }
 describe("Device authorization (RFC 8628)", () => {
   it("advertises device authorization and grants tokens only after explicit password approval", async () => {
     const ctx = await start();
-    const clock = vi.spyOn(Date,"now");
+    const clock = vi.spyOn(Date, "now");
     const now = Date.now();
     clock.mockReturnValue(now);
     try {
-      const metadata = await (await fetch(ctx.base+"/.well-known/oauth-authorization-server")).json();
-      expect(metadata.device_authorization_endpoint).toBe(BASE+"/device_authorization");
+      const metadata = await (
+        await fetch(ctx.base + "/.well-known/oauth-authorization-server")
+      ).json();
+      expect(metadata.device_authorization_endpoint).toBe(BASE + "/device_authorization");
       expect(metadata.grant_types_supported).toContain(GRANT);
-      const init=await post(ctx.base,"/device_authorization",{client_id:CLIENT,scope:"mcp",resource:BASE+"/mcp"});
+      const init = await post(ctx.base, "/device_authorization", {
+        client_id: CLIENT,
+        scope: "mcp",
+        resource: BASE + "/mcp",
+      });
       expect(init.status).toBe(200);
-      const grant=await init.json();
-      expect(grant.verification_uri).toBe(BASE+"/device");
+      const grant = await init.json();
+      expect(grant.verification_uri).toBe(BASE + "/device");
       expect(grant.user_code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-      const request={client_id:CLIENT,grant_type:GRANT,device_code:grant.device_code};
-      const pending=await post(ctx.base,"/token",request);
-      expect(pending.status).toBe(400);expect((await pending.json()).error).toBe("authorization_pending");
-      const rapid=await post(ctx.base,"/token",request);
+      const request = { client_id: CLIENT, grant_type: GRANT, device_code: grant.device_code };
+      const pending = await post(ctx.base, "/token", request);
+      expect(pending.status).toBe(400);
+      expect((await pending.json()).error).toBe("authorization_pending");
+      const rapid = await post(ctx.base, "/token", request);
       expect((await rapid.json()).error).toBe("slow_down");
-      const wrong=await post(ctx.base,"/device",{user_code:grant.user_code,connector_password:"wrong"});
+      const wrong = await post(ctx.base, "/device", {
+        user_code: grant.user_code,
+        connector_password: "wrong",
+      });
       expect(wrong.status).toBe(401);
-      const approval=await post(ctx.base,"/device",{user_code:grant.user_code,connector_password:PASSWORD});
+      const approval = await post(ctx.base, "/device", {
+        user_code: grant.user_code,
+        connector_password: PASSWORD,
+      });
       expect(approval.status).toBe(200);
-      clock.mockReturnValue(now+15000);
-      const accepted=await post(ctx.base,"/token",request);
+      clock.mockReturnValue(now + 15000);
+      const accepted = await post(ctx.base, "/token", request);
       expect(accepted.status).toBe(200);
-      const tokens=await accepted.json();
+      const tokens = await accepted.json();
       expect(tokens.scope).toBe("mcp");
-      expect((await ctx.provider.verifyAccessToken(tokens.access_token)).resource?.href).toBe(BASE+"/mcp");
-      const replay=await post(ctx.base,"/token",request);
+      expect((await ctx.provider.verifyAccessToken(tokens.access_token)).resource?.href).toBe(
+        BASE + "/mcp"
+      );
+      const replay = await post(ctx.base, "/token", request);
       expect(replay.status).toBe(400);
       expect((await replay.json()).error).toBe("invalid_grant");
-      const refreshed=await post(ctx.base,"/token",{grant_type:"refresh_token",client_id:CLIENT,refresh_token:tokens.refresh_token,resource:BASE+"/mcp"});
+      const refreshed = await post(ctx.base, "/token", {
+        grant_type: "refresh_token",
+        client_id: CLIENT,
+        refresh_token: tokens.refresh_token,
+        resource: BASE + "/mcp",
+      });
       expect(refreshed.status).toBe(200);
-    } finally { clock.mockRestore(); await ctx.stop(); }
+    } finally {
+      clock.mockRestore();
+      await ctx.stop();
+    }
   });
 
   it("keeps the approval when its connection could not be stored", async () => {
@@ -74,7 +115,11 @@ describe("Device authorization (RFC 8628)", () => {
       const { user_code, device_code } = (await init.json()) as Record<string, string>;
       await post(ctx.base, "/device", { user_code: user_code!, connector_password: PASSWORD });
       const poll = (): Promise<Response> =>
-        post(ctx.base, "/token", { client_id: CLIENT, grant_type: GRANT, device_code: device_code! });
+        post(ctx.base, "/token", {
+          client_id: CLIENT,
+          grant_type: GRANT,
+          device_code: device_code!,
+        });
 
       expect((await poll()).status).toBe(500);
       disk.full = false;
@@ -87,26 +132,45 @@ describe("Device authorization (RFC 8628)", () => {
   });
 
   it("rejects unknown client, unexpected scope, wrong resource, and expires unused grants", async () => {
-    const ctx=await start();
-    const clock=vi.spyOn(Date,"now");const now=Date.now();clock.mockReturnValue(now);
+    const ctx = await start();
+    const clock = vi.spyOn(Date, "now");
+    const now = Date.now();
+    clock.mockReturnValue(now);
     try {
-      for(const body of [{client_id:"other",scope:"mcp"},{client_id:CLIENT,scope:"admin"},{client_id:CLIENT,resource:"https://bad.example/mcp"}]){
-        expect((await post(ctx.base,"/device_authorization",body)).status).toBe(400);
+      for (const body of [
+        { client_id: "other", scope: "mcp" },
+        { client_id: CLIENT, scope: "admin" },
+        { client_id: CLIENT, resource: "https://bad.example/mcp" },
+      ]) {
+        expect((await post(ctx.base, "/device_authorization", body)).status).toBe(400);
       }
-      const grant=await (await post(ctx.base,"/device_authorization",{client_id:CLIENT})).json();
-      clock.mockReturnValue(now+601000);
-      const expired=await post(ctx.base,"/token",{grant_type:GRANT,client_id:CLIENT,device_code:grant.device_code});
+      const grant = await (
+        await post(ctx.base, "/device_authorization", { client_id: CLIENT })
+      ).json();
+      clock.mockReturnValue(now + 601000);
+      const expired = await post(ctx.base, "/token", {
+        grant_type: GRANT,
+        client_id: CLIENT,
+        device_code: grant.device_code,
+      });
       expect((await expired.json()).error).toBe("expired_token");
-    } finally {clock.mockRestore();await ctx.stop();}
+    } finally {
+      clock.mockRestore();
+      await ctx.stop();
+    }
   });
-  it("disabling device authorization leaves legacy OAuth available",async()=>{
-    const ctx=await start(false);
-    try{
-      const meta=await (await fetch(ctx.base+"/.well-known/oauth-authorization-server")).json();
+  it("disabling device authorization leaves legacy OAuth available", async () => {
+    const ctx = await start(false);
+    try {
+      const meta = await (await fetch(ctx.base + "/.well-known/oauth-authorization-server")).json();
       expect(meta.device_authorization_endpoint).toBeUndefined();
       expect(ctx.provider.clientsStore.getClient("legacy")).toBeDefined();
       expect(ctx.provider.clientsStore.getClient(CLIENT)).toBeUndefined();
-      expect((await post(ctx.base,"/device_authorization",{client_id:CLIENT})).status).toBe(404);
-    }finally{await ctx.stop();}
+      expect((await post(ctx.base, "/device_authorization", { client_id: CLIENT })).status).toBe(
+        404
+      );
+    } finally {
+      await ctx.stop();
+    }
   });
 });
