@@ -257,7 +257,7 @@ Each pending device approval expires after ten minutes. It is not a request for 
 - **Two distinct authorizations.** The server receives your WHOOP authorization. Each remote client obtains its own connector OAuth grant. Clients never need the global owner/admin key.
 - **Your single-member deployment remains yours.** Keep your private configuration, token volume and agents separate from the public source. Do not expose a server shared among unrelated members.
 - **Read-only.** No write tools for WHOOP journal, alarm, workouts, nutrition, device controls or other mutations are registered. Availability is limited to the public API.
-- **Token state.** OAuth token and connection files live in the private `.whoop-mcp` directory. The server uses restrictive permissions. Retain the same authorized storage and key across deployments.
+- **Token state.** OAuth token and connection files live in the private `.whoop-mcp` directory. The server sets restrictive permissions where the file system has them. Retain the same authorized storage and key across deployments.
 - **Separate and revocable agent connections.** Every OAuth approval creates an independent connection. Sessions belong to that connection. A refresh token is single-use; replay ends the affected grant, not the other agents.
 - **Transport.** Use HTTPS for remote access. The server rejects an unaccepted present Origin with 403; missing Origin is supported for non-browser clients. Only explicitly trusted exact additional origins should be configured.
 - **Data.** The server uses short-lived in-memory caching for certain reads. It does not need a permanent database of health records. AI clients and hosts may handle responses according to their own privacy policies, settings and terms. Read-only access is not permission to share someone else's data.
@@ -282,6 +282,8 @@ Before intentionally revoking or rotating any credential, identify which connect
 | A client receives 401 after an upgrade | Reauthorize that agent with its own OAuth grant; do not copy another client's tokens. |
 | 403 Origin rejection | Check the actual refused origin in server logs; add only its exact trusted value if appropriate. |
 | WHOOP timeout or 5xx | Try later. Provider outages are not proof that the authorization expired. |
+| A new WHOOP sign-in is asked for after a lost connection | WHOOP takes a refresh token once. When its answer to one is lost, nobody can tell whether it was used, and the server does not send it again. Sign in once more. |
+| `tokens.lock` cannot be made or is held | Nothing was sent to WHOOP. The message names the reason or the process that holds the lock: free space or rights in the data directory, or end that process. |
 | An error that is gone from the log | The server writes its log to the process output and keeps no copy. How long it lives is up to the host: Railway, for example, deletes it after a few days, depending on the plan. Copy what you need in time, or send it to storage of your own. |
 | 429 or 503 | Respect the rate limit and Retry-After; avoid parallel bursts. |
 | Missing current sleep or recovery | Read the status and local record date. Do not substitute prior-day data or a zero score. |

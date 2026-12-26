@@ -33,8 +33,8 @@ import { checkSignInSettings } from "./auth/callback-server.js";
 import { DATA_DIRECTORY } from "./auth/private-file.js";
 import { createTokenKeeper, type TokenKeeper } from "./auth/token-keeper.js";
 import { createTokenRefresh } from "./auth/token-refresh.js";
-import { loadTokens, lockTokens, saveTokens } from "./auth/token-store.js";
-import { isWhoopOutage } from "./api/errors.js";
+import { openTokenFiles } from "./auth/token-store.js";
+import { mayWorkLater } from "./api/errors.js";
 import { createWhoopClient, type WhoopClient } from "./api/client.js";
 import { MemoryCache } from "./cache/memory-cache.js";
 import { createWhoopServer } from "./server.js";
@@ -55,9 +55,9 @@ import { realpathSync } from "node:fs";
 // ---------------------------------------------------------------------------
 
 /**
- * The access token to start with. While WHOOP is down that is the last known
- * one, even if it has expired: the server then answers its clients with the
- * reason, and the first call after the outage refreshes the token.
+ * The access token to start with. While none can be had, as when WHOOP is down,
+ * that is the last known one, even if it has expired: the server then answers its
+ * clients with the reason, and the first call after that refreshes the token.
  */
 async function firstAccessToken(
   config: OAuthConfig,
@@ -69,9 +69,9 @@ async function firstAccessToken(
     logger.info("whoop authentication complete");
     return accessToken;
   } catch (error: unknown) {
-    const last = isWhoopOutage(error) ? await keeper.load() : null;
+    const last = mayWorkLater(error) ? await keeper.load() : null;
     if (!last) throw error;
-    logger.warn("whoop is not available, starting with the last known token", {
+    logger.warn("no new whoop token for now, starting with the last known one", {
       error: error instanceof Error ? error.message : String(error),
     });
     return last.access_token;
@@ -224,12 +224,7 @@ export async function main(): Promise<void> {
 
   // 2. Authenticate with WHOOP — uses cached tokens, refreshes, or runs full flow
   logger.info("Authenticating with WHOOP...");
-  const keeper = createTokenKeeper({
-    load: () => loadTokens(),
-    save: (tokens) => saveTokens(tokens),
-    lock: (work) => lockTokens(work),
-    logger,
-  });
+  const keeper = createTokenKeeper(openTokenFiles(), logger);
   const accessToken = await firstAccessToken(oauthConfig, keeper, logger);
 
   // 3. Create the WHOOP API client with automatic token refresh.

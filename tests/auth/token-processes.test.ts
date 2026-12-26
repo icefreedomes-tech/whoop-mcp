@@ -4,8 +4,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtemp, readdir, rm, utimes } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadTokens, saveTokens } from "../../src/auth/token-store.js";
@@ -16,15 +16,17 @@ const STORED = { refresh_token: "refresh-1", token_type: "Bearer" };
 function whoop(processes: number): {
   server: Server;
   asked: string[];
-  answer: { hold: boolean };
+  /** `hold`: hear a request and never answer; `elsewhere`: the address given to a process. */
+  answer: { hold: boolean; elsewhere?: string };
 } {
   const asked: string[] = [];
-  const answer = { hold: false };
+  const answer: { hold: boolean; elsewhere?: string } = { hold: false };
   const waiting: ServerResponse[] = [];
   const server = createServer((req, res) => {
     if (req.url === "/start") {
       waiting.push(res);
-      if (waiting.length === processes) for (const one of waiting.splice(0)) one.end();
+      const token = `${answer.elsewhere ?? `http://${req.headers.host}`}/token`;
+      if (waiting.length === processes) for (const one of waiting.splice(0)) one.end(token);
       return;
     }
     let body = "";
@@ -101,23 +103,66 @@ describe("processes that share the WHOOP tokens", { timeout: 30_000 }, () => {
     expect(await readdir(directory)).toEqual(["tokens.json"]);
   });
 
-  it("go on after one of them died in the middle of it", async () => {
-    const endpoint = whoop(1);
-    const address = await listen(endpoint);
+  /** A process that WHOOP has heard, and that dies before the answer comes. */
+  async function dieWaiting(endpoint: ReturnType<typeof whoop>, address: string): Promise<void> {
     endpoint.answer.hold = true;
     const first = start(address);
     await vi.waitFor(() => expect(endpoint.asked).toHaveLength(1), 20_000);
     first.child.kill("SIGKILL");
     await first.said;
-    expect(await readdir(directory)).toEqual(["tokens.json", "tokens.lock"]);
-
-    // WHOOP never saw that request; two minutes later the next process asks
-    endpoint.asked.length = 0;
     endpoint.answer.hold = false;
-    const past = new Date(Date.now() - 120_000);
-    await utimes(join(directory, "tokens.lock"), past, past);
+  }
+
+  // WHOOP may have taken the token and nobody has the new one.
+  it("never send a refresh token again whose answer was lost", async () => {
+    const endpoint = whoop(1);
+    const address = await listen(endpoint);
+    await dieWaiting(endpoint, address);
+
+    for (const next of [1, 2]) {
+      expect(await start(address).said, `${next}`).toMatch(/^failed: .*new authorization/);
+    }
+    expect(endpoint.asked).toEqual(["refresh-1"]);
+    expect(await loadTokens(directory)).toMatchObject({ refresh_token: "refresh-1" });
+  });
+
+  it("go on with the tokens of a sign-in after that", async () => {
+    const endpoint = whoop(1);
+    const address = await listen(endpoint);
+    await dieWaiting(endpoint, address);
+    await saveTokens(
+      { ...STORED, refresh_token: "refresh-new", access_token: "access-new", expires_at: 0 },
+      directory
+    );
+
+    expect(await start(address).said).toBe("access-3");
+    expect(endpoint.asked).toEqual(["refresh-1", "refresh-new"]);
+    expect(await readdir(directory)).toEqual(["tokens.json"]);
+  });
+
+  it("go on at once after one died before it had sent anything", async () => {
+    const endpoint = whoop(1);
+    const address = await listen(endpoint);
+    const dead = spawn(process.execPath, ["-e", ""]);
+    await once(dead, "close");
+    const lock = { id: "x", pid: dead.pid, host: hostname() };
+    await writeFile(join(directory, "tokens.lock"), JSON.stringify(lock));
 
     expect(await start(address).said).toBe("access-2");
+    expect(endpoint.asked).toEqual(["refresh-1"]);
     expect(await readdir(directory)).toEqual(["tokens.json"]);
+  });
+
+  it("keep the authorization while WHOOP cannot be reached at all", async () => {
+    const endpoint = whoop(1);
+    const address = await listen(endpoint);
+    const gone = createServer();
+    endpoint.answer.elsewhere = await listen({ server: gone });
+    gone.close();
+    expect(await start(address).said).toMatch(/^failed: Network error/);
+
+    delete endpoint.answer.elsewhere;
+    expect(await start(address).said).toBe("access-2");
+    expect(endpoint.asked).toEqual(["refresh-1"]);
   });
 });

@@ -5,7 +5,8 @@
  * Pure I/O module — no dependencies on API client or OAuth flow.
  */
 
-import { readFile, unlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, rm, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DATA_DIRECTORY, reasonOf, writeServerFile } from "./private-file.js";
@@ -33,8 +34,11 @@ export interface OAuthTokens {
 /** Token filename */
 const TOKEN_FILENAME = "tokens.json";
 
-/** Beside it while a process renews the tokens */
+/** Beside it while a process renews or replaces the tokens */
 const LOCK_FILENAME = "tokens.lock";
+
+/** Beside it from the sending of a refresh token until its outcome is known: a digest of that token */
+const SENT_FILENAME = "tokens.sent";
 
 /** Buffer in milliseconds before actual expiry to consider token expired */
 const EXPIRY_BUFFER_MS = 60_000;
@@ -82,11 +86,6 @@ export function tokenFilePath(tokenDir?: string): string {
  */
 export async function saveTokens(tokens: OAuthTokens, tokenDir?: string): Promise<void> {
   await writeServerFile(tokenFilePath(tokenDir), JSON.stringify(tokens, null, 2));
-}
-
-/** Renew the tokens while no other process that shares them does; see `token-lock.ts`. */
-export function lockTokens<T>(work: () => Promise<T>, tokenDir?: string): Promise<T> {
-  return withLock(join(tokenDir ?? DATA_DIRECTORY, LOCK_FILENAME), work);
 }
 
 /**
@@ -138,6 +137,57 @@ export async function loadTokens(tokenDir?: string): Promise<OAuthTokens | null>
     }
     return null;
   }
+}
+
+/** The token file as it stands; null when it holds no tokens. */
+async function readStored(filePath: string): Promise<OAuthTokens | null> {
+  const raw = await readFile(filePath, "utf-8").catch((error: unknown) => {
+    if (reasonOf(error) === "ENOENT") return "null";
+    throw error;
+  });
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isValidTokenShape(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The files of one WHOOP sign-in, which every process on this computer shares. */
+export interface TokenFiles {
+  /** The stored tokens, or null; says on stderr why there are none. */
+  load(): Promise<OAuthTokens | null>;
+  /** The same for one that holds the lock. Fails when it cannot be told what is stored. */
+  stored(): Promise<OAuthTokens | null>;
+  save(tokens: OAuthTokens): Promise<void>;
+  /** Do the work while no other process renews or replaces the tokens; see `token-lock.ts`. */
+  lock<T>(work: () => Promise<T>): Promise<T>;
+  /** Note on the disk that this refresh token is about to be sent. */
+  markSent(refreshToken: string): Promise<void>;
+  /** Whether it was sent, by whatever process, and no answer has told what became of it. */
+  wasSent(refreshToken: string): Promise<boolean>;
+  clearSent(): Promise<void>;
+}
+
+export function openTokenFiles(tokenDir: string = DATA_DIRECTORY): TokenFiles {
+  const sentPath = join(tokenDir, SENT_FILENAME);
+  const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
+  return {
+    load: () => loadTokens(tokenDir),
+    stored: () => readStored(tokenFilePath(tokenDir)),
+    save: (tokens) => saveTokens(tokens, tokenDir),
+    lock: (work) => withLock(join(tokenDir, LOCK_FILENAME), work),
+    markSent: (refreshToken) => writeServerFile(sentPath, digest(refreshToken)),
+    wasSent: async (refreshToken) => {
+      const sent = await readFile(sentPath, "utf-8").catch((error: unknown) => {
+        if (reasonOf(error) === "ENOENT") return "";
+        throw error;
+      });
+      return sent === digest(refreshToken);
+    },
+    // `recursive` only makes it try again where Windows refuses for a moment
+    clearSent: () => rm(sentPath, { force: true, recursive: true, maxRetries: 5 }),
+  };
 }
 
 /**

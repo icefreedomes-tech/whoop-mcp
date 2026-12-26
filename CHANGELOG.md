@@ -61,7 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Logs hold no arguments, dates or record ids of a call. The text of an error quotes them, and the WHOOP client logged whole addresses.
 - On Windows the first sign-in opens the whole WHOOP address. It ended at the first `&`, so WHOOP was asked without a client ID.
 - Only an answer with the right `state` ends the wait for the WHOOP callback. Any request at that path ended it.
-- Servers that share one token file renew the WHOOP token one at a time, behind `tokens.lock`. Two of them could use the same refresh token, and the second was asked for a new sign-in.
+- Servers that share one token file renew the WHOOP token one at a time, behind `tokens.lock`. Two of them could use the same refresh token, and the second was asked for a new sign-in. A process that runs keeps its lock however old it is, one that has ended loses it at once, and where no lock can be had nothing is sent.
+- A refresh token is sent to WHOOP once, also after a crash. `tokens.sent` notes it before the request, as a digest. When the connection breaks or a gateway answers for WHOOP, nobody knows whether it was used: the server asks for a new sign-in and does not send it again. A request that never left is repeated as before.
+- A late write never replaces the tokens of a newer sign-in. A process whose disk had failed wrote its older tokens over them.
 - The token directory gets `0700` also when it was there before, such as a mounted volume.
 - A night whose sleep cannot be read is dated by the time its recovery was written, and `get_today` calls that day an estimate. Twelve hours after the start of a cycle could be the next day.
 - Every tool tells today by the same records, counts a record that came in two versions once, and leaves out records and ends of cycles from the future.

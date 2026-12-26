@@ -26,11 +26,12 @@ This is a personal open-source project. Reports are read and answered as soon as
 ### OAuth Tokens
 
 - Tokens are stored at `~/.whoop-mcp/tokens.json` with `0600` permissions (user-only read/write). Windows has no such permissions: there the files are as private as your user folder.
-- The token directory has `0700` permissions; one that was there before gets them with the next write, and in the container at the start.
+- The token directory is made with `0700` permissions. One that was there before gets them with the next write, and in the container at the start, unless the file system refuses: then it keeps its own, and the files in it are still made with `0600`.
 - Tokens are not logged, printed to stdout, or included in error messages.
 - The log names the tool, the endpoint and the kind of failure, never arguments, dates, record IDs or measurements. It masks tokens, passwords, codes and e-mail addresses in their usual forms; a secret in a text without a name cannot be recognised.
 - Connections of remote agents are kept in `connections.json` beside the WHOOP tokens, without any token in it.
-- Access tokens are renewed at the start when less than 60 seconds are left, and whenever WHOOP refuses one. Processes that share the sign-in, such as the servers of several clients on one computer, do it one at a time, behind `tokens.lock` in the same directory; it holds no token.
+- Access tokens are renewed at the start when less than 60 seconds are left, and whenever WHOOP refuses one. Processes that share the sign-in, such as the servers of several clients on one computer, do it one at a time, behind `tokens.lock` in the same directory; it holds no token. A process that runs keeps its lock, and without a lock nothing is sent.
+- A refresh token is sent to WHOOP once. `tokens.sent` holds a digest of it from before the request until its outcome is known. When the answer is lost, a new sign-in is needed. New tokens never replace those that another process has stored meanwhile.
 
 ### OAuth Flow
 

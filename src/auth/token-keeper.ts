@@ -1,120 +1,178 @@
 /**
- * Holds the WHOOP tokens between a refresh and the disk.
+ * Holds the WHOOP tokens between the token endpoint and the disk.
  *
- * WHOOP cancels a refresh token the moment it is used. If the new one cannot be
- * stored, the file still holds the dead one, so the new tokens stay in memory,
- * the server goes on with them, and the write is repeated, never the refresh.
+ * WHOOP cancels a refresh token the moment it is used, and several processes
+ * may share one. Three rules keep the authorization:
+ * - A refresh token is sent once. That it is sent is noted on the disk before,
+ *   and while its outcome is unknown nobody sends it again.
+ * - New tokens that cannot be stored stay in memory, the server goes on with
+ *   them, and the write is repeated, never the refresh.
+ * - Tokens replace only those they were made from. What another process has
+ *   stored meanwhile is newer and stays.
  */
 
+import { blockedByFiles, WhoopNetworkError, WhoopTokenError } from "../api/errors.js";
 import type { Logger } from "../logging/logger.js";
 import { reasonOf } from "./private-file.js";
-import { isTokenExpired, type OAuthTokens } from "./token-store.js";
+import { isTokenExpired, type OAuthTokens, type TokenFiles } from "./token-store.js";
 
 /** How long to wait before each new attempt to write; the last one repeats. */
 const WRITE_AGAIN_MS = [1_000, 5_000, 30_000, 60_000];
 
-/** Runs work while no other process that shares the tokens runs the same. */
-type Lock = <T>(work: () => Promise<T>) => Promise<T>;
-
-/** What a renewal reads and writes. */
-export interface RenewableTokens {
-  load(): Promise<OAuthTokens | null>;
-  keep(tokens: OAuthTokens): Promise<void>;
-  /** Without one, no other process may share the tokens. */
-  lock?: Lock;
-}
-
-/**
- * Exchanges the refresh token for new tokens, one process at a time.
- *
- * @param rejected - The access token that is no longer good. If the stored one
- *   is another, a process that shares them has renewed them: they are used, and
- *   its refresh token is not spent.
- */
-export async function renewTokens(
-  tokens: RenewableTokens,
-  rejected: string,
-  exchange: (refreshToken: string) => Promise<OAuthTokens>
-): Promise<OAuthTokens> {
-  const renew = async (): Promise<OAuthTokens> => {
-    const stored = await tokens.load();
-    if (!stored) {
-      throw new Error(
-        "Token refresh failed: no stored tokens found. Re-authentication may be required."
-      );
-    }
-    if (stored.access_token !== rejected && !isTokenExpired(stored)) return stored;
-    const renewed = await exchange(stored.refresh_token);
-    await tokens.keep(renewed);
-    return renewed;
-  };
-  return tokens.lock ? tokens.lock(renew) : renew();
-}
-
-export interface TokenKeeper extends RenewableTokens {
+export interface TokenKeeper {
   /** The newest tokens: those still waiting to be stored, or the stored ones. */
   load(): Promise<OAuthTokens | null>;
-  /** Take new tokens over. Resolves after the first attempt to store them. */
-  keep(tokens: OAuthTokens): Promise<void>;
-  /** Store what is still waiting, at once. */
+  /**
+   * Exchanges the refresh token for new tokens, one process at a time.
+   *
+   * @param rejected - The access token that is no longer good. If the stored one
+   *   is another, a process that shares them has renewed them: they are used, and
+   *   its refresh token is not spent.
+   */
+  renew(
+    rejected: string,
+    exchange: (refreshToken: string) => Promise<OAuthTokens>
+  ): Promise<OAuthTokens>;
+  /** Replaces what is stored by the tokens of a new sign-in. */
+  signIn(exchange: () => Promise<OAuthTokens>): Promise<OAuthTokens>;
+  /** Store what is still waiting, at once, and after a renewal that is on its way. */
   flush(): Promise<void>;
 }
 
-export interface TokenStorage {
-  load: () => Promise<OAuthTokens | null>;
-  save: (tokens: OAuthTokens) => Promise<void>;
-  lock?: Lock;
-  logger?: Pick<Logger, "info" | "error">;
+/** Whether it is certain that WHOOP has not used the refresh token, or has refused it for good. */
+function isSettled(error: unknown): boolean {
+  if (error instanceof WhoopTokenError) return error.kind !== "unknown";
+  return error instanceof WhoopNetworkError;
 }
 
-export function createTokenKeeper({ load, save, lock, logger }: TokenStorage): TokenKeeper {
-  let waiting: OAuthTokens | undefined;
+export function createTokenKeeper(
+  files: TokenFiles,
+  logger?: Pick<Logger, "info" | "warn" | "error">
+): TokenKeeper {
+  /** Tokens that are not on the disk yet, and the access token they are to replace there. */
+  let waiting: { tokens: OAuthTokens; replaces: string | undefined } | undefined;
   let failures = 0;
   let again: NodeJS.Timeout | undefined;
-  let writing: Promise<void> = Promise.resolve();
+  let exchanging: Promise<unknown> = Promise.resolve();
 
-  async function store(): Promise<void> {
-    const tokens = waiting;
-    if (!tokens) return;
+  /** One process at a time, and a shutdown waits for it: an answer that is lost costs the sign-in. */
+  function locked<T>(work: () => Promise<T>): Promise<T> {
+    const done = files.lock(work);
+    exchanging = done.catch(() => {});
+    return done;
+  }
+
+  function storeLater(error: unknown): void {
+    const retryInMs = WRITE_AGAIN_MS[Math.min(failures, WRITE_AGAIN_MS.length - 1)]!;
+    failures++;
+    logger?.error("whoop tokens not stored, kept in memory until the write succeeds", {
+      reason: error instanceof WhoopTokenError ? error.message : reasonOf(error),
+      failures,
+      retryInMs,
+    });
     clearTimeout(again);
+    again = setTimeout(() => void flush(), retryInMs);
+    again.unref();
+  }
+
+  /** Every write goes through here, under the lock. */
+  async function store(): Promise<void> {
+    if (!waiting) return;
+    const { tokens, replaces } = waiting;
     try {
-      await save(tokens);
+      const stored = await files.stored();
+      if (stored && stored.access_token !== replaces) {
+        logger?.warn("whoop tokens of another process are newer, those of this one are dropped");
+      } else {
+        await files.save(tokens);
+        await files.clearSent().catch(() => {}); // of a token that is gone, so it does no harm
+        if (failures > 0) logger?.info("whoop tokens stored", { failures });
+      }
     } catch (error: unknown) {
-      const retryInMs = WRITE_AGAIN_MS[Math.min(failures, WRITE_AGAIN_MS.length - 1)]!;
-      failures++;
-      logger?.error("whoop tokens not stored, kept in memory until the write succeeds", {
-        reason: reasonOf(error),
-        failures,
-        retryInMs,
-      });
-      again = setTimeout(() => void flush(), retryInMs);
-      again.unref();
+      storeLater(error);
       return;
     }
-    // Newer ones may have come in the meantime; their own write is next in line.
-    if (waiting === tokens) waiting = undefined;
-    if (failures > 0) logger?.info("whoop tokens stored", { failures });
+    clearTimeout(again);
+    waiting = undefined;
     failures = 0;
   }
 
-  /** One write at a time, so that older tokens never replace newer ones. */
-  function flush(): Promise<void> {
-    writing = writing.then(store);
-    return writing;
+  async function flush(): Promise<void> {
+    await exchanging;
+    if (waiting) await files.lock(store).catch(storeLater);
+  }
+
+  /** Under the lock. Resolves after the first attempt to store the tokens. */
+  async function keep(tokens: OAuthTokens, replaced: OAuthTokens | null): Promise<void> {
+    waiting = { tokens, replaces: replaced?.access_token };
+    if (!tokens.refresh_token) {
+      logger?.error("whoop sent no new refresh token, a new authorization is needed", {
+        accessUntil: new Date(tokens.expires_at).toISOString(),
+      });
+    }
+    await store();
+  }
+
+  /** What is stored, for one that is about to replace it. */
+  async function readStored(): Promise<OAuthTokens | null> {
+    return files.stored().catch((error: unknown) => {
+      throw blockedByFiles(`The stored tokens cannot be read (${reasonOf(error)}).`);
+    });
+  }
+
+  /** Sends a refresh token, unless it was sent before. */
+  async function spend(
+    refreshToken: string,
+    exchange: (refreshToken: string) => Promise<OAuthTokens>
+  ): Promise<OAuthTokens> {
+    if (!refreshToken) return exchange(refreshToken); // which says that there is none
+    let sent: boolean;
+    try {
+      sent = await files.wasSent(refreshToken);
+      if (!sent) await files.markSent(refreshToken);
+    } catch (error: unknown) {
+      throw blockedByFiles(
+        `The renewal cannot be noted in the data directory (${reasonOf(error)}).`
+      );
+    }
+    if (sent) {
+      throw new WhoopTokenError(
+        "The stored refresh token was sent to WHOOP before, and its answer was lost. It works only once, so a new authorization is needed.",
+        "unknown"
+      );
+    }
+    try {
+      return await exchange(refreshToken);
+    } catch (error: unknown) {
+      if (isSettled(error)) await files.clearSent().catch(() => {});
+      throw error;
+    }
   }
 
   return {
-    load: async () => waiting ?? (await load()),
-    keep: (tokens) => {
-      waiting = tokens;
-      if (!tokens.refresh_token) {
-        logger?.error("whoop sent no new refresh token, a new authorization is needed", {
-          accessUntil: new Date(tokens.expires_at).toISOString(),
-        });
-      }
-      return flush();
-    },
-    lock,
+    load: async () => waiting?.tokens ?? (await files.load()),
+    renew: (rejected, exchange) =>
+      locked(async () => {
+        await store();
+        const newest = waiting?.tokens ?? (await readStored());
+        if (!newest) {
+          throw new Error(
+            "Token refresh failed: no stored tokens found. Re-authentication may be required."
+          );
+        }
+        if (newest.access_token !== rejected && !isTokenExpired(newest)) return newest;
+        if (waiting) throw blockedByFiles("The last tokens could not be stored yet.");
+        const renewed = await spend(newest.refresh_token, exchange);
+        await keep(renewed, newest);
+        return renewed;
+      }),
+    signIn: (exchange) =>
+      locked(async () => {
+        const replaced = await readStored();
+        const tokens = await exchange();
+        await keep(tokens, replaced);
+        return tokens;
+      }),
     flush,
   };
 }

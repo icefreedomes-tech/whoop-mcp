@@ -6,6 +6,7 @@ import {
   createWhoopClient,
 } from "../../src/api/client.js";
 import type { WhoopClient } from "../../src/api/client.js";
+import { WhoopTokenError } from "../../src/api/errors.js";
 
 // ---------------------------------------------------------------------------
 // Task 4a: WhoopApiError
@@ -768,6 +769,13 @@ describe("createWhoopClient", () => {
       expect(error).toBeInstanceOf(WhoopAuthError);
       expect((error as Error).message).toContain("Try again in a few minutes");
       expect((error as Error).message).not.toMatch(/re-?authenticat/i);
+    });
+
+    it("says what is known when a refresh was not sent or got no answer", async () => {
+      const failWith = (cause: unknown): WhoopAuthError => new WhoopAuthError(cause);
+      const blocked = failWith(new WhoopTokenError("No lock. Nothing was sent.", "blocked"));
+      expect(blocked).toMatchObject({ message: "No lock. Nothing was sent.", needsConsent: false });
+      expect(failWith(new WhoopTokenError("lost", "unknown")).needsConsent).toBe(true);
     });
 
     it("WhoopAuthError has name 'WhoopAuthError'", async () => {
