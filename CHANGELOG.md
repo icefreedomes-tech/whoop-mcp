@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `doctor` checks the redirect URI and the callback timeout, and `setup --verify` signs in with the settings that the client gets.
 
 ### Changed
-- **Breaking:** a trend needs four measured days. With fewer, `get_trend` and `get_weekly_summary` keep the values and their statistics, and the direction is null. This is a rule of this server, not a WHOOP standard.
+- **Breaking:** a trend needs four measured days. With fewer, the direction is null in `get_trend` and `get_weekly_summary`; `get_trend` keeps the values, and from two measured days on their statistics. This is a rule of this server, not a WHOOP standard.
 - **Breaking:** in aggregate mode a figure that rests on fewer than four measured days, nights or scored workouts is null. The average of one day is the value of that day. README says why this is still not anonymity.
 - **Breaking:** a `CALLBACK_TIMEOUT_MS`, `WHOOP_MCP_DISABLE_RESOURCES` or `WHOOP_REDIRECT_URI` that cannot be understood stops the server, `setup` and `doctor`. `CALLBACK_TIMEOUT_MS=5m` was read as 5 ms.
 - **Breaking:** "last 7 days" means seven dates with today as the last, as in the analytical tools; it covered eight. The analytical tools refuse a period that begins after today in the same words.
