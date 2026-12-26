@@ -7,9 +7,27 @@ const SETUP_TOOLS = [
   {name:"begin_whoop_connection",description:"Start a private read-only WHOOP connection for the signed-in owner. Returns a short-lived URL and user code; enter the connector password only on the WHOOP MCP server.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false}},
   {name:"finish_whoop_connection",description:"Complete the owner's previously initiated WHOOP OAuth authorization after they have approved it on the server. Stores encrypted grant credentials, not health records.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false}},
   {name:"whoop_connection_status",description:"Check whether this signed-in owner's read-only connection is set up. Does not read health records.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true}},
-  {name:"forget_whoop_connection",description:"Remove this owner's saved WHOOP connector credentials locally. Requires a new authorization for future access.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true}}
+  {name:"forget_whoop_connection",description:"Remove this owner's saved WHOOP connector credentials locally, also when they can no longer be read. Only at the explicit request of the owner. Requires a new authorization for future access.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true}}
 ];
 const errorResult = message => ({isError:true,content:[{type:"text",text:message}]});
+const KEY_MISSING = "The bridge has no valid BRIDGE_ENCRYPTION_KEY. Nothing was deleted. The owner of the Site has to set the key again.";
+const UNREADABLE = "The saved connection cannot be read: the encryption key of this bridge has changed, or the record is damaged. Nothing was deleted. The owner can put the former key back. Only if the owner explicitly asks for it, remove the record with forget_whoop_connection and connect again.";
+const NOT_OFFERED = "Your WHOOP MCP server does not offer this tool. In its aggregate privacy mode it has only summaries. Use one of the available_tools that whoop_connection_status names.";
+const FAILED = "WHOOP MCP reported an error while reading this data.";
+const FAILURES = new Map([
+  ["invalid_dates","The dates were not accepted. Give them as YYYY-MM-DD, or a period such as \"last 7 days\", that does not start in the future."],
+  ["invalid_input","The request was not accepted. Check its parameters and the range of dates."],
+  ["whoop_unreachable","WHOOP cannot be reached right now. Try again in a few minutes."],
+  ["whoop_authorization","The WHOOP MCP server cannot use its own WHOOP sign-in right now. Try again in a few minutes; if it stays so, the owner has to sign in to WHOOP again on that server. This connection is not affected."],
+  ["contract","WHOOP sent this data in a form that the WHOOP MCP server does not know. Trying again does not help; tell the owner of the server."],
+]);
+/** What the server says of a failure, in the words of the bridge: only its kind is passed on. */
+function failureText(meta) {
+  if(meta?.reason!=="whoop_error")return FAILURES.get(meta?.reason)??FAILED;
+  return [400,404,422].includes(meta.status)
+    ? "WHOOP has no such record or refused the parameters. Check the IDs and dates rather than trying again."
+    : "WHOOP refused the request or failed. Try again later.";
+}
 const okResult = value => ({isError:false,content:[{type:"text",text:JSON.stringify(value)}]});
 const chars = s => new TextEncoder().encode(s);
 const b64 = v => btoa(String.fromCharCode(...new Uint8Array(v)));
@@ -32,7 +50,6 @@ export async function decryptState(env,owner,value) {
 }
 async function withLease(env,owner,fn) {
   if(!env.DB)throw new Error("Database unavailable");
-  await getKey(env);
   const stamp=Date.now(), lease=crypto.randomUUID();
   await env.DB.prepare("INSERT INTO oauth_connection (owner) VALUES (?) ON CONFLICT(owner) DO NOTHING").bind(owner).run();
   const lock=await env.DB.prepare("UPDATE oauth_connection SET lease=?,locked_until=? WHERE owner=? AND locked_until<?").bind(lease,stamp+120000,owner,stamp).run();
@@ -40,13 +57,14 @@ async function withLease(env,owner,fn) {
   try {
     const row=await env.DB.prepare("SELECT kind,ciphertext FROM oauth_connection WHERE owner=? AND lease=?").bind(owner,lease).first();
     if(!row)throw new Error("Connection state unavailable");
-    let state=row.ciphertext ? await decryptState(env,owner,row.ciphertext) : null;
+    let state=null,unreadable=false;
+    if(row.ciphertext)try{state=await decryptState(env,owner,row.ciphertext);}catch{unreadable=true;}
     const save=async(kind,value)=>{
       const ciphertext=value ? await encryptState(env,owner,value) : null;
       const update=await env.DB.prepare("UPDATE oauth_connection SET kind=?,ciphertext=? WHERE owner=? AND lease=?").bind(kind,ciphertext,owner,lease).run();
       if(update.meta?.changes!==1)throw new Error("Connection update failed");
     };
-    return await fn(row.kind,state,save);
+    return await fn(row.kind,state,save,unreadable);
   } finally {
     await env.DB.prepare("UPDATE oauth_connection SET lease=NULL,locked_until=0 WHERE owner=? AND lease=?").bind(owner,lease).run();
   }
@@ -110,7 +128,7 @@ async function readRPC(response,id) {
   } finally {await reader.cancel().catch(()=>{});}
   throw new Error("No matching upstream response");
 }
-export async function callMcp(access,name,args,fetcher=fetch) {
+async function withSession(access,fetcher,work) {
   let session, version="2025-03-26";
   const send=async(method,params,id)=>{
     const headers={"Authorization":"Bearer "+access,"Accept":"application/json, text/event-stream","Content-Type":"application/json"};
@@ -126,27 +144,60 @@ export async function callMcp(access,name,args,fetcher=fetch) {
     if(init.error||!init.result?.protocolVersion)throw new Error("MCP initialization failed");
     version=init.result.protocolVersion;
     await send("notifications/initialized",{},null);
-    const call=await send("tools/call",{name,arguments:args},2);
-    if(call.error||!call.result)return errorResult("WHOOP MCP did not complete the requested read.");
-    if(call.result.isError)return errorResult("WHOOP MCP reported an error while reading this data.");
-    const result={isError:false,content:Array.isArray(call.result.content)?call.result.content.filter(v=>v.type==="text"&&typeof v.text==="string").map(v=>({type:"text",text:v.text})):[]};
-    if(call.result.structuredContent!==undefined)result.structuredContent=call.result.structuredContent;
-    return result;
+    return await work(send);
   }finally{
     if(session) {
       try{const response=await fetcher(RESOURCE,{method:"DELETE",headers:{Authorization:"Bearer "+access,"Mcp-Session-Id":session,"MCP-Protocol-Version":version},redirect:"error",signal:AbortSignal.timeout(5000)});if(response.body)await response.body.cancel();}catch{}
     }
   }
 }
+/** The tools of this bridge that the server has as well; its privacy mode decides. */
+async function availableTools(send) {
+  const answer=await send("tools/list",{},3);
+  if(!Array.isArray(answer.result?.tools))throw new Error("Tool discovery failed");
+  const names=new Set(answer.result.tools.map(t=>t?.name));
+  return WHOOP_TOOLS.map(t=>t.name).filter(name=>names.has(name));
+}
+/**
+ * One read. `discover` asks first which tools the server has, and `learn` gets
+ * the answer. A failure of unknown kind may be a tool that is no longer there.
+ */
+export async function callMcp(access,name,args,fetcher=fetch,{discover=false,learn=async()=>{}}={}) {
+  return withSession(access,fetcher,async send=>{
+    const isMissing=async()=>{
+      try{const names=await availableTools(send);await learn(names);return !names.includes(name);}
+      catch{return false;}
+    };
+    if(discover&&await isMissing())return errorResult(NOT_OFFERED);
+    const {result}=await send("tools/call",{name,arguments:args},2);
+    if(!result||result.isError)return errorResult(!result?._meta?.reason&&await isMissing()?NOT_OFFERED:failureText(result?._meta));
+    const read={isError:false,content:Array.isArray(result.content)?result.content.filter(v=>v.type==="text"&&typeof v.text==="string").map(v=>({type:"text",text:v.text})):[]};
+    if(result.structuredContent!==undefined)read.structuredContent=result.structuredContent;
+    return read;
+  });
+}
+/** What tools/list offers this owner: all tools until a connection has told which of them the server has. */
+async function offeredTools(request,env) {
+  const owner=request.headers.get("oai-authenticated-user-id");
+  if(!owner||!env?.DB)return WHOOP_TOOLS;
+  try{
+    const row=await env.DB.prepare("SELECT kind,ciphertext FROM oauth_connection WHERE owner=?").bind(owner).first();
+    const {tools}=row?.kind==="connected"&&row.ciphertext?await decryptState(env,owner,row.ciphertext):{};
+    return Array.isArray(tools)?WHOOP_TOOLS.filter(t=>tools.includes(t.name)):WHOOP_TOOLS;
+  }catch{return WHOOP_TOOLS;}
+}
 async function connectionAction(name,args,request,env) {
   const owner=request.headers.get("oai-authenticated-user-id");
   if(!owner)return errorResult("Authenticated owner identity is required.");
   const schema=[...SETUP_TOOLS,...WHOOP_TOOLS].find(t=>t.name===name);
   if(!schema||!validArgs(schema.inputSchema,args))return errorResult("Invalid or unrecognized tool arguments.");
-  return withLease(env,owner,async(kind,state,save)=>{
+  return withLease(env,owner,async(kind,state,save,unreadable)=>{
     const now=Date.now();
-    if(name==="whoop_connection_status")return okResult({status:kind==="connected"?"authorized":kind==="pending"&&state?.expires_at>now?"authorization_required":"not_connected",live_data_stored:false});
+    // First of all: the owner must be able to give up what nobody can read any more.
     if(name==="forget_whoop_connection"){await save("none",null);return okResult({status:"local_credentials_removed"});}
+    try{await getKey(env);}catch{return errorResult(KEY_MISSING);}
+    if(unreadable)return name==="whoop_connection_status"?okResult({status:"unreadable",advice:UNREADABLE,live_data_stored:false}):errorResult(UNREADABLE);
+    if(name==="whoop_connection_status")return okResult({status:kind==="connected"?"authorized":kind==="pending"&&state?.expires_at>now?"authorization_required":"not_connected",...(kind==="connected"&&state?.tools&&{available_tools:state.tools}),live_data_stored:false});
     if(name==="begin_whoop_connection"){
       if(kind==="connected")return okResult({status:"already_authorized"});
       if(kind==="pending"&&state?.expires_at>now)return viewPending(state);
@@ -170,18 +221,26 @@ async function connectionAction(name,args,request,env) {
         return errorResult(response.body?.error==="authorization_pending"?"Waiting for owner approval on the server.":"Authorization not completed. Check the approval page or start a new connection.");
       }
       if(!validTokenResponse(response.body)){await save("none",null);return errorResult("Authorization response is incomplete. Start a new connection.");}
-      await save("connected",toToken(response.body));return okResult({status:"authorized",read_only:true,live_data_stored:false});
+      const token=toToken(response.body);
+      await save("connected",token);
+      // Without the list every tool stays offered, and a call tells whether the server has it.
+      await withSession(token.access_token,fetch,async send=>save("connected",{...token,tools:await availableTools(send)})).catch(()=>{});
+      return okResult({status:"authorized",read_only:true,live_data_stored:false});
     }
     if(kind!=="connected"||!state)return errorResult("WHOOP is not connected. Start and complete owner authorization first.");
+    let discover=!state.tools?.includes(name);
     if(state.expires_at<=now+60000){
       const old=state.refresh_token;
       // Do not retry a potentially consumed refresh token after a crash or network uncertainty.
       await save("none",null);
-      const response=await tokenRequest("/token",{grant_type:"refresh_token",client_id:DEVICE_ID,refresh_token:old,scope:"mcp",resource:RESOURCE});
+      const response=await tokenRequest("/token",{grant_type:"refresh_token",client_id:DEVICE_ID,refresh_token:old,scope:"mcp",resource:RESOURCE}).catch(()=>null);
+      if(!response)return errorResult("The renewal of the authorization got no certain answer, so it was ended. Please reconnect.");
       if(!response.ok||!validTokenResponse(response.body))return errorResult("WHOOP authorization expired. Please reconnect.");
-      state=toToken(response.body);await save("connected",state);
+      state={...toToken(response.body),tools:state.tools};await save("connected",state);
+      discover=true;
     }
-    try{return await callMcp(state.access_token,name,args);}
+    const learn=tools=>save("connected",{...state,tools});
+    try{return await callMcp(state.access_token,name,args,fetch,{discover,learn});}
     catch(e){if(e.status===401){await save("none",null);return errorResult("WHOOP authorization is no longer valid. Reconnect.");}return errorResult("WHOOP MCP is temporarily unavailable; no measurements were retrieved.");}
   });
 }
@@ -227,7 +286,7 @@ export default {
       case "server/discover":return rpc(id,{supportedVersions:[VERSION],capabilities:{tools:{}},serverInfo:{name:"whoop-dot-bridge",version:"0.1.0"}});
       case "initialize":return rpc(id,{protocolVersion:body.params?.protocolVersion??VERSION,capabilities:{tools:{}},serverInfo:{name:"whoop-dot-bridge",version:"0.1.0"}});
       case "ping":return rpc(id,{});
-      case "tools/list":return rpc(id,{tools:[tool,...SETUP_TOOLS,...WHOOP_TOOLS]});
+      case "tools/list":return rpc(id,{tools:[tool,...SETUP_TOOLS,...await offeredTools(request,env)]});
       case "tools/call":
         if(body.params?.name!==tool.name) {
           try {return rpc(id,await connectionAction(body.params?.name,body.params?.arguments??{},request,env??{}));}

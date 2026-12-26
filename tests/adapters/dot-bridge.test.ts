@@ -9,6 +9,7 @@ import type { RequestListener } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import bridge from "../../adapters/dot-bridge/worker/index.js";
+import type { PrivacyMode } from "../../src/privacy.js";
 import { createWhoopServer } from "../../src/server.js";
 import { createBearerValidator } from "../../src/transport/bearer-auth.js";
 import { createConnectionStore, type ConnectionStore } from "../../src/transport/connections.js";
@@ -67,7 +68,10 @@ function storage(): unknown {
   return { prepare };
 }
 
-async function startServer(connections: ConnectionStore): Promise<{
+async function startServer(
+  connections: ConnectionStore,
+  privacy: { mode: PrivacyMode } = { mode: "standard" }
+): Promise<{
   address: string;
   stop: () => Promise<void>;
 }> {
@@ -81,7 +85,8 @@ async function startServer(connections: ConnectionStore): Promise<{
     connections,
   });
   const http = await createHttpServer({
-    createMcpServer: () => createWhoopServer(createFakeWhoop(regularWorld())).server,
+    createMcpServer: () =>
+      createWhoopServer(createFakeWhoop(regularWorld()), { privacyMode: privacy.mode }).server,
     authToken: OWNER_TOKEN,
     port: 0,
     host: "127.0.0.1",
@@ -98,27 +103,115 @@ async function startServer(connections: ConnectionStore): Promise<{
   };
 }
 
+/** A bridge whose requests go to the server at this address. */
+function startBridge(address: string): {
+  asked: string[];
+  call: (name: string, args?: unknown) => Promise<{ isError: boolean; text: string }>;
+  offered: () => Promise<string[]>;
+  connect: () => Promise<string>;
+} {
+  const direct = fetch;
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    asked.push(new URL(url).pathname);
+    return direct(url.replace(ORIGIN, address), init);
+  });
+  const env = { DB: storage(), BRIDGE_ENCRYPTION_KEY: randomBytes(32).toString("hex") };
+  const call = async (
+    name: string,
+    args: unknown = {}
+  ): Promise<{ isError: boolean; text: string }> => {
+    const answer = await ask("tools/call", { name, arguments: args }, env);
+    const { isError, content } = answer as { isError: boolean; content: { text: string }[] };
+    return { isError, text: content[0]!.text };
+  };
+  return {
+    asked,
+    call,
+    offered: async () => {
+      const { tools } = (await ask("tools/list", {}, env)) as { tools: Tool[] };
+      return tools.map(({ name }) => name).filter((name) => !/connection/.test(name));
+    },
+    connect: async () => {
+      const { text } = await call("begin_whoop_connection");
+      const { user_code } = JSON.parse(text) as { user_code: string };
+      await direct(`${address}/device`, {
+        method: "POST",
+        body: new URLSearchParams({ user_code, connector_password: PASSWORD }),
+      });
+      return (await call("finish_whoop_connection")).text;
+    },
+  };
+}
+
+const toolsOf = (mode: PrivacyMode): string[] =>
+  (JSON.parse(readFileSync(`tests/golden/tools/${mode}.json`, "utf-8")) as Tool[]).map(
+    ({ name }) => name
+  );
+
 describe("a connection through the bridge", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
+  it.each<PrivacyMode>(["standard", "aggregate"])(
+    "offers what a server in %s mode has once it is connected",
+    async (mode) => {
+      const { address, stop } = await startServer(createConnectionStore(), { mode });
+      const { call, connect, offered } = startBridge(address);
+      try {
+        expect(await offered()).toEqual(toolsOf("standard"));
+        await connect();
+        expect(await offered()).toEqual(toolsOf(mode));
+        const status = JSON.parse((await call("whoop_connection_status")).text) as unknown;
+        expect(status).toMatchObject({ status: "authorized", available_tools: toolsOf(mode) });
+        expect(await call("get_baselines")).toMatchObject({ isError: false });
+
+        const { isError, text } = await call("get_profile");
+        expect(isError).toBe(mode === "aggregate");
+        if (isError) expect(text).toMatch(/does not offer this tool/);
+      } finally {
+        await stop();
+      }
+    }
+  );
+
+  it("notices when the server changes its mode", async () => {
+    const privacy: { mode: PrivacyMode } = { mode: "standard" };
+    const { address, stop } = await startServer(createConnectionStore(), privacy);
+    const { call, connect, offered } = startBridge(address);
+    try {
+      await connect();
+      privacy.mode = "aggregate";
+      expect((await call("get_profile")).text).toMatch(/does not offer this tool/);
+      expect(await offered()).toEqual(toolsOf("aggregate"));
+      privacy.mode = "standard";
+      expect(await call("get_profile")).toMatchObject({ isError: false });
+      expect(await offered()).toEqual(toolsOf("standard"));
+    } finally {
+      await stop();
+    }
+  });
+
+  it("says that dates were wrong, without the words of the caller", async () => {
+    const { address, stop } = await startServer(createConnectionStore());
+    const { call, connect } = startBridge(address);
+    try {
+      await connect();
+      const { isError, text } = await call("get_sleep_collection", { start: "last night" });
+      expect(isError).toBe(true);
+      expect(text).toMatch(/YYYY-MM-DD/);
+      expect(text).not.toContain("last night");
+    } finally {
+      await stop();
+    }
+  });
+
   it("is approved by the owner, reads, renews itself and ends", async () => {
     const connections = createConnectionStore();
     const { address, stop } = await startServer(connections);
-    const direct = fetch;
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      asked.push(new URL(url).pathname);
-      return direct(url.replace(ORIGIN, address), init);
-    });
-    const env = { DB: storage(), BRIDGE_ENCRYPTION_KEY: randomBytes(32).toString("hex") };
-    const call = async (name: string): Promise<{ isError: boolean; text: string }> => {
-      const answer = await ask("tools/call", { name, arguments: {} }, env);
-      const { isError, content } = answer as { isError: boolean; content: { text: string }[] };
-      return { isError, text: content[0]!.text };
-    };
+    const { asked, call, connect } = startBridge(address);
     const profile = { isError: false, profile: PROFILE };
     const readProfile = async (): Promise<unknown> => {
       const { isError, text } = await call("get_profile");
@@ -126,14 +219,7 @@ describe("a connection through the bridge", () => {
     };
 
     try {
-      const { user_code } = JSON.parse((await call("begin_whoop_connection")).text) as {
-        user_code: string;
-      };
-      await direct(`${address}/device`, {
-        method: "POST",
-        body: new URLSearchParams({ user_code, connector_password: PASSWORD }),
-      });
-      expect((await call("finish_whoop_connection")).text).toContain('"status":"authorized"');
+      expect(await connect()).toContain('"status":"authorized"');
       expect(await readProfile()).toEqual(profile);
       expect(connections.list()).toHaveLength(1);
 
