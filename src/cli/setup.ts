@@ -17,7 +17,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { resolve, win32 } from "node:path";
+import { isAbsolute, resolve, win32 } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 import { parseEnv } from "node:util";
 
@@ -26,7 +26,7 @@ import { authenticate } from "../auth/oauth.js";
 import type { OAuthConfig } from "../auth/oauth.js";
 import { createTokenKeeper } from "../auth/token-keeper.js";
 import { loadTokens, openTokenFiles } from "../auth/token-store.js";
-import { writePrivateFile } from "../auth/private-file.js";
+import { reasonOf, writePrivateFile } from "../auth/private-file.js";
 import { createTokenRefresh } from "../auth/token-refresh.js";
 import { createWhoopClient } from "../api/client.js";
 import { parsePrivacyMode, parseResourcesDisabled } from "../config.js";
@@ -237,7 +237,7 @@ export interface RunSetupDeps {
   /** The sign-in saved before; `--verify` never deletes it. */
   readonly loadTokens?: typeof loadTokens;
   /** Fetch the profile after authenticate() to prove the access token works. */
-  readonly fetchProfile?: (accessToken: string) => Promise<unknown>;
+  readonly fetchProfile?: (accessToken: string, config: OAuthConfig) => Promise<unknown>;
   readonly fs?: {
     readFile: (path: string, encoding: "utf8") => Promise<string>;
     /** Replaces the whole file at once, or leaves it as it was. */
@@ -259,11 +259,7 @@ const DEFAULT_DEPS: SetupDeps = {
 };
 
 /** Fetch the profile as the server would: it renews a sign-in that WHOOP no longer accepts. */
-async function defaultFetchProfile(accessToken: string): Promise<unknown> {
-  const config = {
-    clientId: process.env.WHOOP_CLIENT_ID ?? "",
-    clientSecret: process.env.WHOOP_CLIENT_SECRET ?? "",
-  };
+async function defaultFetchProfile(accessToken: string, config: OAuthConfig): Promise<unknown> {
   const onTokenRefresh = createTokenRefresh(config, createTokenKeeper(openTokenFiles()));
   return getProfile(createWhoopClient({ accessToken, onTokenRefresh }));
 }
@@ -287,7 +283,7 @@ export async function runSetup(options: SetupOptions = {}, deps: RunSetupDeps = 
   const target = await chooseTarget(options, merged.io);
   const configPath = options.configPath ?? claudeDesktopConfigPath();
   const existing =
-    target === "claude-desktop" ? await readExistingEntry(configPath, merged.fs, out) : null;
+    target === "claude-desktop" ? await readExistingEntry(configPath, merged.fs) : null;
 
   // Explicit --client-id / --client-secret flags replace the credentials of an existing entry.
   const explicitFlags = options.clientId !== undefined || options.clientSecret !== undefined;
@@ -310,12 +306,12 @@ export async function runSetup(options: SetupOptions = {}, deps: RunSetupDeps = 
   const checked = options.verify ? await verifyCredentials(env, merged, out) : undefined;
 
   const changed = Object.keys(env).filter((name) => env[name] !== existing?.settings[name]);
-  if (existing && startsThisServer(existing.entry) && !changed.length) {
+  if (existing && startsThisServer(existing.launch) && !changed.length) {
     if (checked === undefined) out.write("Re-run with --verify to confirm credentials work.\n");
     else out.write(checked ? "Existing config verified: no changes made.\n" : "No changes made.\n");
     return;
   }
-  if (existing && !startsThisServer(existing.entry)) {
+  if (existing && !startsThisServer(existing.launch)) {
     out.write("It starts another program. Its settings are kept, and it will start this server.\n");
   }
   if (existing && changed.length) out.write(`Settings that change: ${changed.join(", ")}.\n`);
@@ -402,17 +398,31 @@ async function emitConfig(
   out.write(`  ${command(env)}\n\n`);
 }
 
+/** How an entry starts a server that takes its restrictions only from settings known here. */
+interface KnownLaunch {
+  /** The options of Node.js that name env files, as they stand in the entry. */
+  readonly envOptions: readonly string[];
+  readonly envFiles: ReadonlyArray<{ path: string; optional: boolean }>;
+  /** The script and its arguments; empty where the entry does not run this server. */
+  readonly script: readonly string[];
+}
+
 interface ExistingEntry {
   readonly entry: ClaudeDesktopServerEntry;
+  readonly launch: KnownLaunch;
   /** What the server gets from it: the entry's own settings over those of its env files. */
   readonly settings: Readonly<Record<string, string>>;
 }
 
-/** The `whoop` entry of Claude Desktop, if there is one. */
+/**
+ * The `whoop` entry of Claude Desktop, if there is one.
+ *
+ * @throws when the entry may restrict what a client sees in a way that is not
+ *   visible here: a new entry would then open more data without a word
+ */
 async function readExistingEntry(
   path: string,
-  filesystem: Required<RunSetupDeps>["fs"],
-  out: NodeJS.WritableStream
+  filesystem: Required<RunSetupDeps>["fs"]
 ): Promise<ExistingEntry | null> {
   let parsed: ClaudeDesktopConfig;
   try {
@@ -422,20 +432,77 @@ async function readExistingEntry(
   }
   const entry = parsed.mcpServers?.whoop;
   if (!entry) return null;
+  const launch = knownLaunch(entry);
+  if (!launch) throw unknownRestrictions("it starts another program or has other options", path);
   let settings = {};
-  for (const option of envFileOptions(entry)) {
-    const file = option.slice(option.indexOf("=") + 1);
-    try {
-      settings = { ...settings, ...parseEnv(await filesystem.readFile(file, "utf8")) };
-    } catch {
-      out.write(`Could not read ${file}, so the settings in it are not known here.\n`);
-    }
+  for (const file of launch.envFiles) {
+    settings = { ...settings, ...(await readEnvFile(file, path, filesystem)) };
   }
-  return { entry, settings: { ...settings, ...entry.env } };
+  return { entry, launch, settings: { ...settings, ...entry.env } };
 }
 
-function envFileOptions({ args = [] }: ClaudeDesktopServerEntry): string[] {
-  return args.filter((arg) => /^--env-file(-if-exists)?=/.test(arg));
+function unknownRestrictions(why: string, configPath: string): Error {
+  return new Error(
+    `Setup cannot tell what the whoop entry in ${configPath} lets a client see: ${why}. ` +
+      "Nothing was changed. Correct the entry or remove it, then run setup again. For a client " +
+      "that may only see aggregates set WHOOP_MCP_PRIVACY_MODE=aggregate before that."
+  );
+}
+
+async function readEnvFile(
+  { path, optional }: KnownLaunch["envFiles"][number],
+  configPath: string,
+  filesystem: Required<RunSetupDeps>["fs"]
+): Promise<NodeJS.Dict<string>> {
+  // The client starts the server in a folder of its own choice
+  if (!isAbsolute(path)) throw unknownRestrictions(`${path} is not a full path`, configPath);
+  try {
+    return parseEnv(await filesystem.readFile(path, "utf8"));
+  } catch (error: unknown) {
+    if (optional && reasonOf(error) === "ENOENT") return {};
+    throw unknownRestrictions(`${path} cannot be read (${reasonOf(error)})`, configPath);
+  }
+}
+
+/**
+ * Reads an entry that runs this server with Node.js, and perhaps with env files,
+ * or the npm package of its first author, which knows the same settings. Any other
+ * program, script or option could restrict the server by itself: null.
+ */
+function knownLaunch(entry: Partial<ClaudeDesktopServerEntry>): KnownLaunch | null {
+  const { command = "", args = [] } = entry;
+  // win32 finds the name behind both kinds of slashes
+  const program = win32.basename(command).toLowerCase();
+  if (/^npx(\.cmd)?$/.test(program)) return packageLaunch(args);
+  if (/^node(\.exe)?$/.test(program)) return nodeLaunch(args);
+  return null;
+}
+
+function packageLaunch(args: readonly string[]): KnownLaunch | null {
+  const [name = "", ...more] = args.filter((arg) => arg !== "-y" && arg !== "--yes");
+  const isPackage = /^whoop-ai-mcp(@[\w.-]+)?$/.test(name) && !more.length;
+  return isPackage ? { envOptions: [], envFiles: [], script: [] } : null;
+}
+
+const ENV_FILE_OPTION = /^--env-file(-if-exists)?(?:=(.*))?$/s;
+
+function nodeLaunch(args: readonly string[]): KnownLaunch | null {
+  const envFiles: Array<{ path: string; optional: boolean }> = [];
+  let at = 0;
+  for (; at < args.length; at++) {
+    const option = ENV_FILE_OPTION.exec(args[at]!);
+    if (!option) break;
+    // Node.js takes the path behind "=" or as the next argument
+    const path = option[2] ?? args[++at];
+    if (!path) return null;
+    envFiles.push({ path, optional: option[1] !== undefined });
+  }
+  const script = args.slice(at);
+  const isThisServer = resolve(script[0] ?? "") === resolve(launchCommand().args[0]!);
+  if (script.length && !isThisServer) return null;
+  // Some versions of Node.js read them behind the script as well
+  if (script.some((arg) => ENV_FILE_OPTION.test(arg))) return null;
+  return { envOptions: args.slice(0, at), envFiles, script };
 }
 
 function credentialsOf(settings: Settings = {}): ServerEnv | null {
@@ -447,37 +514,27 @@ function credentialsOf(settings: Settings = {}): ServerEnv | null {
 
 /** The entry with this server as its program. What an env file says stays in that file. */
 function correctedEntry(
-  { entry, settings }: ExistingEntry,
+  { entry, launch, settings }: ExistingEntry,
   env: ServerEnv
 ): ClaudeDesktopServerEntry {
   const changes = Object.entries(env).filter(([name, value]) => value !== settings[name]);
   const { command, args } = launchCommand();
   return {
     ...entry,
-    ...(!startsThisServer(entry) && { command, args: [...envFileOptions(entry), ...args] }),
+    ...(!startsThisServer(launch) && { command, args: [...launch.envOptions, ...args] }),
     env: { ...entry.env, ...Object.fromEntries(changes) },
   };
 }
 
-/** Whether an entry runs Node.js with this server and nothing else, except for an env file. */
-function startsThisServer(entry: ClaudeDesktopServerEntry): boolean {
-  const { command, args = [] } = entry;
-  // win32 finds the name behind both kinds of slashes
-  const program = win32.basename(command ?? "").toLowerCase();
-  const files = envFileOptions(entry);
-  const [script, ...more] = args.filter((arg) => !files.includes(arg));
-  return (
-    ["node", "node.exe"].includes(program) &&
-    script !== undefined &&
-    more.length === 0 &&
-    resolve(script) === resolve(launchCommand().args[0]!)
-  );
+/** Whether an entry runs this server itself, and not one of its commands. */
+function startsThisServer({ script }: KnownLaunch): boolean {
+  return script.length === 1;
 }
 
 /**
- * Connect to WHOOP and fetch the profile. True if WHOOP saw the credentials:
- * it does for a new or a renewed sign-in, while a saved one that has not run
- * out yet answers whatever client ID and secret were entered.
+ * Connect to WHOOP and fetch the profile. True if WHOOP gave tokens to these
+ * credentials in this run: it does for a new or a renewed sign-in, while a saved
+ * one that has not run out yet answers whatever client ID and secret were entered.
  */
 async function verifyCredentials(
   env: ServerEnv,
@@ -485,38 +542,42 @@ async function verifyCredentials(
   out: NodeJS.WritableStream
 ): Promise<boolean> {
   out.write("\nVerifying credentials with WHOOP...\n");
-  const saved = await deps.loadTokens();
+  let accepted = false;
+  const config: OAuthConfig = {
+    clientId: env.WHOOP_CLIENT_ID,
+    clientSecret: env.WHOOP_CLIENT_SECRET,
+    redirectUri: env.WHOOP_REDIRECT_URI,
+    onAccepted: () => (accepted = true),
+  };
   let accessToken: string;
   try {
-    accessToken = await deps.authenticate({
-      clientId: env.WHOOP_CLIENT_ID,
-      clientSecret: env.WHOOP_CLIENT_SECRET,
-      redirectUri: env.WHOOP_REDIRECT_URI,
-    });
+    accessToken = await deps.authenticate(config);
   } catch (err) {
     throw new Error(
       `Verification failed during OAuth: ${err instanceof Error ? err.message : String(err)}`
     );
   }
-  const checked = accessToken !== saved?.access_token;
-  out.write(checked ? "Signed in: client ID and secret accepted by WHOOP.\n" : "");
   out.write("Fetching profile...\n");
   try {
-    await deps.fetchProfile(accessToken);
+    await deps.fetchProfile(accessToken, config);
     out.write("Profile OK. What it says is not shown here.\n\n");
   } catch (err) {
     throw new Error(
       `Verification failed fetching profile: ${err instanceof Error ? err.message : String(err)}`
     );
   }
-  if (saved && !checked) {
-    out.write(
-      "The connection works with the sign-in saved on this computer, so the client ID and secret " +
-        "were not checked. WHOOP checks them when that sign-in is renewed: run setup --verify " +
-        `again after ${new Date(saved.expires_at).toISOString()}. Do not delete the saved sign-in.\n\n`
-    );
+  if (accepted) {
+    out.write("Signed in: client ID and secret accepted by WHOOP.\n\n");
+    return true;
   }
-  return checked;
+  const saved = await deps.loadTokens();
+  const again = saved ? ` again after ${new Date(saved.expires_at).toISOString()}` : " again later";
+  out.write(
+    "The connection works with the sign-in saved on this computer, so the client ID and secret " +
+      "were not checked. WHOOP checks them when that sign-in is renewed: run setup --verify" +
+      `${again}. Do not delete the saved sign-in.\n\n`
+  );
+  return false;
 }
 
 async function writeClaudeDesktopConfig(
