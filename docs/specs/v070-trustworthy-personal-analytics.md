@@ -56,8 +56,12 @@ the [changelog](../../CHANGELOG.md) says why.
   are unknown when nothing tells it. `data_quality` counts it where its day is shown.
 - Of the versions of one record the latest holds, broken or not, never the order in which WHOOP
   lists them. A broken latest one leaves no figure of an earlier one, and a broken earlier one
-  leaves no trace. Of two written at the same time the sound one counts. Of a sleep whose latest
-  version is lost altogether the times of the one before still tell that there was a night.
+  leaves no trace. Of a sleep whose latest version is broken, all that it still tells holds (whether
+  it was of the daytime, its cycle, its times when they are possible), and only the rest is taken
+  from the version before.
+- Of versions written at the same time the sound one counts, for its figures and for the local time
+  alike. Two sound ones that differ contradict each other: neither is told, and the record counts
+  once as invalid. Records without an id that WHOOP could have given are no versions of each other.
 - A recovery that names a sleep of the daytime is never shown for the night, whatever else of
   that sleep or of its cycle is broken.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or
