@@ -14,6 +14,7 @@ export default defineConfig({
         functions: 70,
         branches: 70,
         statements: 70,
+        "src/{api,auth}/**": { lines: 80, functions: 80, branches: 80, statements: 80 },
       },
     },
   },
