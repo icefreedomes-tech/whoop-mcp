@@ -98,11 +98,15 @@ It names each group of settings and says `pass` or `needs attention`. `private_t
 
 ### 3. Connect a local assistant
 
-MCP local stdio runs on your computer. Use the built file and absolute paths to the ignored environment file so that the client does not install the upstream npm package by mistake.
+MCP local stdio runs on your computer. The `setup` command connects a client to the server you have just built:
 
-The `setup` command still writes a configuration that starts the upstream npm package, so add the entry for this fork by hand.
+```bash
+node --env-file=.env.local dist/index.js setup
+```
 
-For Claude Desktop, add an entry to your existing MCP configuration without replacing other servers:
+It asks for the client. For Claude Desktop it adds the server to the existing configuration, keeps the other servers and leaves the previous file beside it as `.bak`. For Claude Code, Codex and GitHub Copilot in VS Code it prints the command to run. The configuration and the command contain your client ID and secret, so keep them private. Run `setup` again after moving the folder.
+
+To keep the secrets in `.env.local` only, add the entry for Claude Desktop by hand, with absolute paths and without replacing other servers:
 
 ```json
 {

@@ -1,5 +1,5 @@
 /**
- * Interactive `whoop-ai-mcp setup` wizard.
+ * Interactive `setup` wizard. Every configuration starts the server of this folder.
  *
  * Walks a user through:
  *   1. WHOOP OAuth credential entry (prompted, secrets masked)
@@ -18,7 +18,7 @@
 
 import { promises as fs } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 
 import { authenticate } from "../auth/oauth.js";
@@ -34,9 +34,12 @@ import {
   generateClaudeDesktopEntry,
   generateCodexCommand,
   generateCopilotCommand,
+  launchCommand,
   mergeClaudeDesktopConfig,
   type ClaudeDesktopConfig,
+  type ClaudeDesktopServerEntry,
   type ClientTarget,
+  type ServerEnv,
 } from "./config-generators.js";
 
 // ---------------------------------------------------------------------------
@@ -239,7 +242,9 @@ export interface RunSetupDeps {
   };
 }
 
-const DEFAULT_DEPS: Required<Omit<RunSetupDeps, "io">> & { io: PromptIO } = {
+type SetupDeps = Required<Omit<RunSetupDeps, "io">> & { io: PromptIO };
+
+const DEFAULT_DEPS: SetupDeps = {
   io: { input: process.stdin, output: process.stdout },
   authenticate,
   loadTokens,
@@ -277,7 +282,7 @@ async function defaultFetchProfile(accessToken: string): Promise<unknown> {
  * or rejects with a human-readable Error if anything goes wrong.
  */
 export async function runSetup(options: SetupOptions = {}, deps: RunSetupDeps = {}): Promise<void> {
-  const merged: Required<Omit<RunSetupDeps, "io">> & { io: PromptIO } = {
+  const merged: SetupDeps = {
     ...DEFAULT_DEPS,
     ...deps,
     fs: { ...DEFAULT_DEPS.fs, ...(deps.fs ?? {}) },
@@ -288,131 +293,114 @@ export async function runSetup(options: SetupOptions = {}, deps: RunSetupDeps = 
   out.write("WHOOP MCP — Setup Wizard\n");
   out.write("------------------------\n\n");
 
-  // --- Resolve target client first so we can peek at any existing config. ---
-  const target: ClientTarget =
-    options.client ??
-    (((await promptText(
-      merged.io,
-      "Target client (claude-desktop / claude-code / codex / copilot) [claude-desktop]: "
-    )) || "claude-desktop") as ClientTarget);
-  if (!isClientTarget(target)) {
-    throw new Error(`Invalid client target: "${target}"`);
-  }
+  const target = await chooseTarget(options, merged.io);
+  const configPath = options.configPath ?? claudeDesktopConfigPath();
 
-  // --- Existing claude-desktop config short-circuit. ---
-  // If the user already ran setup, the target config will contain a `whoop`
-  // entry with valid env. In that case skip prompting + rewriting; just use
-  // those creds and (if --verify) confirm they still work. Explicit
-  // --client-id / --client-secret flags force a rewrite.
+  // Explicit --client-id / --client-secret flags leave an existing entry out of account.
   const explicitFlags = options.clientId !== undefined || options.clientSecret !== undefined;
-  let existingCreds: { clientId: string; clientSecret: string } | null = null;
-  let existingConfigPath: string | null = null;
-  if (target === "claude-desktop" && !explicitFlags) {
-    existingConfigPath = options.configPath ?? claudeDesktopConfigPath();
-    existingCreds = await readExistingWhoopCreds(existingConfigPath, merged.fs);
-  }
+  const existing =
+    target === "claude-desktop" && !explicitFlags
+      ? await readExistingEntry(configPath, merged.fs)
+      : null;
+  if (existing) out.write(`Existing whoop entry found in ${configPath}.\n`);
 
-  if (existingCreds && existingConfigPath) {
-    out.write(`Existing whoop entry found in ${existingConfigPath}.\n`);
-    process.env.WHOOP_CLIENT_ID = existingCreds.clientId;
-    process.env.WHOOP_CLIENT_SECRET = existingCreds.clientSecret;
-    if (options.verify) {
-      const checked = await verifyCredentials(existingCreds, merged, out);
-      out.write(checked ? "Existing config verified: no changes made.\n" : "No changes made.\n");
-    } else {
-      out.write("Re-run with --verify to confirm credentials work.\n");
-    }
-    return;
-  }
-
-  // --- Step 1: credentials ---
-  // Precedence: explicit flags > WHOOP_CLIENT_ID/SECRET env vars > interactive prompt.
-  const envId = process.env.WHOOP_CLIENT_ID?.trim() ?? "";
-  const envSecret = process.env.WHOOP_CLIENT_SECRET?.trim() ?? "";
-  const usingEnvCreds =
-    options.clientId === undefined &&
-    options.clientSecret === undefined &&
-    envId.length > 0 &&
-    envSecret.length > 0;
-
-  if (usingEnvCreds) {
-    out.write("Using credentials from environment (WHOOP_CLIENT_ID, WHOOP_CLIENT_SECRET).\n\n");
-  }
-
-  const clientId =
-    options.clientId !== undefined
-      ? options.clientId.trim()
-      : usingEnvCreds
-        ? envId
-        : (
-            await promptText(merged.io, "WHOOP Client ID (from https://developer.whoop.com): ")
-          ).trim();
-  if (!clientId) throw new Error("WHOOP_CLIENT_ID is required");
-
-  const clientSecret =
-    options.clientSecret !== undefined
-      ? options.clientSecret.trim()
-      : usingEnvCreds
-        ? envSecret
-        : (await promptSecret(merged.io, "WHOOP Client Secret (input hidden): ")).trim();
-  if (!clientSecret) throw new Error("WHOOP_CLIENT_SECRET is required");
-
+  const env: ServerEnv = {
+    ...(existing?.env ?? (await chooseCredentials(options, merged.io))),
+    ...(process.env.WHOOP_REDIRECT_URI && { WHOOP_REDIRECT_URI: process.env.WHOOP_REDIRECT_URI }),
+  };
   // Expose to downstream calls (authenticate / fetchProfile pull from env)
-  process.env.WHOOP_CLIENT_ID = clientId;
-  process.env.WHOOP_CLIENT_SECRET = clientSecret;
+  process.env.WHOOP_CLIENT_ID = env.WHOOP_CLIENT_ID;
+  process.env.WHOOP_CLIENT_SECRET = env.WHOOP_CLIENT_SECRET;
 
-  // --- Step 2: optional --verify (OAuth + profile fetch) ---
-  if (options.verify) {
-    await verifyCredentials({ clientId, clientSecret }, merged, out);
-  }
+  const checked = options.verify ? await verifyCredentials(env, merged, out) : undefined;
 
-  // --- Step 3: emit config ---
-  const env = { WHOOP_CLIENT_ID: clientId, WHOOP_CLIENT_SECRET: clientSecret };
-
-  if (target === "claude-code") {
-    out.write("\nRun this command in your shell to register the server:\n\n");
-    out.write(`  ${generateClaudeCodeCommand(env)}\n\n`);
+  if (existing && startsThisServer(existing)) {
+    if (checked === undefined) out.write("Re-run with --verify to confirm credentials work.\n");
+    else out.write(checked ? "Existing config verified: no changes made.\n" : "No changes made.\n");
     return;
   }
-
-  if (target === "codex") {
-    out.write("\nRun this command in your shell to register the server with Codex:\n\n");
-    out.write(`  ${generateCodexCommand(env)}\n\n`);
-    return;
+  if (existing) {
+    out.write("It starts another program. Its settings are kept, and it will start this server.\n");
   }
-
-  if (target === "copilot") {
-    out.write("\nRun this command to register the server with GitHub Copilot in VS Code:\n\n");
-    out.write(`  ${generateCopilotCommand(env)}\n\n`);
-    return;
-  }
-
-  // claude-desktop — read existing, backup, merge, write atomically
-  const path = options.configPath ?? claudeDesktopConfigPath();
-  await writeClaudeDesktopConfig(path, env, merged.fs, out);
+  await emitConfig(target, env, configPath, merged);
 }
 
-async function readExistingWhoopCreds(
+async function chooseTarget(options: SetupOptions, io: PromptIO): Promise<ClientTarget> {
+  if (options.client) return options.client;
+  const question =
+    "Target client (claude-desktop / claude-code / codex / copilot) [claude-desktop]: ";
+  const target = (await promptText(io, question)) || "claude-desktop";
+  if (!isClientTarget(target)) throw new Error(`Invalid client target: "${target}"`);
+  return target;
+}
+
+/** Precedence: explicit flags, then WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET, then a prompt. */
+async function chooseCredentials(options: SetupOptions, io: PromptIO): Promise<ServerEnv> {
+  const envId = process.env.WHOOP_CLIENT_ID?.trim() ?? "";
+  const envSecret = process.env.WHOOP_CLIENT_SECRET?.trim() ?? "";
+  const flags = options.clientId !== undefined || options.clientSecret !== undefined;
+  if (!flags && envId && envSecret) {
+    io.output.write(
+      "Using credentials from environment (WHOOP_CLIENT_ID, WHOOP_CLIENT_SECRET).\n\n"
+    );
+    return { WHOOP_CLIENT_ID: envId, WHOOP_CLIENT_SECRET: envSecret };
+  }
+
+  const clientId = (
+    options.clientId ??
+    (await promptText(io, "WHOOP Client ID (from https://developer.whoop.com): "))
+  ).trim();
+  if (!clientId) throw new Error("WHOOP_CLIENT_ID is required");
+  const clientSecret = (
+    options.clientSecret ?? (await promptSecret(io, "WHOOP Client Secret (input hidden): "))
+  ).trim();
+  if (!clientSecret) throw new Error("WHOOP_CLIENT_SECRET is required");
+  return { WHOOP_CLIENT_ID: clientId, WHOOP_CLIENT_SECRET: clientSecret };
+}
+
+/** Write the configuration of Claude Desktop, or print the command for another client. */
+async function emitConfig(
+  target: ClientTarget,
+  env: ServerEnv,
+  configPath: string,
+  { fs: filesystem, io: { output: out } }: SetupDeps
+): Promise<void> {
+  if (target === "claude-desktop") {
+    await writeClaudeDesktopConfig(configPath, env, filesystem, out);
+    return;
+  }
+  const { client, command } = {
+    "claude-code": { client: "Claude Code", command: generateClaudeCodeCommand },
+    codex: { client: "Codex", command: generateCodexCommand },
+    copilot: { client: "GitHub Copilot in VS Code", command: generateCopilotCommand },
+  }[target];
+  const shell = process.platform === "win32" ? "PowerShell" : "your shell";
+  out.write(`\nRun this command in ${shell} to register the server with ${client}:\n\n`);
+  out.write(`  ${command(env)}\n\n`);
+}
+
+/** The `whoop` entry of Claude Desktop, if there is one with credentials. */
+async function readExistingEntry(
   path: string,
   filesystem: Required<RunSetupDeps>["fs"]
-): Promise<{ clientId: string; clientSecret: string } | null> {
-  let raw: string;
-  try {
-    raw = await filesystem.readFile(path, "utf8");
-  } catch {
-    return null;
-  }
+): Promise<ClaudeDesktopServerEntry | null> {
   let parsed: ClaudeDesktopConfig;
   try {
-    parsed = JSON.parse(raw) as ClaudeDesktopConfig;
+    parsed = JSON.parse(await filesystem.readFile(path, "utf8")) as ClaudeDesktopConfig;
   } catch {
     return null;
   }
   const entry = parsed.mcpServers?.whoop;
   const clientId = entry?.env?.WHOOP_CLIENT_ID?.trim();
   const clientSecret = entry?.env?.WHOOP_CLIENT_SECRET?.trim();
-  if (!clientId || !clientSecret) return null;
-  return { clientId, clientSecret };
+  if (!entry || !clientId || !clientSecret) return null;
+  const env = { ...entry.env, WHOOP_CLIENT_ID: clientId, WHOOP_CLIENT_SECRET: clientSecret };
+  return { ...entry, env };
+}
+
+function startsThisServer({ args }: ClaudeDesktopServerEntry): boolean {
+  const server = resolve(launchCommand().args[0]!);
+  return (args ?? []).some((arg) => resolve(arg) === server);
 }
 
 /**
@@ -421,8 +409,8 @@ async function readExistingWhoopCreds(
  * out yet answers whatever client ID and secret were entered.
  */
 async function verifyCredentials(
-  creds: { clientId: string; clientSecret: string },
-  deps: Required<Omit<RunSetupDeps, "io">> & { io: PromptIO },
+  env: ServerEnv,
+  deps: SetupDeps,
   out: NodeJS.WritableStream
 ): Promise<boolean> {
   out.write("\nVerifying credentials with WHOOP...\n");
@@ -430,8 +418,9 @@ async function verifyCredentials(
   let accessToken: string;
   try {
     accessToken = await deps.authenticate({
-      ...creds,
-      redirectUri: process.env.WHOOP_REDIRECT_URI,
+      clientId: env.WHOOP_CLIENT_ID,
+      clientSecret: env.WHOOP_CLIENT_SECRET,
+      redirectUri: env.WHOOP_REDIRECT_URI,
     });
   } catch (err) {
     throw new Error(
@@ -461,7 +450,7 @@ async function verifyCredentials(
 
 async function writeClaudeDesktopConfig(
   path: string,
-  env: { WHOOP_CLIENT_ID: string; WHOOP_CLIENT_SECRET: string },
+  env: ServerEnv,
   filesystem: Required<RunSetupDeps>["fs"],
   out: NodeJS.WritableStream
 ): Promise<void> {

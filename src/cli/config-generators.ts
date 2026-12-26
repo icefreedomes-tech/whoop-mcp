@@ -6,7 +6,8 @@
  */
 
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -14,14 +15,18 @@ import { join } from "node:path";
 
 export type ClientTarget = "claude-desktop" | "claude-code" | "codex" | "copilot";
 
-export interface ServerEnv {
-  readonly WHOOP_CLIENT_ID: string;
-  readonly WHOOP_CLIENT_SECRET: string;
-}
+/** Settings of the server; more than these two are passed on as they are. */
+export type ServerEnv = Readonly<
+  Record<string, string> & { WHOOP_CLIENT_ID: string; WHOOP_CLIENT_SECRET: string }
+>;
 
-export interface ClaudeDesktopServerEntry {
+/** What a client runs to start the server. */
+export interface LaunchCommand {
   readonly command: string;
   readonly args: readonly string[];
+}
+
+export interface ClaudeDesktopServerEntry extends LaunchCommand {
   readonly env: ServerEnv;
 }
 
@@ -62,18 +67,18 @@ export function claudeDesktopConfigPath(): string {
 const SERVER_NAME = "whoop";
 
 /**
- * Build the server entry for Claude Desktop's `mcpServers` map.
- * Uses `npx -y whoop-ai-mcp` so users don't need a global install.
+ * Starts the built server of this folder. It is not on npm: the package
+ * `whoop-ai-mcp` there belongs to the original project.
+ * Slashes, because Node.js takes them on Windows too and no shell alters them.
  */
+export function launchCommand(): LaunchCommand {
+  const entry = fileURLToPath(new URL("../../dist/index.js", import.meta.url));
+  return { command: "node", args: [entry.split(sep).join("/")] };
+}
+
+/** Build the server entry for Claude Desktop's `mcpServers` map. */
 export function generateClaudeDesktopEntry(env: ServerEnv): ClaudeDesktopServerEntry {
-  return {
-    command: "npx",
-    args: ["-y", "whoop-ai-mcp"],
-    env: {
-      WHOOP_CLIENT_ID: env.WHOOP_CLIENT_ID,
-      WHOOP_CLIENT_SECRET: env.WHOOP_CLIENT_SECRET,
-    },
-  };
+  return { ...launchCommand(), env: { ...env } };
 }
 
 /**
@@ -93,49 +98,35 @@ export function mergeClaudeDesktopConfig(
   return base;
 }
 
-/**
- * Generate the `claude mcp add` shell command for Claude Code.
- * Single-quoted env values; values are validated by the wizard before reaching here.
- */
+/** The `claude mcp add` command for Claude Code. */
 export function generateClaudeCodeCommand(env: ServerEnv): string {
-  const id = shellQuote(env.WHOOP_CLIENT_ID);
-  const secret = shellQuote(env.WHOOP_CLIENT_SECRET);
-  return `claude mcp add ${SERVER_NAME} -- npx -y whoop-ai-mcp -e WHOOP_CLIENT_ID=${id} -e WHOOP_CLIENT_SECRET=${secret}`;
+  return mcpAddCommand("claude", env);
 }
 
-/**
- * Generate the `codex mcp add` shell command for the OpenAI Codex CLI.
- * Registers the server in `~/.codex/config.toml` under `[mcp_servers.whoop]`.
- * Single-quoted env values; values are validated by the wizard before reaching here.
- */
+/** The `codex mcp add` command; it registers the server in `~/.codex/config.toml`. */
 export function generateCodexCommand(env: ServerEnv): string {
-  const id = shellQuote(env.WHOOP_CLIENT_ID);
-  const secret = shellQuote(env.WHOOP_CLIENT_SECRET);
-  return `codex mcp add ${SERVER_NAME} --env WHOOP_CLIENT_ID=${id} --env WHOOP_CLIENT_SECRET=${secret} -- npx -y whoop-ai-mcp`;
+  return mcpAddCommand("codex", env);
 }
 
-/**
- * Generate the `code --add-mcp` shell command for GitHub Copilot in VS Code.
- * The flag accepts a JSON server definition; the JSON is single-quoted for the
- * shell. Values are validated by the wizard before reaching here.
- */
+/** Options belong before `--`: what follows it goes to the server untouched. */
+function mcpAddCommand(client: "claude" | "codex", env: ServerEnv): string {
+  const settings = Object.entries(env).map(([name, value]) => `--env ${name}=${shellQuote(value)}`);
+  const { command, args } = launchCommand();
+  // Quoted, because PowerShell keeps a bare -- from the .ps1 that npm installs
+  const start = [shellQuote("--"), command, ...args.map(shellQuote)];
+  return [client, "mcp", "add", SERVER_NAME, ...settings, ...start].join(" ");
+}
+
+/** The `code --add-mcp` command for GitHub Copilot in VS Code; it takes a definition in JSON. */
 export function generateCopilotCommand(env: ServerEnv): string {
-  const payload = JSON.stringify({
-    name: SERVER_NAME,
-    command: "npx",
-    args: ["-y", "whoop-ai-mcp"],
-    env: {
-      WHOOP_CLIENT_ID: env.WHOOP_CLIENT_ID,
-      WHOOP_CLIENT_SECRET: env.WHOOP_CLIENT_SECRET,
-    },
-  });
-  return `code --add-mcp ${shellQuote(payload)}`;
+  const definition = JSON.stringify({ name: SERVER_NAME, ...launchCommand(), env });
+  if (platform() !== "win32") return `code --add-mcp ${shellQuote(definition)}`;
+  // Windows PowerShell drops double quotes that are not escaped and may split at a space
+  const escaped = definition.replaceAll(" ", "\\u0020").replace(/(\\*)"/g, '$1$1\\"');
+  return `code --add-mcp ${shellQuote(escaped)}`;
 }
 
-/**
- * Single-quote a value for safe inclusion in a POSIX shell command,
- * escaping any embedded single quotes.
- */
+/** Quote a value for the shell of this system: PowerShell on Windows, else a POSIX shell. */
 function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
+  return `'${value.replaceAll("'", platform() === "win32" ? "''" : "'\\''")}'`;
 }

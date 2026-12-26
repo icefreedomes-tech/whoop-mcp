@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
 ### Changed
+- `setup` connects clients to the server of its own folder. It used to write configurations that start the npm package of the original project. An existing Claude Desktop entry of that package is changed over with its settings kept and the previous file saved, and `WHOOP_REDIRECT_URI` is passed on.
 - **Breaking:** connector tokens issued before connections were stored are refused, because nobody could end them. Each agent signs in once with the connector password. Client registrations, `MCP_AUTH_TOKEN` and the WHOOP authorization stay as they are.
 - **Breaking:** `/mcp` answers 403 to an `Origin` that is not accepted, as the MCP specification requires. Accepted are `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, the server's own address and `MCP_ALLOWED_ORIGINS`; a request without `Origin` passes. Each refused origin is logged once.
 - Upgrade existing production and development dependencies to security-fixed versions without `--force`. Vitest 5 requires Node 22.12+ or 24, so the Node 20 CI leg and package support are retired; current Railway Node 22 image is retained.
@@ -46,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
+- The command that `setup` prints for Claude Code put the credentials behind `--`, so the server got them as arguments and started without them. On Windows the printed commands now suit PowerShell: quotes, spaces and `--` arrive at the client as they should.
 - A connector refresh token counts once across restarts too, and a second use ends its connection, and only that one (RFC 9700, 4.14.2). Used tokens were remembered in memory only, and the newer token went on after a replay.
 - An MCP session answers only to the connection that opened it, also after its token was renewed. Any valid token could use any session whose id it knew.
 - A connection that ends takes the calls with it that wait in the queue or whose body is still arriving, and the sessions that are being set up. Tokens are checked again right before a call is served.

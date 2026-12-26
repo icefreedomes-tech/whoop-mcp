@@ -1,5 +1,6 @@
 /**
- * Tests for the `whoop-ai-mcp setup` wizard and config generators.
+ * Tests for the `setup` wizard and config generators. What a client receives
+ * from the printed commands is tested in client-commands.test.ts.
  *
  * Pure-function tests run without I/O. End-to-end wizard tests inject a
  * stub filesystem + auth, so nothing touches the real disk or network.
@@ -7,13 +8,12 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { homedir } from "node:os";
+import { resolve } from "node:path";
 
 import {
   claudeDesktopConfigPath,
-  generateClaudeCodeCommand,
   generateClaudeDesktopEntry,
-  generateCodexCommand,
-  generateCopilotCommand,
+  launchCommand,
   mergeClaudeDesktopConfig,
 } from "../../src/cli/config-generators.js";
 import { parseSetupArgs, runSetup, type SetupOptions } from "../../src/cli/setup.js";
@@ -34,14 +34,14 @@ describe("claudeDesktopConfigPath", () => {
 });
 
 describe("generateClaudeDesktopEntry", () => {
-  it("uses npx + whoop-ai-mcp and embeds env", () => {
+  it("starts the built server of this folder, not a package from npm", () => {
     const entry = generateClaudeDesktopEntry({
       WHOOP_CLIENT_ID: "id-123",
       WHOOP_CLIENT_SECRET: "secret-xyz",
     });
     expect(entry).toEqual({
-      command: "npx",
-      args: ["-y", "whoop-ai-mcp"],
+      command: "node",
+      args: [resolve("dist/index.js").replaceAll("\\", "/")],
       env: { WHOOP_CLIENT_ID: "id-123", WHOOP_CLIENT_SECRET: "secret-xyz" },
     });
   });
@@ -88,82 +88,6 @@ describe("mergeClaudeDesktopConfig", () => {
     const merged = mergeClaudeDesktopConfig(existing, entry);
     expect(merged.mcpServers?.whoop).toEqual(entry);
     expect(Object.keys(merged.mcpServers ?? {})).toEqual(["whoop"]);
-  });
-});
-
-describe("generateClaudeCodeCommand", () => {
-  it("emits a `claude mcp add` command with quoted env values", () => {
-    const cmd = generateClaudeCodeCommand({
-      WHOOP_CLIENT_ID: "id-123",
-      WHOOP_CLIENT_SECRET: "secret-xyz",
-    });
-    expect(cmd).toContain("claude mcp add whoop");
-    expect(cmd).toContain("npx -y whoop-ai-mcp");
-    expect(cmd).toContain("-e WHOOP_CLIENT_ID='id-123'");
-    expect(cmd).toContain("-e WHOOP_CLIENT_SECRET='secret-xyz'");
-  });
-
-  it("escapes single quotes in secrets", () => {
-    const cmd = generateClaudeCodeCommand({
-      WHOOP_CLIENT_ID: "ok",
-      WHOOP_CLIENT_SECRET: "weird's secret",
-    });
-    expect(cmd).toContain(`'weird'\\''s secret'`);
-  });
-});
-
-describe("generateCodexCommand", () => {
-  it("emits a `codex mcp add` command with quoted env values", () => {
-    const cmd = generateCodexCommand({
-      WHOOP_CLIENT_ID: "id-123",
-      WHOOP_CLIENT_SECRET: "secret-xyz",
-    });
-    expect(cmd).toContain("codex mcp add whoop");
-    expect(cmd).toContain("-- npx -y whoop-ai-mcp");
-    expect(cmd).toContain("--env WHOOP_CLIENT_ID='id-123'");
-    expect(cmd).toContain("--env WHOOP_CLIENT_SECRET='secret-xyz'");
-  });
-
-  it("escapes single quotes in secrets", () => {
-    const cmd = generateCodexCommand({
-      WHOOP_CLIENT_ID: "ok",
-      WHOOP_CLIENT_SECRET: "weird's secret",
-    });
-    expect(cmd).toContain(`'weird'\\''s secret'`);
-  });
-});
-
-describe("generateCopilotCommand", () => {
-  it("emits a `code --add-mcp` command with a valid JSON payload", () => {
-    const cmd = generateCopilotCommand({
-      WHOOP_CLIENT_ID: "id-123",
-      WHOOP_CLIENT_SECRET: "secret-xyz",
-    });
-    expect(cmd.startsWith("code --add-mcp ")).toBe(true);
-
-    // The JSON payload is single-quoted for the shell; strip the wrapper and parse.
-    const jsonStart = cmd.indexOf("'");
-    const jsonEnd = cmd.lastIndexOf("'");
-    const json = cmd.slice(jsonStart + 1, jsonEnd);
-    const parsed = JSON.parse(json) as {
-      name: string;
-      command: string;
-      args: string[];
-      env: { WHOOP_CLIENT_ID: string; WHOOP_CLIENT_SECRET: string };
-    };
-    expect(parsed.name).toBe("whoop");
-    expect(parsed.command).toBe("npx");
-    expect(parsed.args).toEqual(["-y", "whoop-ai-mcp"]);
-    expect(parsed.env.WHOOP_CLIENT_ID).toBe("id-123");
-    expect(parsed.env.WHOOP_CLIENT_SECRET).toBe("secret-xyz");
-  });
-
-  it("escapes single quotes in secrets so the shell wrapper stays intact", () => {
-    const cmd = generateCopilotCommand({
-      WHOOP_CLIENT_ID: "ok",
-      WHOOP_CLIENT_SECRET: "weird's secret",
-    });
-    expect(cmd).toContain(`'\\''`);
   });
 });
 
@@ -439,7 +363,7 @@ describe("runSetup — non-interactive", () => {
     );
 
     expect(output()).toContain("code --add-mcp");
-    expect(output()).toContain('"WHOOP_CLIENT_ID":"id"');
+    expect(output()).toContain("WHOOP_CLIENT_ID");
     expect(fake.files.size).toBe(0);
   });
 
@@ -496,7 +420,9 @@ describe("runSetup — non-interactive", () => {
   it("does not call an existing config verified by a saved sign-in", async () => {
     const { io, output } = makeIo();
     const env = { WHOOP_CLIENT_ID: "existing-id", WHOOP_CLIENT_SECRET: "existing-secret" };
-    const config = JSON.stringify({ mcpServers: { whoop: { command: "node", args: [], env } } });
+    const config = JSON.stringify({
+      mcpServers: { whoop: { command: "node", args: [resolve("dist/index.js")], env } },
+    });
     await runSetup(
       { client: "claude-desktop", configPath: "/fake/config.json", verify: true },
       {
@@ -553,8 +479,8 @@ describe("runSetup — non-interactive", () => {
     const existingConfig = JSON.stringify({
       mcpServers: {
         whoop: {
-          command: "npx",
-          args: ["-y", "whoop-ai-mcp"],
+          command: "node",
+          args: [resolve("dist/index.js")],
           env: { WHOOP_CLIENT_ID: "existing-id", WHOOP_CLIENT_SECRET: "existing-secret" },
         },
       },
@@ -588,8 +514,8 @@ describe("runSetup — non-interactive", () => {
     const existingConfig = JSON.stringify({
       mcpServers: {
         whoop: {
-          command: "npx",
-          args: ["-y", "whoop-ai-mcp"],
+          command: "node",
+          args: [resolve("dist/index.js")],
           env: { WHOOP_CLIENT_ID: "existing-id", WHOOP_CLIENT_SECRET: "existing-secret" },
         },
       },
@@ -609,6 +535,73 @@ describe("runSetup — non-interactive", () => {
     expect(output()).toContain("Existing whoop entry found");
     expect(output()).toContain("Re-run with --verify");
     expect(output()).not.toContain("Claude Desktop config written");
+  });
+
+  it("lets an entry of the npm package start this server and keeps its settings", async () => {
+    const { io, output } = makeIo();
+    const env = {
+      WHOOP_CLIENT_ID: "existing-id",
+      WHOOP_CLIENT_SECRET: "existing-secret",
+      WHOOP_MCP_PRIVACY_MODE: "aggregate",
+    };
+    const github = { command: "x", args: [], env: {} };
+    const old = JSON.stringify({
+      mcpServers: { github, whoop: { command: "npx", args: ["-y", "whoop-ai-mcp"], env } },
+    });
+    const fake = makeFakeFs({ "/fake/config.json": old });
+
+    await runSetup(
+      { client: "claude-desktop", configPath: "/fake/config.json" },
+      { io, fs: fake.fs }
+    );
+
+    expect(JSON.parse(fake.files.get("/fake/config.json")!)).toEqual({
+      mcpServers: { github, whoop: { ...launchCommand(), env } },
+    });
+    expect(fake.files.get("/fake/config.json.bak")).toBe(old);
+    expect(output()).toContain("starts another program");
+    expect(output()).not.toContain("existing-secret");
+  });
+
+  it.each(["claude-desktop", "claude-code"] as const)(
+    "gives %s the redirect URI that it was run with",
+    async (client) => {
+      vi.stubEnv("WHOOP_REDIRECT_URI", "http://localhost:4000/callback");
+      const { io, output } = makeIo();
+      const fake = makeFakeFs();
+      await runSetup(
+        { clientId: "id", clientSecret: "s", client, configPath: "/fake/config.json" },
+        { io, fs: fake.fs }
+      );
+      vi.unstubAllEnvs();
+      expect((fake.files.get("/fake/config.json") ?? "") + output()).toContain(
+        "http://localhost:4000/callback"
+      );
+    }
+  );
+
+  it("--verify signs in at the redirect URI of the existing config", async () => {
+    const { io } = makeIo();
+    const env = {
+      WHOOP_CLIENT_ID: "existing-id",
+      WHOOP_CLIENT_SECRET: "existing-secret",
+      WHOOP_REDIRECT_URI: "http://localhost:4000/callback",
+    };
+    const config = JSON.stringify({ mcpServers: { whoop: { ...launchCommand(), env } } });
+    const authenticate = vi.fn(async () => "token");
+    await runSetup(
+      { client: "claude-desktop", configPath: "/fake/config.json", verify: true },
+      {
+        io,
+        fs: makeFakeFs({ "/fake/config.json": config }).fs,
+        authenticate,
+        fetchProfile: async () => ({}),
+        loadTokens: noTokens,
+      }
+    );
+    expect(authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({ redirectUri: "http://localhost:4000/callback" })
+    );
   });
 
   it("explicit --client-id flag forces rewrite even when existing whoop entry is present", async () => {
