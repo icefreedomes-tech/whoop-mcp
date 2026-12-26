@@ -11,7 +11,7 @@ import type { WeeklySummary } from "./get-weekly-summary.js";
 const MIN_AGGREGATE_DAYS = 4;
 
 /** A fixed sentence, so it may stand in every answer and description of the mode. */
-export const AGGREGATE_RULE = `Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than ${MIN_AGGREGATE_DAYS} measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, the figures of a few days taken together can give back the value of each, and answers for overlapping periods can be compared.`;
+export const AGGREGATE_RULE = `Aggregate mode lists no single days, neither their dates nor their values, and a figure that rests on fewer than ${MIN_AGGREGATE_DAYS} measured days, nights or scored workouts is null; how many were measured is still told. This is data reduction, not anonymity: a highest or lowest value is still that of one day, the figures of a few days taken together can give back the value of each, and answers for overlapping periods can be compared.`;
 
 function isEnough(measured: number | null): boolean {
   return (measured ?? 0) >= MIN_AGGREGATE_DAYS;

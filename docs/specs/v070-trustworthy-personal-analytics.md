@@ -14,9 +14,20 @@ the [changelog](../../CHANGELOG.md) says why.
 - Baselines: `baseline_days` are the local days before today, and at least 14 of them must have
   a value. The latest value is one of them when today has none yet. Its percentile is then
   ranked among the others, so among at least 13 values; `latest_date` tells which case it is.
+  `period` holds the days asked for, not the first and last measured one, which would give away
+  the date of a single measurement in aggregate mode.
+- A recovery whose sleep cannot be read is found by its cycle. Its day is then the likely one:
+  twelve hours after the start of the cycle, or the day the recovery was written if that came
+  earlier. Every tool dates it so and marks it with `date_estimated`; `get_today` never gives it
+  as today's, only in `last_recorded_night`. The day is certain when the cycle began and its
+  recovery was written on the same one.
+- Each night keeps the date of its own record. After a journey west across the date line the
+  latest night can be dated a day ahead of today, and `get_today` says so in the same place.
 - One night per day in every tool: the longest sleep that has or can still get a score. A longer
   one that waits for its score keeps its place, and the day has no value until then; one that
   WHOOP cannot score gives way to the longest scored sleep.
+- An interval that ends no later than it starts, a recovery from the future and a version of a
+  record written in the future are left out and counted in `data_quality`.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or
   scored workouts.
 

@@ -66,7 +66,8 @@ node dist/index.js   # Run MCP server (production)
 
 Aggregate mode exposes only weekly summary, comparison, trend, baselines and sleep debt, and
 `src/tools/aggregate-minimum.ts` leaves out figures of fewer than four measured days. A trend needs
-four too; both are this server's own rules, never to be presented as WHOOP's.
+four too; both are this server's own rules, never to be presented as WHOOP's. A period in an
+answer is the one asked for, never the first and last measured day.
 Keep recovery fields null when unavailable and preserve other valid measurements. Cycle IDs can be
 negative; do not constrain v2 cycle lookups to positive integers. The daily metrics contract keeps
 wake dates unchanged and returns a recent open cycle outside a default date range as `current_cycle`.
