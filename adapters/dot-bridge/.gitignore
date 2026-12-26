@@ -1,0 +1,8 @@
+dist/
+site.tar.gz
+*.tar.gz
+.env
+.env.local
+bridge.config.local.json
+node_modules/
+.openai/hosting.json

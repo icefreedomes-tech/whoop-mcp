@@ -60,6 +60,7 @@ node dist/index.js   # Run MCP server (production)
 - `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, statistics and output-contract helpers. The rules of a day live in one place: `daily-rows` joins records into days, `day-values` turns a day into figures, `day-history` loads and chooses days. A tool about days asks them and never dates a record itself; its output schema stands in its own file.
 - `src/cache/`, `src/cli/`, `src/logging/`, `src/prompts/`, `src/resources/` and `src/privacy.ts`: support modules.
 - `tests/`: mirrors implementation, plus MCP integration and regression tests.
+- `adapters/dot-bridge/`: optional, separately deployed ChatGPT Sites adapter in plain JavaScript, with its own tests (`npm --prefix adapters/dot-bridge test`). It holds a copy of the tool names, descriptions and input schemas; `tests/adapters/dot-bridge.test.ts` fails when they differ from the server and runs a connection against the real connector. Never commit its `.openai/hosting.json`, `bridge.config.local.json` or `dist/`.
 
 Aggregate mode exposes only weekly summary, comparison, trend, baselines and sleep debt.
 Keep recovery fields null when unavailable and preserve other valid measurements. Cycle IDs can be

@@ -43,6 +43,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test Dot Bridge
+        run: npm --prefix adapters/dot-bridge test
+
       - name: Test with coverage
         if: matrix.node-version == '22.x' && matrix.os == 'ubuntu-latest'
         run: npm run test:coverage

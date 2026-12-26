@@ -1,0 +1,11 @@
+{
+  "name": "whoop-dot-bridge",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test worker/test.mjs scripts/build.test.mjs",
+    "validate": "node scripts/validate-artifact.mjs"
+  }
+}

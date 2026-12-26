@@ -23,6 +23,9 @@ eslint.config.js
 .prettierrc*
 .eslintrc*
 
+# Optional adapter, deployed on its own
+adapters/
+
 # Documentation — not needed in the runtime image
 docs/
 images/
