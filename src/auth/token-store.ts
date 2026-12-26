@@ -66,7 +66,7 @@ export function isTokenExpired(tokens: OAuthTokens): boolean {
 // ---------------------------------------------------------------------------
 
 /** Resolve the full path to the tokens file */
-function tokenFilePath(tokenDir?: string): string {
+export function tokenFilePath(tokenDir?: string): string {
   return join(tokenDir ?? DATA_DIRECTORY, TOKEN_FILENAME);
 }
 

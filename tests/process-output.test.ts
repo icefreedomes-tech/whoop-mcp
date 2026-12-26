@@ -27,6 +27,22 @@ it.each([
   15_000
 );
 
+it("finds the stored tokens with doctor and judges who may read them", async () => {
+  const home = await mkdtemp(join(tmpdir(), "whoop-doctor-"));
+  await mkdir(join(home, ".whoop-mcp"), { mode: 0o700 });
+  await writeFile(join(home, ".whoop-mcp", "tokens.json"), "{}", { mode: 0o600 });
+  const args = ["--import", "tsx", "src/index.ts", "doctor", "--json"];
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const { stdout } = await run(process.execPath, args, { env }).catch(
+    (error: { stdout: string }) => error
+  );
+  await rm(home, { recursive: true });
+  expect(JSON.parse(stdout)).toMatchObject({
+    // Windows has no such modes, and doctor does not vouch for its access lists
+    checks: { private_token_file: process.platform !== "win32" },
+  });
+}, 15_000);
+
 /** Every line of a start with stored tokens, until the server says that it runs. */
 async function linesOfAStart(env: Record<string, string>): Promise<string[]> {
   const home = await mkdtemp(join(tmpdir(), "whoop-start-"));

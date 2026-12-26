@@ -16,6 +16,14 @@
  * All logging goes to stderr — stdout is reserved for the MCP stdio channel.
  */
 
+import {
+  getRequiredEnv,
+  parseAllowedOrigins,
+  parseLogFormat,
+  parseLogLevel,
+  parsePort,
+  parseTransport,
+} from "./config.js";
 import { authenticate, refreshAccessToken, toOAuthTokens } from "./auth/oauth.js";
 import type { OAuthConfig } from "./auth/oauth.js";
 import { DATA_DIRECTORY } from "./auth/private-file.js";
@@ -30,81 +38,12 @@ import { connectStdioTransport } from "./transport/stdio.js";
 import type { BearerVerdict } from "./transport/bearer-auth.js";
 import { openConnectionFile, type ConnectionStore } from "./transport/connections.js";
 import { createHttpServer, type HttpServerResult } from "./transport/http.js";
-import { createLogger, type LogLevel, type Logger } from "./logging/logger.js";
+import { createLogger, type Logger } from "./logging/logger.js";
 import { redactError, redactText } from "./logging/redact.js";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { realpathSync } from "node:fs";
 import { privacyModeSchema } from "./privacy.js";
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-export type TransportMode = "stdio" | "http" | "both";
-
-// ---------------------------------------------------------------------------
-// Env parsing helpers
-// ---------------------------------------------------------------------------
-
-function getRequiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(
-      `Missing required environment variable: ${name}.\n` +
-        `Set it in your Claude Desktop config or shell environment.\n` +
-        `See: https://github.com/shashankswe2020-ux/whoop-mcp#configuration`
-    );
-  }
-  return value;
-}
-
-function parseTransport(): TransportMode {
-  const raw = (process.env.MCP_TRANSPORT ?? "stdio").toLowerCase().trim();
-  if (raw === "stdio" || raw === "http" || raw === "both") {
-    return raw;
-  }
-  throw new Error(
-    `Invalid MCP_TRANSPORT: "${process.env.MCP_TRANSPORT}". ` + `Must be one of: stdio, http, both.`
-  );
-}
-
-function parsePort(): number {
-  // An explicitly configured MCP_PORT wins: a platform's injected PORT is a
-  // default, and silently overriding the operator's choice leaves the server
-  // listening where nothing routes to it.
-  const raw = process.env.MCP_PORT ?? process.env.PORT ?? "3000";
-  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isInteger(n) || n < 0 || n > 65535) {
-    throw new Error(`Invalid MCP_PORT: "${raw}". Must be an integer 0-65535.`);
-  }
-  return n;
-}
-
-function parseLogLevel(): LogLevel {
-  const raw = (process.env.LOG_LEVEL ?? "info").toLowerCase().trim();
-  if (raw === "debug" || raw === "info" || raw === "warn" || raw === "error") {
-    return raw;
-  }
-  throw new Error(
-    `Invalid LOG_LEVEL: "${process.env.LOG_LEVEL}". ` + `Must be one of: debug, info, warn, error.`
-  );
-}
-
-function parseLogFormat(): "json" | "pretty" {
-  const raw = (process.env.LOG_FORMAT ?? "json").toLowerCase().trim();
-  if (raw === "json" || raw === "pretty") return raw;
-  throw new Error(`Invalid LOG_FORMAT: "${process.env.LOG_FORMAT}". Must be one of: json, pretty.`);
-}
-
-function parseAllowedOrigins(): string[] {
-  const raw = process.env.MCP_ALLOWED_ORIGINS;
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-}
 
 // ---------------------------------------------------------------------------
 // WHOOP access
@@ -141,15 +80,15 @@ async function firstAccessToken(
 export async function main(): Promise<void> {
   const privacyMode = privacyModeSchema.parse(process.env.WHOOP_MCP_PRIVACY_MODE ?? "standard");
   // 1. Parse transport + logging configuration
-  const transportMode = parseTransport();
+  const transportMode = parseTransport(process.env);
   const logger: Logger = createLogger({
-    level: parseLogLevel(),
-    format: parseLogFormat(),
+    level: parseLogLevel(process.env),
+    format: parseLogFormat(process.env),
   });
 
   // 2. Read WHOOP OAuth credentials (always required)
-  const clientId = getRequiredEnv("WHOOP_CLIENT_ID");
-  const clientSecret = getRequiredEnv("WHOOP_CLIENT_SECRET");
+  const clientId = getRequiredEnv(process.env, "WHOOP_CLIENT_ID");
+  const clientSecret = getRequiredEnv(process.env, "WHOOP_CLIENT_SECRET");
   const oauthConfig: OAuthConfig = {
     clientId,
     clientSecret,
@@ -204,10 +143,10 @@ export async function main(): Promise<void> {
   }
 
   if (transportMode === "http" || transportMode === "both") {
-    const authToken = getRequiredEnv("MCP_AUTH_TOKEN");
-    const port = parsePort();
+    const authToken = getRequiredEnv(process.env, "MCP_AUTH_TOKEN");
+    const port = parsePort(process.env);
     const host = process.env.MCP_HOST ?? "0.0.0.0";
-    const allowedOrigins = parseAllowedOrigins();
+    const allowedOrigins = parseAllowedOrigins(process.env);
     const trustProxy = process.env.MCP_TRUST_PROXY === "1";
 
     // Lightweight upstream WHOOP health probe used by GET /health (authed).

@@ -1,6 +1,13 @@
 import { lstat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { tokenFilePath } from "../auth/token-store.js";
+import {
+  isSupportedNode,
+  parseLogFormat,
+  parseLogLevel,
+  parsePort,
+  parseTransport,
+} from "../config.js";
 import { privacyModeSchema } from "../privacy.js";
 
 export interface DoctorDependencies {
@@ -17,11 +24,8 @@ export interface DoctorDependencies {
 }
 
 async function inspectToken(): ReturnType<DoctorDependencies["inspectToken"]> {
-  const directory = join(homedir(), ".whoop-mcp");
-  const [folder, file] = await Promise.all([
-    lstat(directory),
-    lstat(join(directory, "tokens.json")),
-  ]);
+  const path = tokenFilePath();
+  const [folder, file] = await Promise.all([lstat(dirname(path)), lstat(path)]);
   return {
     exists: true,
     regular:
@@ -29,6 +33,15 @@ async function inspectToken(): ReturnType<DoctorDependencies["inspectToken"]> {
     mode: file.mode & 0o777,
     directoryMode: folder.mode & 0o777,
   };
+}
+
+/** A setting as the server reads it; undefined where the server would refuse to start. */
+function accepted<T>(setting: () => T): T | undefined {
+  try {
+    return setting();
+  } catch {
+    return undefined;
+  }
 }
 
 export async function runDoctor(
@@ -48,19 +61,19 @@ export async function runDoctor(
     return 2;
   }
   const { env } = dependencies;
-  const transport = (env.MCP_TRANSPORT ?? "stdio").trim().toLowerCase();
+  const transport = accepted(() => parseTransport(env));
   const privacy = privacyModeSchema.safeParse(env.WHOOP_MCP_PRIVACY_MODE ?? "standard");
-  const port = Number(env.MCP_PORT ?? "3000");
   const checks = {
-    runtime: Number(dependencies.nodeVersion.split(".")[0]) >= 20,
+    runtime: isSupportedNode(dependencies.nodeVersion),
     credentials_configured: Boolean(env.WHOOP_CLIENT_ID?.trim() && env.WHOOP_CLIENT_SECRET?.trim()),
     transport_configuration:
-      ["stdio", "http", "both"].includes(transport) &&
-      (transport === "stdio" ||
-        (Boolean(env.MCP_AUTH_TOKEN?.trim()) &&
-          Number.isInteger(port) &&
-          port >= 0 &&
-          port <= 65535)),
+      transport === "stdio" ||
+      (transport !== undefined &&
+        Boolean(env.MCP_AUTH_TOKEN?.trim()) &&
+        accepted(() => parsePort(env)) !== undefined),
+    logging_configuration:
+      accepted(() => parseLogLevel(env)) !== undefined &&
+      accepted(() => parseLogFormat(env)) !== undefined,
     privacy_configuration: privacy.success,
     private_token_file: false,
   };
@@ -79,7 +92,7 @@ export async function runDoctor(
   const report = {
     ready,
     checks,
-    transport: ["stdio", "http", "both"].includes(transport) ? transport : "invalid",
+    transport: transport ?? "invalid",
     privacy_mode: privacy.success ? privacy.data : "invalid",
     scope_status: "unknown",
     token_validity: "unknown",
