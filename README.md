@@ -104,7 +104,7 @@ MCP local stdio runs on your computer. The `setup` command connects a client to 
 node --env-file=.env.local dist/index.js setup
 ```
 
-It asks for the client. For Claude Desktop it adds the server to the existing configuration, keeps the other servers and leaves the previous file beside it as `.bak`. For Claude Code, Codex and GitHub Copilot in VS Code it prints the command to run. The configuration and the command contain your client ID and secret, so keep them private. Run `setup` again after moving the folder.
+It asks for the client. For Claude Desktop it adds the server to the existing configuration, keeps the other servers and leaves the previous file beside it as `.bak`. For Claude Code, Codex and GitHub Copilot in VS Code it prints the command to run. The configuration, its backup and the command contain your client ID and secret, so keep them private. Only you may read the two files on macOS and Linux; on Windows they have the permissions of the folder they are in. Run `setup` again after moving the folder.
 
 To keep the secrets in `.env.local` only, add the entry for Claude Desktop by hand, with absolute paths and without replacing other servers:
 

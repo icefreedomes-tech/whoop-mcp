@@ -7,8 +7,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import {
   claudeDesktopConfigPath,
@@ -156,8 +157,6 @@ interface FakeFs {
   fs: {
     readFile: (path: string, encoding: "utf8") => Promise<string>;
     writeFile: (path: string, data: string) => Promise<void>;
-    rename: (from: string, to: string) => Promise<void>;
-    mkdir: (path: string, opts: { recursive: true }) => Promise<void>;
   };
 }
 
@@ -175,19 +174,6 @@ function makeFakeFs(seed: Record<string, string> = {}): FakeFs {
     },
     writeFile: async (path: string, data: string): Promise<void> => {
       files.set(path, data);
-    },
-    rename: async (from: string, to: string): Promise<void> => {
-      const v = files.get(from);
-      if (v === undefined) {
-        const err = new Error(`ENOENT: ${from}`) as NodeJS.ErrnoException;
-        err.code = "ENOENT";
-        throw err;
-      }
-      files.delete(from);
-      files.set(to, v);
-    },
-    mkdir: async (): Promise<void> => {
-      // no-op for the in-memory fs
     },
   };
   return { files, fs: fakeFs };
@@ -262,18 +248,14 @@ describe("runSetup — non-interactive", () => {
     expect(merged.mcpServers.whoop).toBeDefined();
   });
 
-  it("restores from .bak if the rename of the tmp file fails", async () => {
+  it("leaves the config as it was when the new one cannot be written", async () => {
     const { io } = makeIo();
     const original = JSON.stringify({ mcpServers: { other: { command: "x", args: [], env: {} } } });
     const fake = makeFakeFs({ "/fake/config.json": original });
-    let renameCount = 0;
-    const wrappedRename = fake.fs.rename;
-    fake.fs.rename = async (from: string, to: string): Promise<void> => {
-      renameCount++;
-      // First rename = tmp -> config.json (fail it).
-      // Second rename = bak -> config.json (let it succeed = restore).
-      if (renameCount === 1) throw new Error("disk full");
-      return wrappedRename(from, to);
+    const write = fake.fs.writeFile;
+    fake.fs.writeFile = async (path, data): Promise<void> => {
+      if (path === "/fake/config.json") throw new Error("disk full");
+      await write(path, data);
     };
 
     await expect(
@@ -286,10 +268,31 @@ describe("runSetup — non-interactive", () => {
         },
         { io, fs: fake.fs }
       )
-    ).rejects.toThrow(/Failed to write Claude Desktop config/);
+    ).rejects.toThrow(/Failed to write Claude Desktop config: disk full/);
 
-    // Original content restored from backup
     expect(fake.files.get("/fake/config.json")).toBe(original);
+  });
+
+  it("puts new files that only their owner may read in place of the config and its backup", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "whoop-setup-"));
+    const configPath = join(folder, "config.json");
+    const files = [configPath, `${configPath}.bak`];
+    // An older file keeps its mode when it is written over, so it has to be replaced
+    for (const file of files) await writeFile(file, "{}", { mode: 0o644 });
+    const before = await Promise.all(files.map((file) => stat(file)));
+
+    await runSetup(
+      { clientId: "id", clientSecret: "s", client: "claude-desktop", configPath },
+      { io: makeIo().io }
+    );
+
+    const after = await Promise.all(files.map((file) => stat(file)));
+    expect(after.map(({ ino }, index) => ino === before[index]!.ino)).toEqual([false, false]);
+    if (process.platform !== "win32") {
+      expect(after.map(({ mode }) => (mode & 0o777).toString(8))).toEqual(["600", "600"]);
+    }
+    expect((await readdir(folder)).sort()).toEqual(["config.json", "config.json.bak"]);
+    await rm(folder, { recursive: true });
   });
 
   it("refuses to overwrite a corrupt config file", async () => {
@@ -561,6 +564,42 @@ describe("runSetup — non-interactive", () => {
     expect(fake.files.get("/fake/config.json.bak")).toBe(old);
     expect(output()).toContain("starts another program");
     expect(output()).not.toContain("existing-secret");
+  });
+
+  const server = resolve("dist/index.js");
+  it.each([
+    ["another program", { command: "python", args: [server] }],
+    ["another program of Node", { command: "node", args: ["other.js"] }],
+    ["another script of Node, given this server", { command: "node", args: ["other.js", server] }],
+    ["Node, which only checks the file", { command: "node", args: ["--check", server] }],
+    ["another command of this server", { command: "node", args: [server, "doctor"] }],
+    ["Node without a script", { command: "node", args: [] }],
+  ])("corrects an entry that starts %s", async (_what, launch) => {
+    const env = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s" };
+    const config = JSON.stringify({ mcpServers: { whoop: { ...launch, env } } });
+    const fake = makeFakeFs({ "/fake/config.json": config });
+    await runSetup(
+      { client: "claude-desktop", configPath: "/fake/config.json" },
+      { io: makeIo().io, fs: fake.fs }
+    );
+    expect(JSON.parse(fake.files.get("/fake/config.json")!)).toEqual({
+      mcpServers: { whoop: { ...launchCommand(), env } },
+    });
+  });
+
+  it.each([
+    ["the full path of Node", { command: process.execPath, args: [server] }],
+    ["Node of Windows", { command: "C:\\Program Files\\nodejs\\node.exe", args: [server] }],
+    ["an env file", { command: "node", args: ["--env-file=/private/.env.local", server] }],
+  ])("leaves an entry alone that starts this server with %s", async (_what, launch) => {
+    const env = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s" };
+    const config = JSON.stringify({ mcpServers: { whoop: { ...launch, env } } });
+    const fake = makeFakeFs({ "/fake/config.json": config });
+    await runSetup(
+      { client: "claude-desktop", configPath: "/fake/config.json" },
+      { io: makeIo().io, fs: fake.fs }
+    );
+    expect(fake.files.get("/fake/config.json")).toBe(config);
   });
 
   it.each(["claude-desktop", "claude-code"] as const)(

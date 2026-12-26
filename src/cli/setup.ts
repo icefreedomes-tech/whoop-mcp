@@ -16,14 +16,14 @@
  * All output goes to stdout; errors throw and surface via the dispatcher.
  */
 
-import { promises as fs } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { resolve, win32 } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 
 import { authenticate } from "../auth/oauth.js";
 import type { OAuthConfig } from "../auth/oauth.js";
 import { loadTokens, saveTokens } from "../auth/token-store.js";
+import { writePrivateFile } from "../auth/private-file.js";
 import { createTokenRefresh } from "../auth/token-refresh.js";
 import { createWhoopClient } from "../api/client.js";
 import { getProfile } from "../tools/get-profile.js";
@@ -236,9 +236,8 @@ export interface RunSetupDeps {
   readonly fetchProfile?: (accessToken: string) => Promise<unknown>;
   readonly fs?: {
     readFile: (path: string, encoding: "utf8") => Promise<string>;
+    /** Replaces the whole file at once, or leaves it as it was. */
     writeFile: (path: string, data: string) => Promise<void>;
-    rename: (from: string, to: string) => Promise<void>;
-    mkdir: (path: string, opts: { recursive: true }) => Promise<void>;
   };
 }
 
@@ -250,12 +249,8 @@ const DEFAULT_DEPS: SetupDeps = {
   loadTokens,
   fetchProfile: defaultFetchProfile,
   fs: {
-    readFile: (p, enc) => fs.readFile(p, enc),
-    writeFile: (p, d) => fs.writeFile(p, d, { mode: 0o600 }),
-    rename: (a, b) => fs.rename(a, b),
-    mkdir: async (p, o) => {
-      await mkdir(p, o);
-    },
+    readFile: (path, encoding) => readFile(path, encoding),
+    writeFile: writePrivateFile,
   },
 };
 
@@ -393,9 +388,17 @@ async function readExistingEntry(
   return { ...entry, env };
 }
 
-function startsThisServer({ args }: ClaudeDesktopServerEntry): boolean {
-  const server = resolve(launchCommand().args[0]!);
-  return (args ?? []).some((arg) => resolve(arg) === server);
+/** Whether an entry runs Node.js with this server and nothing else, except for an env file. */
+function startsThisServer({ command, args = [] }: ClaudeDesktopServerEntry): boolean {
+  // win32 finds the name behind both kinds of slashes
+  const program = win32.basename(command ?? "").toLowerCase();
+  const [script, ...more] = args.filter((arg) => !arg.startsWith("--env-file="));
+  return (
+    ["node", "node.exe"].includes(program) &&
+    script !== undefined &&
+    more.length === 0 &&
+    resolve(script) === resolve(launchCommand().args[0]!)
+  );
 }
 
 /**
@@ -449,8 +452,6 @@ async function writeClaudeDesktopConfig(
   filesystem: Required<RunSetupDeps>["fs"],
   out: NodeJS.WritableStream
 ): Promise<void> {
-  await filesystem.mkdir(dirname(path), { recursive: true });
-
   let existing: ClaudeDesktopConfig | null = null;
   let existingRaw: string | null = null;
   try {
@@ -471,35 +472,18 @@ async function writeClaudeDesktopConfig(
   const merged = mergeClaudeDesktopConfig(existing, generateClaudeDesktopEntry(env));
   const serialized = `${JSON.stringify(merged, null, 2)}\n`;
 
-  // Backup existing file before overwriting (so a write failure is recoverable)
+  // Both files hold credentials, so only their owner may read them
   const backupPath = `${path}.bak`;
-  let backedUp = false;
-  if (existingRaw !== null) {
-    await filesystem.writeFile(backupPath, existingRaw);
-    backedUp = true;
-  }
-
-  // Atomic write: tmp file + rename. If anything fails after the backup,
-  // restore the original from .bak so the user is never left with a
-  // half-written config.
-  const tmpPath = `${path}.tmp`;
   try {
-    await filesystem.writeFile(tmpPath, serialized);
-    await filesystem.rename(tmpPath, path);
+    if (existingRaw !== null) await filesystem.writeFile(backupPath, existingRaw);
+    await filesystem.writeFile(path, serialized);
   } catch (err) {
-    if (backedUp) {
-      try {
-        await filesystem.rename(backupPath, path);
-      } catch {
-        // best-effort restore; the .bak still exists for manual recovery
-      }
-    }
     throw new Error(
       `Failed to write Claude Desktop config: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 
   out.write(`\nClaude Desktop config written: ${path}\n`);
-  if (backedUp) out.write(`Previous config backed up to: ${backupPath}\n`);
+  if (existingRaw !== null) out.write(`Previous config backed up to: ${backupPath}\n`);
   out.write("Restart Claude Desktop to load the new server.\n\n");
 }
