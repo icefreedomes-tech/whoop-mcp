@@ -26,9 +26,10 @@ the [changelog](../../CHANGELOG.md) says why.
 - One night per day in every tool: the longest sleep that has or can still get a score. A longer
   one that waits for its score keeps its place, and the day has no value until then; one that
   WHOOP cannot score gives way to the longest scored sleep. The rule is the same for two sleeps
-  of one cycle and for two cycles that end on one day. Only `get_today` differs for the latter:
-  it shows the later one, which opened the current cycle, and says so. `get_daily_metrics` lists
-  both cycles and takes one for its norms.
+  of one cycle and for two cycles that end on one day. Of two as long the one that ended later
+  counts, then the lower id, never the order in which WHOOP lists them. For two cycles only
+  `get_today` differs: it shows the later one, which opened the current cycle, and says so.
+  `get_daily_metrics` lists both cycles and takes one for its norms.
 - `get_daily_metrics` has one row per WHOOP cycle. Its `period.days` counts these rows, while the
   same field of `get_calendar`, `compare_periods` and `get_trend` counts calendar days. Only the
   metrics listed in `norms` are judged against the previous 30 days.

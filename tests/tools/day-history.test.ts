@@ -20,6 +20,7 @@ import {
   type HistoryRequest,
 } from "../../src/tools/day-history.js";
 import { addDays } from "../../src/tools/analytics-utils.js";
+import { byMainSleep, type SleepRecord } from "../../src/tools/daily-rows.js";
 import { resolveDateExpression } from "../../src/tools/date-utils.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
@@ -751,5 +752,38 @@ describe("requests", () => {
     const loaded = await history(bandOffWorld(), { days: 7 });
 
     expect(pointsOf(daysInRange(loaded), "day_strain")).toEqual([]);
+  });
+});
+
+describe("the main sleep of several", () => {
+  const night = regularWorld().sleeps[0]!;
+  const sleep = (id: string, from: number, to: number, score_state = "SCORED"): SleepRecord =>
+    ({
+      ...night,
+      id,
+      score_state,
+      start: `2026-04-15T0${from}:00:00.000Z`,
+      end: `2026-04-15T0${to}:00:00.000Z`,
+    }) as SleepRecord;
+
+  it("is the longest that can have a score, then the one that ended last, then by id", () => {
+    const inOrder = [
+      sleep("f", 0, 7, "PENDING_SCORE"),
+      sleep("e", 2, 8),
+      sleep("a", 1, 7),
+      sleep("b", 1, 7),
+      sleep("c", 0, 9, "UNSCORABLE"),
+      undefined,
+    ];
+
+    for (let turn = 0; turn < inOrder.length; turn++) {
+      const turned = [...inOrder.slice(turn), ...inOrder.slice(0, turn)];
+      for (const listed of [turned, [...turned].reverse()]) {
+        // sort() keeps undefined at the end by itself, so the sleeps are wrapped
+        const sorted = listed.map((value) => ({ value }));
+        sorted.sort((left, right) => byMainSleep(left.value, right.value));
+        expect(sorted.map(({ value }) => value?.id)).toEqual(inOrder.map((value) => value?.id));
+      }
+    }
   });
 });

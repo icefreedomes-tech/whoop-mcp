@@ -206,6 +206,90 @@ describe("a day of two cycles whose night still waits for its score", () => {
   });
 });
 
+describe("the order in which WHOOP lists its records", () => {
+  /** The night so many days ago a second time: same hours, half an hour less asleep. */
+  function twinNight(ago: number, cycle_id: number): WhoopWorld {
+    const world = regularWorld();
+    const sleep = structuredClone(world.sleeps[ago]!);
+    const recovery = structuredClone(world.recoveries[ago]!);
+    const id = "ffffffff-0000-4000-8000-000000000001";
+    Object.assign(sleep, { id, cycle_id });
+    sleep.score!.stage_summary.total_light_sleep_time_milli -= 30 * 60_000;
+    Object.assign(recovery, { sleep_id: id, cycle_id });
+    recovery.score!.recovery_score = 11;
+    world.sleeps.push(sleep);
+    if (cycle_id !== world.cycles[ago]!.id) world.recoveries.push(recovery);
+    return world;
+  }
+
+  const turned = (world: WhoopWorld): WhoopWorld => ({
+    ...world,
+    cycles: [...world.cycles].reverse(),
+    sleeps: [...world.sleeps].reverse(),
+    recoveries: [...world.recoveries].reverse(),
+  });
+
+  const answers = async (world: WhoopWorld): Promise<Record<string, unknown>> => {
+    const client = createFakeWhoop(world);
+    return {
+      get_today: await getToday(client),
+      get_calendar: await getCalendar(client, { days: 7 }),
+      get_daily_metrics: await getDailyMetrics(client, { days: 7 }),
+      get_trend: await getTrend(client, { metric: "sleep_duration", days: 7 }),
+      get_sleep_debt: await getSleepDebt(client, { days: 7 }),
+      get_baselines: await getBaselines(client, { baseline_days: 14 }),
+      get_weekly_summary: await getWeeklySummary(client, { week_start: "2026-04-13" }),
+      compare_periods: await comparePeriods(client, {
+        period_a_start: "2026-04-14",
+        period_a_end: "2026-04-14",
+        period_b_start: "2026-04-15",
+        period_b_end: "2026-04-15",
+      }),
+    };
+  };
+
+  const cyclesUnread = (world: WhoopWorld): WhoopWorld => ({ ...world, outages: ["/v2/cycle"] });
+
+  /** Two cycles that began together, and no sleep to tell them apart. */
+  function twinCycles(): WhoopWorld {
+    const world = regularWorld();
+    const twin = structuredClone(world.cycles[1]!);
+    Object.assign(twin, { id: -4_999, step_count: 2750 });
+    world.cycles.push(twin);
+    world.sleeps.splice(1, 1);
+    return world;
+  }
+
+  it.each<[string, () => WhoopWorld]>([
+    ["two sleeps of one cycle, last night", () => twinNight(0, regularWorld().cycles[0]!.id)],
+    ["two sleeps of one cycle, the night before", () => twinNight(1, -5_001)],
+    [
+      "sleeps of two cycles that cannot be read, last night",
+      () => cyclesUnread(twinNight(0, -4_999)),
+    ],
+    [
+      "sleeps of two cycles that cannot be read, the night before",
+      () => cyclesUnread(twinNight(1, -4_999)),
+    ],
+    ["two cycles without a sleep", twinCycles],
+  ])("changes no answer: %s", async (_, world) => {
+    const [listed, reversed] = [await answers(world()), await answers(turned(world()))];
+
+    for (const [tool, answer] of Object.entries(listed))
+      expect(reversed[tool], tool).toEqual(answer);
+  });
+
+  it("leaves get_today and get_calendar with the same night of two alike", async () => {
+    const client = createFakeWhoop(cyclesUnread(twinNight(0, -6_000)));
+
+    const { recovery } = await getToday(client);
+    const { days } = await getCalendar(client, { days: 1 });
+
+    expect(recovery?.score).toBe(71);
+    expect(days.map((day) => day.recovery_score)).toEqual([71]);
+  });
+});
+
 describe("a day that is only an estimate", () => {
   it.each([
     ["get_calendar", getCalendar],

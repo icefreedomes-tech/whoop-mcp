@@ -69,12 +69,17 @@ function duration(record: { start: string; end: string }): number {
  * Order of the sleeps that could tell one night, of one cycle or of two, the main
  * one first: the longest that has a score or is waiting for one. The shorter part
  * of a night must not pass for all of it while WHOOP is still scoring the rest. A
- * sleep it will never score comes after these, and an unknown one last.
+ * sleep it will never score comes after these, and an unknown one last. Of two as
+ * long the one that ended later comes first, then the lower id: the order in which
+ * WHOOP lists its records must not decide.
  */
 export function byMainSleep(left: SleepRecord | undefined, right: SleepRecord | undefined): number {
   if (!left || !right) return Number(!left) - Number(!right);
   return (
-    Number(isUnscorable(left)) - Number(isUnscorable(right)) || duration(right) - duration(left)
+    Number(isUnscorable(left)) - Number(isUnscorable(right)) ||
+    duration(right) - duration(left) ||
+    Date.parse(right.end) - Date.parse(left.end) ||
+    left.id.localeCompare(right.id)
   );
 }
 
@@ -245,5 +250,12 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
       workouts: workoutsDuring(cycle, records.workouts, now),
     });
   }
-  return days.sort((left, right) => right.start - left.start).map(({ start: _, ...day }) => day);
+  return days
+    .sort(
+      (left, right) =>
+        right.start - left.start ||
+        byMainSleep(left.sleep, right.sleep) ||
+        left.cycleId - right.cycleId
+    )
+    .map(({ start: _, ...day }) => day);
 }
