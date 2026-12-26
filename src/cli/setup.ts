@@ -17,7 +17,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { isAbsolute, resolve, win32 } from "node:path";
+import { isAbsolute, relative, win32 } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 import { parseEnv } from "node:util";
 
@@ -30,6 +30,7 @@ import { reasonOf, writePrivateFile } from "../auth/private-file.js";
 import { createTokenRefresh } from "../auth/token-refresh.js";
 import { createWhoopClient } from "../api/client.js";
 import { parsePrivacyMode, parseResourcesDisabled } from "../config.js";
+import { createLogger } from "../logging/logger.js";
 import { getProfile } from "../tools/get-profile.js";
 
 import {
@@ -238,6 +239,8 @@ export interface RunSetupDeps {
   readonly loadTokens?: typeof loadTokens;
   /** Fetch the profile after authenticate() to prove the access token works. */
   readonly fetchProfile?: (accessToken: string, config: OAuthConfig) => Promise<unknown>;
+  /** Store new tokens that the disk has not taken yet. False when it still does not. */
+  readonly storeTokens?: () => Promise<boolean>;
   readonly fs?: {
     readFile: (path: string, encoding: "utf8") => Promise<string>;
     /** Replaces the whole file at once, or leaves it as it was. */
@@ -247,11 +250,17 @@ export interface RunSetupDeps {
 
 type SetupDeps = Required<Omit<RunSetupDeps, "io">> & { io: PromptIO };
 
+const logger = createLogger({ level: "info", format: "pretty" });
+
+/** One for the whole run, so that tokens which the disk did not take are still known at its end. */
+const keeper = createTokenKeeper(openTokenFiles(), logger);
+
 const DEFAULT_DEPS: SetupDeps = {
   io: { input: process.stdin, output: process.stdout },
-  authenticate,
+  authenticate: (config) => authenticate(config, { keeper, logger }),
   loadTokens,
   fetchProfile: defaultFetchProfile,
+  storeTokens: () => keeper.flush(),
   fs: {
     readFile: (path, encoding) => readFile(path, encoding),
     writeFile: writePrivateFile,
@@ -260,7 +269,7 @@ const DEFAULT_DEPS: SetupDeps = {
 
 /** Fetch the profile as the server would: it renews a sign-in that WHOOP no longer accepts. */
 async function defaultFetchProfile(accessToken: string, config: OAuthConfig): Promise<unknown> {
-  const onTokenRefresh = createTokenRefresh(config, createTokenKeeper(openTokenFiles()));
+  const onTokenRefresh = createTokenRefresh(config, keeper);
   return getProfile(createWhoopClient({ accessToken, onTokenRefresh }));
 }
 
@@ -415,6 +424,28 @@ interface ExistingEntry {
 }
 
 /**
+ * The configuration of Claude Desktop, or null when there is none yet.
+ *
+ * @throws when it cannot be read: it may hold an entry with restrictions
+ */
+async function readConfig(
+  path: string,
+  filesystem: Required<RunSetupDeps>["fs"]
+): Promise<{ raw: string; config: ClaudeDesktopConfig | null } | null> {
+  try {
+    const raw = await filesystem.readFile(path, "utf8");
+    return { raw, config: JSON.parse(raw) as ClaudeDesktopConfig | null };
+  } catch (error: unknown) {
+    const reason = reasonOf(error);
+    if (reason === "ENOENT") return null;
+    throw new Error(
+      `The Claude Desktop config at ${path} cannot be read (${reason}). ` +
+        "Refusing to overwrite it: correct or move the file, then run setup again."
+    );
+  }
+}
+
+/**
  * The `whoop` entry of Claude Desktop, if there is one.
  *
  * @throws when the entry may restrict what a client sees in a way that is not
@@ -424,13 +455,7 @@ async function readExistingEntry(
   path: string,
   filesystem: Required<RunSetupDeps>["fs"]
 ): Promise<ExistingEntry | null> {
-  let parsed: ClaudeDesktopConfig;
-  try {
-    parsed = JSON.parse(await filesystem.readFile(path, "utf8")) as ClaudeDesktopConfig;
-  } catch {
-    return null;
-  }
-  const entry = parsed.mcpServers?.whoop;
+  const entry = (await readConfig(path, filesystem))?.config?.mcpServers?.whoop;
   if (!entry) return null;
   const launch = knownLaunch(entry);
   if (!launch) throw unknownRestrictions("it starts another program or has other options", path);
@@ -498,7 +523,8 @@ function nodeLaunch(args: readonly string[]): KnownLaunch | null {
     envFiles.push({ path, optional: option[1] !== undefined });
   }
   const script = args.slice(at);
-  const isThisServer = resolve(script[0] ?? "") === resolve(launchCommand().args[0]!);
+  // Windows takes a path in upper or lower case, and `relative` knows it
+  const isThisServer = relative(script[0] ?? "", launchCommand().args[0]!) === "";
   if (script.length && !isThisServer) return null;
   // Some versions of Node.js read them behind the script as well
   if (script.some((arg) => ENV_FILE_OPTION.test(arg))) return null;
@@ -565,6 +591,8 @@ async function verifyCredentials(
     throw new Error(
       `Verification failed fetching profile: ${err instanceof Error ? err.message : String(err)}`
     );
+  } finally {
+    await storeSignIn(deps);
   }
   if (accepted) {
     out.write("Signed in: client ID and secret accepted by WHOOP.\n\n");
@@ -580,36 +608,29 @@ async function verifyCredentials(
   return false;
 }
 
+/** The process ends after setup, and with it whatever tokens are only in its memory. */
+async function storeSignIn(deps: SetupDeps): Promise<void> {
+  if (await deps.storeTokens()) return;
+  throw new Error(
+    "WHOOP gave new tokens, but they could not be stored in the data directory, so this sign-in " +
+      "is lost. The log above names the reason. Correct it, then run setup --verify and sign in again."
+  );
+}
+
 async function writeClaudeDesktopConfig(
   path: string,
   entry: ClaudeDesktopServerEntry,
   filesystem: Required<RunSetupDeps>["fs"],
   out: NodeJS.WritableStream
 ): Promise<void> {
-  let existing: ClaudeDesktopConfig | null = null;
-  let existingRaw: string | null = null;
-  try {
-    existingRaw = await filesystem.readFile(path, "utf8");
-    existing = JSON.parse(existingRaw) as ClaudeDesktopConfig;
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      // Existing file is unreadable or invalid JSON — refuse to clobber it.
-      throw new Error(
-        `Could not parse existing Claude Desktop config at ${path}: ${
-          err instanceof Error ? err.message : String(err)
-        }. Refusing to overwrite — fix or move the file and re-run setup.`
-      );
-    }
-  }
-
-  const merged = mergeClaudeDesktopConfig(existing, entry);
+  const existing = await readConfig(path, filesystem);
+  const merged = mergeClaudeDesktopConfig(existing?.config ?? null, entry);
   const serialized = `${JSON.stringify(merged, null, 2)}\n`;
 
   // Both files hold credentials, so only their owner may read them
   const backupPath = `${path}.bak`;
   try {
-    if (existingRaw !== null) await filesystem.writeFile(backupPath, existingRaw);
+    if (existing) await filesystem.writeFile(backupPath, existing.raw);
     await filesystem.writeFile(path, serialized);
   } catch (err) {
     throw new Error(
@@ -618,6 +639,6 @@ async function writeClaudeDesktopConfig(
   }
 
   out.write(`\nClaude Desktop config written: ${path}\n`);
-  if (existingRaw !== null) out.write(`Previous config backed up to: ${backupPath}\n`);
+  if (existing) out.write(`Previous config backed up to: ${backupPath}\n`);
   out.write("Restart Claude Desktop to load the new server.\n\n");
 }
