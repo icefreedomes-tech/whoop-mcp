@@ -178,8 +178,8 @@ export function registerPrompts(server: McpServer): void {
               text:
                 `Give me a quick health status check. ` +
                 `Use **get_today**: it has the recovery, the sleep and the strain of today in one answer. ` +
-                `If recovery and sleep are null, last_recorded_night is an earlier night: ` +
-                `name its date and do not tell it as last night.\n\n` +
+                `When last_recorded_night is not null, it is a night not known to have ended today: ` +
+                `name its date, say so if date_estimated is true, and do not tell it as last night.\n\n` +
                 `Provide a brief status update:\n` +
                 `- Current recovery level (green/yellow/red) and what it means\n` +
                 `- Last night's sleep quality\n` +

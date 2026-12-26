@@ -7,11 +7,14 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WhoopApiError, type WhoopClient } from "../../src/api/client.js";
+import { getCalendar } from "../../src/tools/get-calendar.js";
+import { getDailyMetrics } from "../../src/tools/get-daily-metrics.js";
 import { getToday } from "../../src/tools/get-today.js";
 import type { Recovery, Sleep, Cycle, Workout } from "../../src/api/types.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
   bandOffWorld,
+  farEastWorld,
   GOLDEN_NOW,
   lateShiftWorld,
   regularWorld,
@@ -538,6 +541,7 @@ describe("getToday", () => {
     expect(result.data_quality.sources.recovery?.status).toBe("stale");
     expect(result.last_recorded_night).toMatchObject({
       date: "2026-03-14",
+      date_estimated: true,
       recovery_status: "available",
       recovery: { score: 72 },
       sleep_status: "fetch_failed",
@@ -917,6 +921,7 @@ describe("getToday around midnight", () => {
     expect(night.strain).toEqual(day.strain);
     expect(night.last_recorded_night).toEqual({
       date: "2026-04-15",
+      date_estimated: false,
       recovery_status: "available",
       recovery: day.recovery,
       sleep_status: "available",
@@ -965,6 +970,7 @@ describe("getToday around midnight", () => {
     expect(day.data_quality.sources.sleep?.status).toBe("pending");
     expect(night.last_recorded_night).toEqual({
       date: "2026-04-15",
+      date_estimated: false,
       recovery_status: "pending",
       recovery: null,
       sleep_status: "pending",
@@ -998,16 +1004,107 @@ describe("getToday around midnight", () => {
       recovery: null,
       last_recorded_night: { date: "2026-04-14", recovery: { score: 71 } },
     });
-    expect(result.summary).toContain("Last recorded night (2026-04-14, day estimated): ");
+    expect(result.summary).toContain("Last recorded night (2026-04-14): ");
   });
 
-  it("says that the day of a recovery is estimated while its sleep cannot be read", async () => {
+  it("does not give a recovery as today's while its day is only an estimate", async () => {
     const outage = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
 
-    expect((await at(outage, GOLDEN_NOW)).summary).toContain(
-      "Recovery 71% (green), strain 2.3517. Its sleep could not be read, so the day of this recovery is estimated"
+    const result = await at(outage, GOLDEN_NOW);
+
+    expect(result).toMatchObject({
+      date: "2026-04-15",
+      recovery: null,
+      last_recorded_night: {
+        date: "2026-04-15",
+        date_estimated: true,
+        recovery_status: "available",
+        recovery: { score: 71 },
+        sleep_status: "fetch_failed",
+        sleep: null,
+      },
+    });
+    expect(result.data_quality.sources.recovery?.status).toBe("stale");
+    expect(result.summary).toContain(
+      "strain 2.3517. Last recorded night (2026-04-15, day estimated): Recovery 71% (green)"
     );
-    expect((await at(regularWorld(), GOLDEN_NOW)).summary).not.toContain("estimated");
+  });
+
+  it("does not take a recovery that WHOOP wrote today for today's either", async () => {
+    // Slept until 20:30 yesterday; the band was synced this morning, and the sleep is unknown.
+    const world = { ...lateShiftWorld(), outages: ["/v2/activity/sleep"] };
+    world.recoveries[0]!.created_at = "2026-04-15T09:00:00.000Z";
+    world.recoveries[0]!.updated_at = "2026-04-15T09:00:00.000Z";
+
+    expect(await at(world, GOLDEN_NOW)).toMatchObject({
+      date: "2026-04-15",
+      recovery: null,
+      last_recorded_night: { date_estimated: true, recovery: { score: 71 } },
+    });
+  });
+
+  it("knows the day of a recovery without its sleep when all of it was today", async () => {
+    const world = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
+    // Asleep from half past midnight; the recovery was written at 07:37.
+    world.cycles[0]!.start = "2026-04-14T22:30:00.000Z";
+
+    expect(await at(world, GOLDEN_NOW)).toMatchObject({
+      recovery: { score: 71 },
+      last_recorded_night: null,
+    });
+  });
+
+  describe("after a journey west across the date line", () => {
+    // Up on the 15th in Sydney; in Honolulu, where the walk was, it is the 14th again.
+    const EVENING_IN_HONOLULU = new Date("2026-04-15T09:00:00.000Z");
+
+    function acrossTheDateLine(): WhoopWorld {
+      const world = farEastWorld();
+      world.workouts.push({
+        ...structuredClone(regularWorld().workouts[0]!),
+        start: "2026-04-15T07:00:00.000Z",
+        end: "2026-04-15T08:00:00.000Z",
+        updated_at: "2026-04-15T08:05:00.000Z",
+        timezone_offset: "-10:00",
+      });
+      return world;
+    }
+
+    it("keeps the dates of the nights, as the other tools do", async () => {
+      const result = await at(acrossTheDateLine(), EVENING_IN_HONOLULU);
+      const calendar = await getCalendar(createFakeWhoop(acrossTheDateLine()), { days: 1 });
+      const daily = await getDailyMetrics(createFakeWhoop(acrossTheDateLine()), { days: 1 });
+
+      expect(calendar.days).toMatchObject([{ date: "2026-04-14", recovery_score: 64 }]);
+      expect(daily.current_cycle).toMatchObject({ date: "2026-04-15", recovery_score: 71 });
+      expect(result).toMatchObject({
+        date: "2026-04-14",
+        recovery: { score: 64 },
+        last_recorded_night: {
+          date: "2026-04-15",
+          date_estimated: false,
+          recovery: { score: 71 },
+        },
+      });
+      expect(result.summary).toMatch(
+        /^Recovery 64% .* Last recorded night \(2026-04-15\): Recovery 71%/
+      );
+    });
+
+    it("asks for both recoveries when the page holds neither", async () => {
+      const world = acrossTheDateLine();
+      const whoop = createFakeWhoop(world);
+      const client: WhoopClient = {
+        get: async <T>(path: string): Promise<T> =>
+          path.startsWith("/v2/recovery") ? ({ records: [] } as T) : whoop.get<T>(path),
+      };
+      vi.setSystemTime(EVENING_IN_HONOLULU);
+
+      expect(await getToday(client)).toMatchObject({
+        recovery: { score: 64 },
+        last_recorded_night: { recovery: { score: 71 } },
+      });
+    });
   });
 
   it("tells the day by a workout recorded after a flight", async () => {
@@ -1144,7 +1241,7 @@ describe("get_today and a recovery that is not on the first page", () => {
 
     expect(asked).toEqual([LATEST]);
     expect(today).toEqual(expected);
-    expect(today.recovery).not.toBeNull();
+    expect(today.last_recorded_night?.recovery).toMatchObject({ score: 71 });
   });
 
   it("asks for the last recorded night while none has ended today", async () => {
