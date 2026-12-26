@@ -56,6 +56,16 @@ describe("token keeper", () => {
       expect(exchange).not.toHaveBeenCalled();
     });
 
+    it("tells whether everything is stored", async () => {
+      const disk = createTokenDisk(tokens("old"), 2);
+      const { keeper } = processOn(disk);
+      expect(await keeper.flush()).toBe(true);
+      await keeper.renew(OLD, async () => tokens("new"));
+      expect(await keeper.flush()).toBe(false);
+      expect(await keeper.flush()).toBe(true);
+      expect(disk.stored).toEqual(tokens("new"));
+    });
+
     it("repeats the write until it succeeds", async () => {
       const disk = createTokenDisk(tokens("old"), 5);
       await processOn(disk).keeper.renew(OLD, async () => tokens("new"));
@@ -249,6 +259,16 @@ describe("token keeper", () => {
       });
       expect(disk.stored).toEqual(tokens("second"));
       expect(await keeper.load()).toEqual(tokens("second"));
+    });
+
+    it("a sign-in whose answer comes late does not replace a newer one", async () => {
+      const disk = createTokenDisk(tokens("old"));
+      const { keeper } = processOn(disk);
+      await keeper.signIn(async () => {
+        disk.stored = tokens("second");
+        return tokens("late");
+      });
+      expect(disk.stored).toEqual(tokens("second"));
     });
 
     it("a sign-in that could not be stored does not replace a newer one", async () => {

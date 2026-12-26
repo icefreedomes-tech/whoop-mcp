@@ -324,6 +324,46 @@ describe("runSetup — non-interactive", () => {
     expect(fake.files.get("/fake/config.json")).toBe("{not valid json");
   });
 
+  it.each([
+    ["is busy", () => Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" }))],
+    ["is only half written", async () => '{"mcpServers": {"whoop": {'],
+  ])("keeps the restrictions of a config that %s when it is first read", async (_what, first) => {
+    const env = {
+      WHOOP_CLIENT_ID: "id",
+      WHOOP_CLIENT_SECRET: "s",
+      WHOOP_MCP_PRIVACY_MODE: "aggregate",
+    };
+    const config = JSON.stringify({ mcpServers: { whoop: { ...launchCommand(), env } } });
+    const { files, fs } = makeFakeFs({ "/fake/config.json": config });
+    const readFile = vi.fn(fs.readFile).mockImplementationOnce(first);
+    const setup = runSetup(
+      {
+        clientId: "n",
+        clientSecret: "n",
+        client: "claude-desktop",
+        configPath: "/fake/config.json",
+      },
+      { io: makeIo().io, fs: { ...fs, readFile } }
+    );
+    await expect(setup).rejects.toThrow(/Refusing to overwrite/);
+    expect([...files]).toEqual([["/fake/config.json", config]]);
+  });
+
+  it.runIf(process.platform === "win32")(
+    "knows its own entry in whatever case Windows gives the path",
+    async () => {
+      const { command, args } = launchCommand();
+      const env = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s" };
+      const whoop = { command, args: [args[0]!.toUpperCase()], env };
+      const config = JSON.stringify({ mcpServers: { whoop } });
+      const { files, fs } = makeFakeFs({ "/fake/config.json": config });
+      const { io, output } = makeIo();
+      await runSetup({ client: "claude-desktop", configPath: "/fake/config.json" }, { io, fs });
+      expect(output()).toContain("Re-run with --verify");
+      expect([...files]).toEqual([["/fake/config.json", config]]);
+    }
+  );
+
   it("prints the claude mcp add command for claude-code target", async () => {
     const { io, output } = makeIo();
     const fake = makeFakeFs();
@@ -434,6 +474,24 @@ describe("runSetup — non-interactive", () => {
     expect(output().includes("client ID and secret were not checked")).toBe(!checked);
     expect(output().includes("after 2026-01-01T10:00:00.000Z")).toBe(!checked);
     expect(output()).not.toMatch(/saved-token|saved-refresh/);
+  });
+
+  it.each([
+    ["after the sign-in", async () => ({})],
+    ["when the profile cannot be read", () => Promise.reject(new Error("WHOOP is away"))],
+  ])("--verify says that the new tokens are lost, %s", async (_when, fetchProfile) => {
+    const { io, output } = makeIo();
+    const setup = runSetup(verifyCodex as SetupOptions, {
+      io,
+      authenticate: async ({ onAccepted }) => {
+        onAccepted?.();
+        return "new-token";
+      },
+      fetchProfile,
+      storeTokens: async () => false,
+    });
+    await expect(setup).rejects.toThrow(/could not be stored.*sign in again/s);
+    expect(output()).not.toContain("codex mcp add");
   });
 
   it("does not call an existing config verified by a saved sign-in", async () => {
@@ -626,7 +684,9 @@ describe("runSetup — non-interactive", () => {
     async (_what, launch) => {
       const env = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s3cret" };
       const config = JSON.stringify({ mcpServers: { whoop: { ...launch, env } } });
-      const { files, fs } = makeFakeFs({ "/fake/config.json": config });
+      // The file is there, in the folder of setup and perhaps not in that of the client
+      const seed = { "/fake/config.json": config, ".env": "WHOOP_MCP_PRIVACY_MODE=aggregate" };
+      const { files, fs } = makeFakeFs(seed);
       const authenticate = vi.fn();
       const setup = runSetup(
         { client: "claude-desktop", configPath: "/fake/config.json", clientId: "n", verify: true },
@@ -634,7 +694,7 @@ describe("runSetup — non-interactive", () => {
       );
       await expect(setup).rejects.toThrow(/cannot tell what the whoop entry .*Nothing was changed/);
       await expect(setup).rejects.not.toThrow(/s3cret/);
-      expect([...files]).toEqual([["/fake/config.json", config]]);
+      expect([...files]).toEqual(Object.entries(seed));
       expect(authenticate).not.toHaveBeenCalled();
     }
   );

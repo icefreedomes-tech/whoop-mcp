@@ -35,8 +35,11 @@ export interface TokenKeeper {
   ): Promise<OAuthTokens>;
   /** Replaces what is stored by the tokens of a new sign-in. */
   signIn(exchange: () => Promise<OAuthTokens>): Promise<OAuthTokens>;
-  /** Store what is still waiting, at once, and after a renewal that is on its way. */
-  flush(): Promise<void>;
+  /**
+   * Store what is still waiting, at once, and after a renewal that is on its way.
+   * False when the disk still does not take it.
+   */
+  flush(): Promise<boolean>;
 }
 
 /** Whether it is certain that WHOOP has not used the refresh token, or has refused it for good. */
@@ -97,9 +100,10 @@ export function createTokenKeeper(
     failures = 0;
   }
 
-  async function flush(): Promise<void> {
+  async function flush(): Promise<boolean> {
     await exchanging;
     if (waiting) await files.lock(store).catch(storeLater);
+    return !waiting;
   }
 
   /** Under the lock. Resolves after the first attempt to store the tokens. */
