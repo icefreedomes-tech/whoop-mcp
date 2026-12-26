@@ -11,11 +11,12 @@ import type { WhoopClient } from "../api/client.js";
 import { dataQualitySchema, daysFrom } from "./analytics-utils.js";
 import {
   daysInRange,
-  evidence,
   lastDays,
   loadDayHistory,
+  MIN_TREND_DAYS,
   pointsOf,
   regressionOf,
+  trendEvidence,
   type DayPoint,
   type DaySource,
 } from "./day-history.js";
@@ -125,24 +126,28 @@ function confidenceFor(r2: number): Trend["confidence"] {
   return "low";
 }
 
-/** What the points say, or nulls when there are not two of them to compare. */
+/** What the points say; a trend only from as many days as the shared rule asks for. */
 function analyze(
   points: DayPoint[],
   polarity: MetricRule["polarity"]
 ): Pick<TrendAnalysis, "status" | "statistics" | "trend" | "anomalies"> {
+  // One value has no spread, and a deviation of zero would say that it never varies.
   if (points.length < 2)
     return { status: "insufficient_data", statistics: null, trend: null, anomalies: [] };
   const values = points.map((point) => point.value);
+  const statistics = {
+    mean: mean(values),
+    median: median(values),
+    std_dev: standardDeviation(values),
+    min: Math.min(...values),
+    max: Math.max(...values),
+  };
+  if (points.length < MIN_TREND_DAYS)
+    return { status: "insufficient_data", statistics, trend: null, anomalies: [] };
   const { slope, r2 } = regressionOf(points);
   return {
     status: "available",
-    statistics: {
-      mean: mean(values),
-      median: median(values),
-      std_dev: standardDeviation(values),
-      min: Math.min(...values),
-      max: Math.max(...values),
-    },
+    statistics,
     trend: {
       direction: directionFor(polarity, slope, r2),
       slope,
@@ -196,6 +201,6 @@ export async function getTrend(
     dates: points.map((point) => point.date),
     values: points.map((point) => point.value),
     ...analyze(points, polarity),
-    ...evidence(history, "trend-2"),
+    ...trendEvidence(history, "trend-3"),
   };
 }

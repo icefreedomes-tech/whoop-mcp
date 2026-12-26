@@ -13,11 +13,12 @@ import { resolveDateExpression } from "./date-utils.js";
 import {
   averageOf,
   daysInRange,
-  evidence,
   loadDayHistory,
   measuredDays,
+  MIN_TREND_DAYS,
   pointsOf,
   regressionOf,
+  trendEvidence,
   workoutsInRange,
   type DayRange,
   type HistoryDay,
@@ -105,7 +106,7 @@ function summarizeRecovery(days: HistoryDay[]): WeeklySummary["recovery"] {
     max_score: scores.length ? Math.max(...scores) : null,
     average_hrv: averageOf(days, "hrv_rmssd_milli"),
     average_rhr: averageOf(days, "resting_heart_rate"),
-    trend: scores.length >= 2 ? trendDirection(slope, r2) : null,
+    trend: scores.length >= MIN_TREND_DAYS ? trendDirection(slope, r2) : null,
   };
 }
 
@@ -192,6 +193,6 @@ export async function getWeeklySummary(
       max_daily_strain: strains.length ? Math.max(...strains) : null,
     },
     measured_days: countMeasured(days),
-    ...evidence(history, "weekly-summary-2"),
+    ...trendEvidence(history, "weekly-summary-3"),
   };
 }
