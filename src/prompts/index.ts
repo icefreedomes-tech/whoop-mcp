@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { dailyMetricsInputSchema } from "../tools/get-daily-metrics.js";
 
 // ---------------------------------------------------------------------------
 // Prompt definitions
@@ -26,11 +27,18 @@ function trends(metrics: string[], days: string): string {
   return `**get_trend** with days ${days}, once for each metric: ${named}`;
 }
 
-/** A page holds ten records unless more are asked for, and never more than 25. */
-function allWorkouts(days: string): string {
+/**
+ * The two weeks of a table of fourteen days. A list of workouts would begin at a
+ * midnight in UTC, so it could hold a day too many or lack one.
+ */
+const WORKOUTS_OF_BOTH_WEEKS =
+  `**get_weekly_summary** twice, with week_start the first day of that table (its period.start) ` +
+  `and the date seven days later: number and sports of the workouts, and their average and highest strain`;
+
+/** Whether get_daily_metrics takes this number of days; an argument of a prompt is always text. */
+function isDayCount(text: string): boolean {
   return (
-    `**get_workout_collection** with start "last ${days} days" and limit 25: sport and strain of each workout. ` +
-    `While an answer has a next_token, ask again with it as nextToken`
+    /^[1-9]\d*$/.test(text) && dailyMetricsInputSchema.safeParse({ days: Number(text) }).success
   );
 }
 
@@ -55,11 +63,16 @@ export function registerPrompts(server: McpServer): void {
       description:
         "Comprehensive review of recovery, sleep, and workouts from a specified number of days. Provides insights into overall health trends.",
       argsSchema: {
-        days: z.string().optional().describe("Number of days to review, 1 to 90 (default: 7)"),
+        days: z
+          .string()
+          .refine(isDayCount, "days must be a whole number from 1 to 90")
+          .optional()
+          .describe("Number of days to review, 1 to 90 (default: 7)"),
       },
     },
     (args) => {
       const days = args.days ?? "7";
+      const hasTrend = Number(days) >= MIN_TREND_DAYS;
       return {
         messages: [
           {
@@ -71,14 +84,15 @@ export function registerPrompts(server: McpServer): void {
                 `Use the following tools to gather data:\n\n` +
                 numbered([
                   dailyTable(days),
-                  ...(Number(days) < MIN_TREND_DAYS
-                    ? []
-                    : [trends(["recovery", "hrv", "rhr", "sleep_duration", "strain"], days)]),
-                  allWorkouts(days),
+                  ...(hasTrend
+                    ? [trends(["recovery", "hrv", "rhr", "sleep_duration", "strain"], days)]
+                    : []),
                 ]) +
                 `\n${SAY_WHAT_IS_MISSING}\n\n` +
                 `Analyze the data and provide:\n` +
-                `- Overall recovery trend (improving, declining, stable)\n` +
+                (hasTrend
+                  ? `- Overall recovery trend (improving, declining, stable)\n`
+                  : `- Recovery of each day; a trend needs at least ${MIN_TREND_DAYS} days, so name none\n`) +
                 `- Sleep quality assessment and patterns\n` +
                 `- Training load and strain summary\n` +
                 `- Actionable recommendations based on the data`,
@@ -180,14 +194,15 @@ export function registerPrompts(server: McpServer): void {
                 `Summarize my recent workouts and training strain. ` +
                 `Use the following tools:\n\n` +
                 numbered([
-                  allWorkouts("14"),
                   dailyTable("14"),
+                  WORKOUTS_OF_BOTH_WEEKS,
                   trends(["strain", "recovery"], "14"),
                 ]) +
                 `\n${SAY_WHAT_IS_MISSING}\n\n` +
                 `Provide a recap including:\n` +
                 `- Total workouts and sport type breakdown\n` +
-                `- Average and highest strain; the scale is not linear, so do not add strains up\n` +
+                `- Average and highest strain of the workouts in each of the two weeks; ` +
+                `the scale is not linear, so do not add strains up\n` +
                 `- Strain trend (rising/falling/stable)\n` +
                 `- How recovery moved over the same days, as an observation: ` +
                 `that the two moved together does not show that one caused the other`,
