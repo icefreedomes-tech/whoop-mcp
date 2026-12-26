@@ -123,7 +123,7 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
 } as const;
 
-/** For the last answer: the next request of a proxy is for the server that follows on this port. */
+/** So that the last answer frees the connection too: the next request of a proxy is for the server that follows on this port. */
 const HTML_RESPONSE_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   Connection: "close",
@@ -134,13 +134,38 @@ const HTML_RESPONSE_HEADERS = {
 // Callback server
 // ---------------------------------------------------------------------------
 
+type CallbackAnswer = { result: CallbackResult } | { refusal: string } | { problem: string };
+
+/**
+ * What a request at the callback path says. Only an answer with the state of
+ * this sign-in ends the wait: anybody who reaches the port, or a tab of an
+ * earlier attempt, could end it otherwise.
+ */
+function readCallback(params: URLSearchParams, expectedState: string): CallbackAnswer {
+  const state = params.get("state");
+  if (state !== expectedState) {
+    return {
+      problem:
+        "This is not the answer to the sign-in that is still waiting. Open the newest sign-in link.",
+    };
+  }
+  const error = params.get("error");
+  if (error) return { refusal: params.get("error_description") ?? error };
+  const code = params.get("code");
+  if (!code) {
+    return { problem: "Missing authorization code. The sign-in is still waiting for one." };
+  }
+  return { result: { code, state } };
+}
+
 /**
  * Start a temporary HTTP server that waits for the OAuth callback.
  *
  * Returns a {@link CallbackServerHandle} immediately — `handle.port` reflects
  * the OS-assigned port when `options.port` is `0`, and `handle.result` is the
  * promise that resolves with the authorization code and state once the callback
- * is received. The server shuts down automatically after a callback or timeout.
+ * is received. The server shuts down automatically after the code, a refusal of
+ * WHOOP or the timeout; any other request is answered and the wait goes on.
  *
  * Pass `port: 0` (recommended) to let the OS pick a free port and avoid
  * port-collision errors in environments with parallel processes.
@@ -167,55 +192,21 @@ export function startCallbackServer(options: CallbackServerOptions): CallbackSer
         return;
       }
 
-      // Check for OAuth error response from provider
-      const oauthError = url.searchParams.get("error");
-      if (oauthError) {
-        const description = url.searchParams.get("error_description") ?? oauthError;
+      const answer = readCallback(url.searchParams, options.expectedState);
+      if ("problem" in answer) {
         res.writeHead(400, HTML_RESPONSE_HEADERS);
-        res.end(errorHtml(description));
-        cleanup();
-        if (!settled) {
-          settled = true;
-          reject(new Error(`OAuth error: ${description}`));
-        }
+        res.end(errorHtml(answer.problem));
         return;
       }
 
-      const code = url.searchParams.get("code");
-      const state = url.searchParams.get("state");
-
-      // Validate required params
-      if (!code) {
-        res.writeHead(400, HTML_RESPONSE_HEADERS);
-        res.end(errorHtml("Missing authorization code in callback."));
-        cleanup();
-        if (!settled) {
-          settled = true;
-          reject(new Error("Missing authorization code in callback"));
-        }
-        return;
-      }
-
-      // Validate state parameter (CSRF protection)
-      if (state !== options.expectedState) {
-        res.writeHead(400, HTML_RESPONSE_HEADERS);
-        res.end(errorHtml("State parameter mismatch — possible CSRF attack."));
-        cleanup();
-        if (!settled) {
-          settled = true;
-          reject(new Error(`State mismatch: expected "${options.expectedState}", got "${state}"`));
-        }
-        return;
-      }
-
-      // Success — return the code
-      res.writeHead(200, HTML_RESPONSE_HEADERS);
-      res.end(SUCCESS_HTML);
+      const refused = "refusal" in answer;
+      res.writeHead(refused ? 400 : 200, HTML_RESPONSE_HEADERS);
+      res.end(refused ? errorHtml(answer.refusal) : SUCCESS_HTML);
       cleanup();
-      if (!settled) {
-        settled = true;
-        resolve({ code, state });
-      }
+      if (settled) return;
+      settled = true;
+      if (refused) reject(new Error(`OAuth error: ${answer.refusal}`));
+      else resolve(answer.result);
     });
 
     function cleanup(): void {

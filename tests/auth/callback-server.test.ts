@@ -143,21 +143,32 @@ describe("startCallbackServer", () => {
   });
 
   describe("error cases", () => {
-    it("rejects with an error if state does not match expectedState", async () => {
-      const handle = startCallbackServer({
-        port: 0,
-        expectedState: "correct-state",
-        timeoutMs: 5_000,
-      });
-      // Prevent unhandled rejection warning — we'll assert below
+    /** A wait for the callback, and what a browser gets for a query at it. */
+    async function waiting(timeoutMs = 5_000): Promise<{
+      result: Promise<unknown>;
+      ask: (query: string) => Promise<Response>;
+    }> {
+      const handle = startCallbackServer({ port: 0, expectedState: "right-state", timeoutMs });
       handle.result.catch(() => {});
+      await vi.waitFor(() => expect(handle.port).not.toBe(0));
+      return {
+        result: handle.result,
+        ask: (query) => fetch(`http://127.0.0.1:${handle.port}/callback?${query}`),
+      };
+    }
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    // Anybody who reaches the port, or an old tab, could end a sign-in otherwise.
+    it.each([
+      ["a code with another state", "code=x&state=wrong-state"],
+      ["a code without a state", "code=x"],
+      ["a refusal with another state", "error=access_denied&state=wrong-state"],
+      ["a refusal without a state", "error=access_denied&error_description=Go+away"],
+      ["the right state and nothing else", "state=right-state"],
+      ["nothing at all", ""],
+    ])("answers 400 to %s and waits on for the right answer", async (_what, query) => {
+      const { result, ask } = await waiting();
 
-      const port = handle.port;
-      const response = await fetch(
-        `http://127.0.0.1:${port}/callback?code=some-code&state=wrong-state`
-      );
+      const response = await ask(query);
 
       expect(response.status).toBe(400);
       expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -166,73 +177,39 @@ describe("startCallbackServer", () => {
       expect(response.headers.get("x-frame-options")).toBe("DENY");
       expect(response.headers.get("referrer-policy")).toBe("no-referrer");
       const html = await response.text();
-      expect(html.toLowerCase()).toContain("error");
+      expect(html).toContain("still waiting");
+      expect(html).not.toContain("right-state");
 
-      await expect(handle.result).rejects.toThrow(/state mismatch/i);
+      expect((await ask("code=c&state=right-state")).status).toBe(200);
+      await expect(result).resolves.toEqual({ code: "c", state: "right-state" });
     });
 
-    it("rejects with an error if code is missing from the callback", async () => {
-      const handle = startCallbackServer({
-        port: 0,
-        expectedState: "some-state",
-        timeoutMs: 5_000,
-      });
-      handle.result.catch(() => {});
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const port = handle.port;
-      const response = await fetch(`http://127.0.0.1:${port}/callback?state=some-state`);
-
-      expect(response.status).toBe(400);
-      const html = await response.text();
-      expect(html.toLowerCase()).toContain("missing");
-
-      await expect(handle.result).rejects.toThrow(/missing authorization code/i);
+    it("still times out when only wrong answers come", async () => {
+      const { result, ask } = await waiting(300);
+      await ask("code=x&state=wrong-state");
+      await expect(result).rejects.toThrow(/timed out/i);
     });
 
-    it("rejects with an error if WHOOP sends an OAuth error response", async () => {
-      const handle = startCallbackServer({
-        port: 0,
-        expectedState: "some-state",
-        timeoutMs: 5_000,
-      });
-      handle.result.catch(() => {});
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const port = handle.port;
-      const response = await fetch(
-        `http://127.0.0.1:${port}/callback?error=access_denied&error_description=User+denied+access`
+    it("rejects with the refusal of WHOOP and shuts down", async () => {
+      const { result, ask } = await waiting();
+      const response = await ask(
+        "error=access_denied&error_description=User+denied+access&state=right-state"
       );
-
       expect(response.status).toBe(400);
-
-      await expect(handle.result).rejects.toThrow(/User denied access/);
+      await expect(result).rejects.toThrow(/User denied access/);
+      await expect(ask("code=x&state=right-state")).rejects.toThrow();
     });
 
     it("HTML-escapes error_description to prevent reflected XSS", async () => {
-      const handle = startCallbackServer({
-        port: 0,
-        expectedState: "some-state",
-        timeoutMs: 5_000,
-      });
-      handle.result.catch(() => {});
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const port = handle.port;
-      const xssPayload = "<script>alert('XSS')</script>";
-      const response = await fetch(
-        `http://127.0.0.1:${port}/callback?error=access_denied&error_description=${encodeURIComponent(xssPayload)}`
+      const { result, ask } = await waiting();
+      const payload = encodeURIComponent("<script>alert('XSS')</script>");
+      const response = await ask(
+        `error=access_denied&error_description=${payload}&state=right-state`
       );
-
       const html = await response.text();
-      // Should NOT contain raw <script> — should be escaped
       expect(html).not.toContain("<script>");
       expect(html).toContain("&lt;script&gt;");
-
-      await expect(handle.result).rejects.toThrow();
+      await expect(result).rejects.toThrow();
     });
 
     it("rejects with a timeout error if no callback arrives", async () => {
@@ -243,25 +220,6 @@ describe("startCallbackServer", () => {
       });
 
       await expect(handle.result).rejects.toThrow(/timed out/i);
-    });
-
-    it("shuts down the server after a state mismatch error", async () => {
-      const handle = startCallbackServer({
-        port: 0,
-        expectedState: "correct-state",
-        timeoutMs: 5_000,
-      });
-      handle.result.catch(() => {});
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const port = handle.port;
-      await fetch(`http://127.0.0.1:${port}/callback?code=x&state=wrong-state`);
-
-      await expect(handle.result).rejects.toThrow();
-
-      // Server should be closed — another request should fail
-      await expect(fetch(`http://127.0.0.1:${port}/callback?code=x&state=y`)).rejects.toThrow();
     });
 
     it("returns 404 for non-callback paths", async () => {
