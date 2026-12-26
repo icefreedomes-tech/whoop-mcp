@@ -185,6 +185,31 @@ export async function loadAnalyticsSource<T>(
   }
 }
 
+const PAGE_SIZE = 25;
+
+/** The newest page of a collection, from the cache that the resources share. */
+export async function loadNewestPage<T>(
+  client: WhoopClient,
+  endpoint: string,
+  ttlMs: number,
+  schema: z.ZodType<T>
+): Promise<AnalyticsSource<T>> {
+  try {
+    const page = await client.get<{ records?: unknown; next_token?: string | null } | undefined>(
+      `${endpoint}?limit=${PAGE_SIZE}`,
+      { cache: true, ttlMs }
+    );
+    const read: unknown = page?.records;
+    if (!Array.isArray(read))
+      return { records: [], quality: { ...sourceQuality(), status: "invalid" } };
+    const truncated = Boolean(page?.next_token) || read.length > PAGE_SIZE;
+    const quality = sourceQuality(read.length, truncated);
+    return { records: parseRecords(read.slice(0, PAGE_SIZE), schema, quality), quality };
+  } catch (error: unknown) {
+    return { records: [], quality: { ...sourceQuality(), status: "fetch_failed" }, error };
+  }
+}
+
 export function finishQuality(quality: SourceQuality, records: { updated_at: string }[]): void {
   quality.records_used = records.length;
   quality.source_updated_at =

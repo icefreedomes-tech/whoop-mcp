@@ -21,6 +21,7 @@ import {
   sleepRecordSchema,
   workoutRecordSchema,
 } from "../api/record-schemas.js";
+import { CYCLE_TTL_MS, DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   addDays,
   daysFrom,
@@ -28,6 +29,7 @@ import {
   finishQuality,
   HOUR_MS,
   loadAnalyticsSource,
+  loadNewestPage,
   localDay,
   localTime,
   observedPeriod,
@@ -42,6 +44,7 @@ import {
   joinByCycle,
   keepCurrent,
   type CycleDay,
+  type RecordSources,
   type WhoopRecords,
   type WorkoutRecord,
 } from "./daily-rows.js";
@@ -129,8 +132,14 @@ function rangeAt(rangeFor: RangeFor, localNow: Date): DayRange {
   return range;
 }
 
-/** The widest span of UTC time the range can mean, whatever the local offset is. */
-function readingPeriod({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): DayRange {
+interface Reading {
+  /** The widest span of UTC time the range can mean, whatever the local offset is. */
+  period: DayRange;
+  /** Whether the range names other days where the clock shows another date. */
+  relative: boolean;
+}
+
+function planReading({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): Reading {
   // First where the day is latest: a day that has not come even there has come nowhere.
   const aheadOfUtc = rangeAt(rangeFor, new Date(now.getTime() + 14 * HOUR_MS));
   const behindUtc = rangeFor(new Date(now.getTime() - 12 * HOUR_MS));
@@ -140,9 +149,41 @@ function readingPeriod({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date):
   // and a cycle ends the evening after it.
   const until = Date.parse(`${addDays(end, 3)}T00:00:00Z`);
   return {
-    start: `${addDays(start, -2 - daysBefore)}T00:00:00.000Z`,
-    end: new Date(Math.min(now.getTime(), until)).toISOString(),
+    period: {
+      start: `${addDays(start, -2 - daysBefore)}T00:00:00.000Z`,
+      end: new Date(Math.min(now.getTime(), until)).toISOString(),
+    },
+    relative: behindUtc.start !== aheadOfUtc.start || behindUtc.end !== aheadOfUtc.end,
   };
+}
+
+/**
+ * The newest page of each collection that tells where the person is, from the
+ * cache that the resources share. Cycles and sleeps are read whatever their
+ * scores hold: get_today reports a broken score when its record is chosen, and
+ * an older record never replaces it.
+ *
+ * @param known - Collections already read up to now, which are not asked again
+ */
+export async function loadNewestPages(
+  client: WhoopClient,
+  known: ReadonlySet<DaySource> = new Set()
+): Promise<Pick<RecordSources, "cycle" | "sleep" | "workout">> {
+  const load = async <T>(
+    name: DaySource,
+    endpoint: string,
+    ttlMs: number,
+    schema: z.ZodType<T>
+  ): Promise<AnalyticsSource<T>> =>
+    known.has(name)
+      ? { records: [], quality: sourceQuality() }
+      : loadNewestPage(client, endpoint, ttlMs, schema);
+  const [cycle, sleep, workout] = await Promise.all([
+    load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema.omit({ score: true })),
+    load("sleep", ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema.omit({ score: true })),
+    load("workout", ENDPOINT_WORKOUT, DYNAMIC_TTL_MS, workoutRecordSchema),
+  ]);
+  return { cycle, sleep, workout };
 }
 
 /**
@@ -180,8 +221,9 @@ export async function loadDayHistory(
   request: HistoryRequest,
   now: Date
 ): Promise<DayHistory> {
-  const period = readingPeriod(request, now);
+  const { period, relative } = planReading(request, now);
   const wanted = new Set<DaySource>(["cycle", "sleep", ...(request.sources ?? [])]);
+  const readUpToNow = period.end === now.toISOString() ? wanted : undefined;
   const load = async <T>(
     name: DaySource,
     endpoint: string,
@@ -191,7 +233,9 @@ export async function loadDayHistory(
       ? loadAnalyticsSource(client, endpoint, period, schema)
       : { records: [], quality: sourceQuality() };
 
-  const [cycle, sleep, recovery, workout] = await Promise.all([
+  const [newest, cycle, sleep, recovery, workout] = await Promise.all([
+    // A tool that needs no workouts would else miss a flight that get_today knows of.
+    relative ? loadNewestPages(client, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
     load("sleep", ENDPOINT_SLEEP, sleepRecordSchema),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
@@ -213,7 +257,13 @@ export async function loadDayHistory(
     recoveries: recovery.records,
     workouts: workout.records,
   };
-  const localNow = localTime(now.toISOString(), latestOffset(records));
+  if (newest) keepCurrent({ ...newest, recovery }, now);
+  const offset = latestOffset({
+    cycles: [...records.cycles, ...(newest?.cycle.records ?? [])],
+    sleeps: [...records.sleeps, ...(newest?.sleep.records ?? [])],
+    workouts: [...records.workouts, ...(newest?.workout.records ?? [])],
+  });
+  const localNow = localTime(now.toISOString(), offset);
   for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
   return {
     now,

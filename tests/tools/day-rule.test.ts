@@ -6,11 +6,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
+import { addDays } from "../../src/tools/analytics-utils.js";
 import { comparePeriods } from "../../src/tools/compare-periods.js";
 import { getBaselines } from "../../src/tools/get-baselines.js";
 import { getCalendar } from "../../src/tools/get-calendar.js";
 import { getDailyMetrics } from "../../src/tools/get-daily-metrics.js";
 import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
+import { getToday } from "../../src/tools/get-today.js";
+import { getTrend } from "../../src/tools/get-trend.js";
 import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
@@ -78,6 +81,59 @@ describe("get_sleep_debt nights", () => {
       "2026-04-10",
       "2026-04-09",
     ]);
+  });
+});
+
+describe("today", () => {
+  // Past midnight in Madrid, still the evening of the 15th in New York.
+  const PAST_MIDNIGHT = new Date("2026-04-15T22:30:00.000Z");
+
+  /** A walk in New York after the flight: the only record with the new offset. */
+  function afterFlight(): WhoopWorld {
+    const world = regularWorld();
+    world.workouts.unshift({
+      ...structuredClone(world.workouts[0]!),
+      id: "00000000-0000-4000-8000-000000009001",
+      start: "2026-04-15T20:00:00.000Z",
+      end: "2026-04-15T21:00:00.000Z",
+      timezone_offset: "-04:00",
+    });
+    return world;
+  }
+
+  it.each<[string, (client: WhoopClient) => Promise<{ end: string }>]>([
+    ["get_daily_metrics", async (client) => (await getDailyMetrics(client)).period],
+    ["get_calendar", async (client) => (await getCalendar(client, {})).period],
+    ["get_trend", async (client) => (await getTrend(client, { metric: "hrv" })).period],
+    ["get_sleep_debt", async (client) => (await getSleepDebt(client)).period],
+    ["get_baselines", async (client) => (await getBaselines(client)).data_quality.requested_period],
+    ["get_today", async (client) => ({ end: (await getToday(client)).date })],
+  ])("is the same day after a flight: %s", async (_, periodOf) => {
+    vi.setSystemTime(PAST_MIDNIGHT);
+
+    expect((await periodOf(createFakeWhoop(afterFlight()))).end).toBe("2026-04-15");
+  });
+
+  it("dates an older period by where the person is now, too", async () => {
+    vi.setSystemTime(PAST_MIDNIGHT);
+
+    const { period } = await getCalendar(createFakeWhoop(afterFlight()), {
+      start: "last 20 days",
+      days: 3,
+    });
+    const { period: atHome } = await getCalendar(createFakeWhoop(regularWorld()), {
+      start: "last 20 days",
+      days: 3,
+    });
+
+    expect(addDays(period.start, 1)).toBe(atHome.start);
+  });
+
+  it("is told by cycles and sleeps while workouts cannot be read", async () => {
+    vi.setSystemTime(PAST_MIDNIGHT);
+    const world = { ...afterFlight(), outages: ["/v2/activity/workout"] };
+
+    expect((await getCalendar(createFakeWhoop(world), {})).period.end).toBe("2026-04-16");
   });
 });
 
