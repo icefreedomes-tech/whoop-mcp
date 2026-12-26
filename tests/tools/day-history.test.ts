@@ -160,6 +160,26 @@ describe("the day a cycle belongs to", () => {
       });
     });
 
+    // Without its sleep the cycle of the afternoon counts for the 15th, as does the next night.
+    it.each([
+      ["by the one whose sleep is known", [-4999], 7.23],
+      ["by the later one when neither sleep is known", [-4999, -5000], null],
+    ])("is told %s", async (_, unknown, asleep_hours) => {
+      const world = secondSleepWorld();
+      world.sleeps = world.sleeps.filter((sleep) => !unknown.includes(sleep.cycle_id));
+
+      const loaded = await history(world, { days: 2 });
+
+      expect(loaded.days.map((day) => [day.date, day.cycleId]).slice(0, 3)).toEqual([
+        ["2026-04-15", -5000],
+        ["2026-04-15", -4999],
+        ["2026-04-14", -5001],
+      ]);
+      const [today, yesterday] = daysInRange(loaded);
+      expect(today?.values).toMatchObject({ cycle_id: -5000, asleep_hours });
+      expect(yesterday?.values).toMatchObject({ cycle_id: -5001, asleep_hours: 6.88 });
+    });
+
     it("measures sleeps by their length, as within one cycle", async () => {
       const world = secondSleepWorld();
       const night = world.sleeps.find((sleep) => sleep.cycle_id === -5001)!;
