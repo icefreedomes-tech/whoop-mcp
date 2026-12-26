@@ -156,8 +156,9 @@ const known = <T>(schema: z.ZodType<T>): z.ZodType<T | undefined> =>
   schema.optional().catch(undefined);
 const whereaboutsSchema = z
   .object({
-    id: known(z.number().int()),
+    id: known(z.union([z.number().int(), z.string()])),
     cycle_id: known(z.number().int()),
+    nap: known(z.boolean()),
     start: known(timestampSchema),
     timezone_offset: known(offsetSchema),
   })
@@ -169,12 +170,19 @@ export interface Whereabouts {
   cycleId?: number | undefined;
   start?: string | undefined;
   offset?: string | undefined;
+  /** The id of a sleep that is known to be of the daytime. */
+  napId?: string | undefined;
 }
 
 export function whereaboutsOf(record: unknown): Whereabouts {
-  // Only a cycle has a number for its own id.
-  const { id, cycle_id, start, timezone_offset } = whereaboutsSchema.parse(record);
-  return { cycleId: cycle_id ?? id, start, offset: timezone_offset };
+  const { id, cycle_id, nap, start, timezone_offset } = whereaboutsSchema.parse(record);
+  return {
+    // Only a cycle has a number for its own id.
+    cycleId: cycle_id ?? (typeof id === "number" ? id : undefined),
+    start,
+    offset: timezone_offset,
+    napId: nap && typeof id === "string" ? id : undefined,
+  };
 }
 
 /** When and where WHOOP made a record, which holds also when a measurement of the record does not. */

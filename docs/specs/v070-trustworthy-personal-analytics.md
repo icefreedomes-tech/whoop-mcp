@@ -54,6 +54,8 @@ the [changelog](../../CHANGELOG.md) says why.
   broken stays the night of its day, without figures, so that no shorter rest passes for it. Of
   any other, what tells its cycle is kept, and only the counts of that cycle are unknown. All
   are unknown when nothing tells it. `data_quality` counts it where its day is shown.
+- A recovery that names a sleep of the daytime is never shown for the night, whatever else of
+  that sleep or of its cycle is broken.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or
   scored workouts.
 

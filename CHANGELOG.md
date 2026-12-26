@@ -144,8 +144,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prompt never asks for a list of workouts by "last 14 days", which begins at a midnight in UTC: it held a day too many or lacked one beside the table of local days. `workout_recap` takes number, sports and strain from `get_weekly_summary` for the two weeks of the table, and `weekly_health_review` from the table. The latter refuses a number of `days` other than 1 to 90, and speaks of no trend for fewer than seven days.
 - A broken record costs its own day only. One workout with an impossible value, read for the norms of the 30 days before, made the workouts of every day on show unknown, and a broken sleep of any date let in a recovery that has no night of its own.
 - A night whose measurements are broken stays the night of its day, without figures. A short rest of the same night was told as the whole night, by `get_today` as well when the state of the record was the broken part.
+- A recovery that names a daytime sleep never stands for the night, also when that sleep is broken. The broken sleep made it unknown whether the cycle had a night, and the recovery was let in.
 - `data_quality` counts a broken record as invalid only where its day is shown, or where nothing tells its day. A source is called invalid, not missing, when the days shown have only broken records of it.
-- `setup --verify=false` does not verify. It signed in like `--verify`. Any value other than `true` and `false` is refused.
+- `setup --verify=false` does not verify. It signed in like `--verify`. Any value other than `true` and `false` is refused, after a space as well.
 - The Docker command in the Dockerfile lets the first WHOOP sign-in come back into the container and keeps it on a volume.
 
 ## [0.7.0] - 2026-09-10

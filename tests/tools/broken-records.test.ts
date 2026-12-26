@@ -131,6 +131,70 @@ describe("a broken sleep", () => {
     }
   );
 
+  /** Of these nothing is left but the id, the cycle and the mark of a daytime sleep. */
+  const LOST: Damage[] = [TIMES, ["its user", (record) => (record["user_id"] = "nobody")]];
+
+  it.each([...DAMAGES, ...LOST])(
+    "of the daytime does not let in the recovery that names it: %s",
+    async (_, damage) => {
+      const intact = await rowsOf(recoveryOfNap(), 7);
+      const world = recoveryOfNap();
+      spoil(world.sleeps[1]!, damage);
+      const client = createFakeWhoop(world);
+
+      const told = await rowsOf(world, 7);
+
+      for (const [date, row] of intact)
+        expect(told.get(date), date).toEqual(
+          date === "2026-04-14" ? { ...row, naps: null, nap_hours: null } : row
+        );
+      for (const days of [2, 14])
+        expect(
+          (await getCalendar(client, { days })).days.find((day) => day.date === "2026-04-14")
+            ?.recovery_score
+        ).toBeNull();
+      expect((await getTrend(client, { metric: "recovery", days: 7 })).dates).not.toContain(
+        "2026-04-14"
+      );
+    }
+  );
+
+  it.each([...DAMAGES, ...LOST])(
+    "of the daytime brings no recovery into get_today: %s",
+    async (_, damage) => {
+      const world = regularWorld();
+      world.sleeps[0]!.nap = true;
+      const intact = await getToday(createFakeWhoop(world));
+      spoil(world.sleeps[0]!, damage);
+
+      const { recovery, sleep, last_recorded_night } = await getToday(createFakeWhoop(world));
+
+      expect(intact.recovery).toBeNull();
+      expect({ recovery, sleep, last_recorded_night }).toEqual({
+        recovery: null,
+        sleep: null,
+        last_recorded_night: intact.last_recorded_night,
+      });
+    }
+  );
+
+  it("of the night does not hand its day to the recovery of a sound nap", async () => {
+    const world = recoveryOfNap();
+    const nap = world.sleeps[1]!;
+    const night = { ...structuredClone(nap), id: "lost-night", nap: false };
+    night.end = night.start;
+    world.sleeps.push(night);
+
+    expect((await rowsOf(world, 3)).get("2026-04-14")?.recovery_score).toBeNull();
+  });
+
+  it("lets in the recovery of its cycle when it may have been the night", async () => {
+    const world = regularWorld();
+    spoil(world.sleeps[1]!, (record) => (record["nap"] = "perhaps"));
+
+    expect((await rowsOf(world, 3)).get("2026-04-14")?.recovery_score).toBe(64);
+  });
+
   it.each([...DAMAGES, TIMES])("leaves the naps of other days known: %s", async (_, damage) => {
     const world = regularWorld();
     const intact = await rowsOf(world, 7);

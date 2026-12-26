@@ -246,11 +246,18 @@ function noneMissing(
   return !quality.truncated && !lost.some(mayBelong);
 }
 
+/** The ids of all sleeps known to be of the daytime, whether or not their figures hold. */
+function napIds({ records, lost }: RecordSources["sleep"]): Set<string> {
+  const naps = records.filter((record) => record.nap).map((record) => record.id);
+  return new Set([...naps, ...lost.flatMap(({ napId }) => napId ?? [])]);
+}
+
 /**
  * Group current records (see keepCurrent) by the cycle they belong to, newest
  * cycle first. A cycle whose own record is missing is still a day if its main
- * sleep was read. A recovery must name one of its cycle's sleeps; only when
- * none was read and one may be missing, its cycle id is enough.
+ * sleep was read. A recovery must name one of its cycle's nights; only when
+ * none was read and one may be missing, its cycle id is enough, unless it names
+ * a sleep of the daytime.
  *
  * @param now - Upper bound for the still-open cycle when assigning workouts.
  */
@@ -260,6 +267,7 @@ export function joinByCycle(sources: RecordSources, now: Date): CycleDay[] {
   const recoveries = new Map(
     sources.recovery.records.map((recovery) => [recovery.cycle_id, recovery])
   );
+  const naps = napIds(sources.sleep);
 
   const days: Array<CycleDay & { start: number }> = [];
   for (const cycleId of new Set([...cycles.keys(), ...sleeps.keys()])) {
@@ -273,9 +281,11 @@ export function joinByCycle(sources: RecordSources, now: Date): CycleDay[] {
     const sleepsKnown =
       !own.some(isBroken) &&
       noneMissing(sources.sleep, (lost) => (lost.cycleId ?? cycleId) === cycleId);
-    const linked = main.length
-      ? main.some((record) => record.id === candidate?.sleep_id)
-      : !sleepsKnown;
+    const linked =
+      candidate &&
+      (main.length
+        ? main.some((record) => record.id === candidate.sleep_id)
+        : !sleepsKnown && !naps.has(candidate.sleep_id));
     const recovery = linked ? candidate : undefined;
     days.push({
       start: Date.parse(opened.start),
