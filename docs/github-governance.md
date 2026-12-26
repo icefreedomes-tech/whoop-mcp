@@ -13,8 +13,7 @@ This repository includes configuration and templates for dependency hygiene, iss
 
 Branch protection intent is captured in `.github/settings.yml` for `main`:
 
-- Require pull request reviews before merge (minimum 1 approval)
-- Dismiss stale approvals when new commits are pushed
+- Require a pull request before merge, without an approval: the repository has one owner, and nobody can approve their own pull request
 - Require status checks to pass before merge:
   - `Test, Lint & Build (ubuntu-latest, 22.x)`
   - `Test, Lint & Build (ubuntu-latest, 24.x)`
