@@ -417,14 +417,30 @@ describe("refreshAccessToken", () => {
     [400, { error: "temporarily_unavailable" }, "unavailable"],
     [403, "<html>blocked</html>", "unavailable"],
     [429, { error: "rate_limited" }, "unavailable"],
-    [500, { error: "invalid_grant" }, "unavailable"],
-    [503, null, "unavailable"],
+    // WHOOP may have used the token up before it failed, or a gateway has lost its answer
+    [400, { error: "server_error" }, "unknown"],
+    [500, { error: "invalid_grant" }, "unknown"],
+    [500, { error: "server_error" }, "unknown"],
+    [501, null, "unknown"],
+    [502, "<html>Bad Gateway</html>", "unknown"],
+    [503, { error: "temporarily_unavailable" }, "unknown"],
+    [504, null, "unknown"],
+    [520, null, "unknown"],
+    [599, null, "unknown"],
+    [304, null, "unknown"],
   ])("tells what a %i with %j means", async (status, body, kind) => {
     mockFetch.mockResolvedValueOnce(reply(body, status));
     await expect(refreshAccessToken("refresh-token", TEST_CONFIG)).rejects.toMatchObject({
       name: "WhoopTokenError",
       kind,
     });
+  });
+
+  it("says what is known and what helps after a gateway's error", async () => {
+    mockFetch.mockResolvedValueOnce(reply(null, 502));
+    await expect(refreshAccessToken("refresh-token", TEST_CONFIG)).rejects.toThrow(
+      "Token refresh failed (502): unknown error. It is not known whether WHOOP has carried it out, so a new authorization is needed."
+    );
   });
 
   it("says that WHOOP was not reached only when the request was never sent", async () => {
@@ -887,7 +903,7 @@ describe("authenticate", () => {
 
   // A new consent cannot be given on a server, and it would not help either.
   it.each([
-    ["WHOOP is down", reply({ error: "server_error" }, 503)],
+    ["WHOOP limits the requests", reply(null, 429)],
     ["the client credentials are wrong", reply({ error: "invalid_client" }, 401)],
     ["the request is wrong", reply({ error: "invalid_scope" }, 400)],
   ])("does not ask for a new consent when %s", async (_name, answer) => {
@@ -905,6 +921,8 @@ describe("authenticate", () => {
     ["no answer comes", () => Promise.reject(new TypeError("fetch failed"))],
     ["the reply is unusable", () => Promise.resolve(reply({ access_token: "" }))],
     ["a gateway has waited for WHOOP in vain", () => Promise.resolve(reply(null, 504))],
+    ["a gateway has lost the answer", () => Promise.resolve(reply(null, 502))],
+    ["WHOOP fails", () => Promise.resolve(reply({ error: "server_error" }, 500))],
   ])("asks for a new consent when %s to a refresh", async (_name, answer) => {
     mockLoadTokens.mockResolvedValue(VALID_TOKENS);
     mockIsTokenExpired.mockReturnValueOnce(true);

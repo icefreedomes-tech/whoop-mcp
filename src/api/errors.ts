@@ -32,8 +32,8 @@ export class WhoopNetworkError extends Error {
  * Why WHOOP gave no tokens:
  * - `refused`: it rejects this authorization, only a new consent helps;
  * - `misconfigured`: it rejects the request, so the id, secret or a parameter is wrong;
- * - `unavailable`: neither is known, the same request may work later;
- * - `unknown`: no answer tells whether it used the refresh token up, so that is not sent again;
+ * - `unavailable`: it has not carried the request out, and the same one may work later;
+ * - `unknown`: nothing tells whether it used the refresh token up, so that is not sent again;
  * - `blocked`: nothing was sent, since this server could not secure its token files.
  */
 export type TokenFailure = "refused" | "misconfigured" | "unavailable" | "unknown" | "blocked";

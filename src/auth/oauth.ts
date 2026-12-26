@@ -121,18 +121,31 @@ subscribe("undici:client:connectError", (message) => {
 });
 
 /**
- * Only `invalid_grant` says that the authorization is no longer good. Another
- * OAuth error is about the request, and a new sign-in would send the same one.
- * A gateway timeout (504) says that WHOOP's own answer did not come back.
+ * Only a refusal (4xx) says that WHOOP has not carried the request out. After a
+ * 5xx nobody knows: WHOOP may have used the token up before it failed, and a
+ * gateway may have lost its answer.
+ *
+ * Of the refusals only `invalid_grant` says that the authorization is no longer
+ * good. Another OAuth error is about the request, and a new sign-in would send
+ * the same one.
  */
 function failureOf(status: number, code: unknown): TokenFailure {
-  if (status === 504) return "unknown";
-  if (status >= 500 || status === 429 || typeof code !== "string") return "unavailable";
-  if (code === "invalid_grant") return "refused";
-  return code === "temporarily_unavailable" || code === "server_error"
-    ? "unavailable"
-    : "misconfigured";
+  const isRefusal = status >= 400 && status < 500 && code !== "server_error";
+  if (!isRefusal) return "unknown";
+  if (status === 429 || code === "temporarily_unavailable" || typeof code !== "string") {
+    return "unavailable";
+  }
+  return code === "invalid_grant" ? "refused" : "misconfigured";
 }
+
+const OUTCOME_UNKNOWN =
+  "It is not known whether WHOOP has carried it out, so a new authorization is needed.";
+
+/** What to do about a failure that was answered, as far as the answer tells. */
+const ADVICE: Partial<Record<TokenFailure, string>> = {
+  misconfigured: `. ${REQUEST_REJECTED}`,
+  unknown: `. ${OUTCOME_UNKNOWN}`,
+};
 
 /** Ask the token endpoint, and answer with tokens that can be used and stored. */
 async function requestTokens(
@@ -155,10 +168,7 @@ async function requestTokens(
     });
   } catch (error: unknown) {
     if (connectErrors.has(Object(Object(error).cause))) throw new WhoopNetworkError(error);
-    throw new WhoopTokenError(
-      `${what} got no answer, so it is not known whether WHOOP has carried it out. A new authorization is needed.`,
-      "unknown"
-    );
+    throw new WhoopTokenError(`${what} got no answer. ${OUTCOME_UNKNOWN}`, "unknown");
   }
 
   // The parser's own message quotes the text, and this text may hold a token.
@@ -167,9 +177,8 @@ async function requestTokens(
   if (!response.ok) {
     const { error } = Object(reply) as Record<string, unknown>;
     const kind = failureOf(response.status, error);
-    const advice = kind === "misconfigured" ? `. ${REQUEST_REJECTED}` : "";
     throw new WhoopTokenError(
-      `${what} failed (${response.status}): ${oauthErrorName(error)}${advice}`,
+      `${what} failed (${response.status}): ${oauthErrorName(error)}${ADVICE[kind] ?? ""}`,
       kind
     );
   }
@@ -310,8 +319,8 @@ export function openBrowser(url: string): void {
  * - If tokens exist but are expired → refreshes and returns new `access_token`
  * - If there are none, or they are of no more use → starts full OAuth flow
  *
- * Any other failure is thrown: a new consent does not end an outage, and on a
- * server nobody is there to give one.
+ * Any other failure is thrown: a new consent does not help when WHOOP cannot be
+ * reached, and on a server nobody is there to give one.
  */
 export async function authenticate(
   config: OAuthConfig,
