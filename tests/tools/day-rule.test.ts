@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
+import type { Workout } from "../../src/api/types.js";
 import { addDays } from "../../src/tools/analytics-utils.js";
 import { comparePeriods } from "../../src/tools/compare-periods.js";
 import { getBaselines } from "../../src/tools/get-baselines.js";
@@ -237,6 +238,75 @@ describe("get_daily_metrics norms", () => {
     const { days } = await getDailyMetrics(createFakeWhoop(world), { days: 1 });
 
     expect(days[0]?.out_of_norm.hrv_rmssd_milli).toBe("high");
+  });
+});
+
+describe("get_daily_metrics evidence", () => {
+  /** Night shifts with two workouts since waking yesterday evening, one not scored yet. */
+  function trainedAtNight(): WhoopWorld {
+    const world = lateShiftWorld();
+    const [walk] = regularWorld().workouts;
+    const at = (id: string, hour: string, day: string): Workout => ({
+      ...structuredClone(walk!),
+      id,
+      start: `${day}T${hour}:00:00.000Z`,
+      end: `${day}T${hour}:40:00.000Z`,
+      updated_at: `${day}T${hour}:50:00.000Z`,
+    });
+    world.workouts = [
+      { ...at("pending", "02", "2026-04-15"), score_state: "PENDING_SCORE", score: null },
+      at("evening", "20", "2026-04-14"),
+      at("last-week", "20", "2026-04-07"),
+    ];
+    return world;
+  }
+
+  it("counts the workouts of current_cycle, which stands outside the table", async () => {
+    const { days, current_cycle, data_quality } = await getDailyMetrics(
+      createFakeWhoop(trainedAtNight()),
+      { days: 1 }
+    );
+
+    expect(days).toEqual([]);
+    expect(current_cycle).toMatchObject({ date: "2026-04-14", workouts: 2 });
+    expect(data_quality.sources.workout).toMatchObject({
+      status: "available",
+      records_used: 1,
+      exclusions: { pending: 1 },
+    });
+  });
+
+  it("counts a workout of the table and of current_cycle once", async () => {
+    const { data_quality } = await getDailyMetrics(createFakeWhoop(trainedAtNight()), { days: 9 });
+
+    expect(data_quality.sources.workout).toMatchObject({
+      records_used: 2,
+      exclusions: { pending: 1 },
+    });
+  });
+});
+
+describe("the night of a cycle that is still open", () => {
+  it("counts in every tool, though its strain and steps do not yet", async () => {
+    const ask = (): WhoopClient => createFakeWhoop(regularWorld());
+    const today = { period_b_start: "2026-04-15", period_b_end: "2026-04-15" };
+    const week = await getWeeklySummary(ask(), {});
+    const { recovery, sleep, strain } = await comparePeriods(ask(), {
+      period_a_start: "2026-04-14",
+      period_a_end: "2026-04-14",
+      ...today,
+    });
+    const trend = await getTrend(ask(), { metric: "recovery", days: 7 });
+    const debt = await getSleepDebt(ask(), { days: 7 });
+    const { metrics } = await getBaselines(ask());
+
+    expect(week.measured_days).toMatchObject({ recovery: 3, sleep_duration: 3, strain: 2 });
+    expect(recovery).toMatchObject({ period_b_avg: 71, period_b_measured_days: 1 });
+    expect(sleep.period_b_measured_days).toBe(1);
+    expect(strain).toMatchObject({ period_b_avg: null, period_b_measured_days: 0 });
+    expect(trend.dates.at(-1)).toBe("2026-04-15");
+    expect(debt.nights[0]?.date).toBe("2026-04-15");
+    expect(metrics.recovery_score).toMatchObject({ latest: 71, latest_date: "2026-04-15" });
   });
 });
 
