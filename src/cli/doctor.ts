@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { tokenFilePath } from "../auth/token-store.js";
 import {
   isSupportedNode,
+  parseConnector,
   parseLogFormat,
   parseLogLevel,
   parsePort,
@@ -44,6 +45,22 @@ function accepted<T>(setting: () => T): T | undefined {
   }
 }
 
+/**
+ * Builds the connector as the server does at its start, and drops it: what it
+ * refuses here, it refuses there. Nothing listens and nothing is sent.
+ */
+async function connectorState(env: NodeJS.ProcessEnv): Promise<"on" | "off" | "invalid"> {
+  const settings = parseConnector(env);
+  if (!settings) return "off";
+  const { createOAuthApp } = await import("../transport/oauth-connector.js");
+  try {
+    createOAuthApp({ ...settings, jwtSecret: new Uint8Array(32) }).close();
+    return "on";
+  } catch {
+    return "invalid";
+  }
+}
+
 export async function runDoctor(
   args: string[],
   dependencies: DoctorDependencies = {
@@ -62,6 +79,7 @@ export async function runDoctor(
   }
   const { env } = dependencies;
   const transport = accepted(() => parseTransport(env));
+  const connector = transport && transport !== "stdio" ? await connectorState(env) : "off";
   const privacy = privacyModeSchema.safeParse(env.WHOOP_MCP_PRIVACY_MODE ?? "standard");
   const checks = {
     runtime: isSupportedNode(dependencies.nodeVersion),
@@ -71,6 +89,7 @@ export async function runDoctor(
       (transport !== undefined &&
         Boolean(env.MCP_AUTH_TOKEN?.trim()) &&
         accepted(() => parsePort(env)) !== undefined),
+    connector_configuration: connector !== "invalid",
     logging_configuration:
       accepted(() => parseLogLevel(env)) !== undefined &&
       accepted(() => parseLogFormat(env)) !== undefined,
@@ -93,6 +112,7 @@ export async function runDoctor(
     ready,
     checks,
     transport: transport ?? "invalid",
+    connector,
     privacy_mode: privacy.success ? privacy.data : "invalid",
     scope_status: "unknown",
     token_validity: "unknown",
@@ -107,6 +127,7 @@ export async function runDoctor(
           ...Object.entries(checks).map(
             ([name, passed]) => `${name}: ${passed ? "pass" : "needs attention"}`
           ),
+          `connector: ${connector}`,
           report.next_step,
         ].join("\n")
   );

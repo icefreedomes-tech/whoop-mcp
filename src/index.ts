@@ -19,6 +19,7 @@
 import {
   getRequiredEnv,
   parseAllowedOrigins,
+  parseConnector,
   parseLogFormat,
   parseLogLevel,
   parsePort,
@@ -111,47 +112,30 @@ interface Connector {
   close: () => void;
 }
 
-/**
- * Opens the connector if all its required variables are set. Letting any of
- * them be missing simply disables it (keeps stdio/http parity for local dev).
- */
+/** Opens the connector, if the settings ask for one. */
 async function openConnector(
   ownerToken: string,
   trustProxy: boolean,
   logger: Logger
 ): Promise<Connector | undefined> {
   const { env } = process;
-  const connectorPassword = env.MCP_CONNECTOR_PASSWORD;
-  const publicUrl = env.PUBLIC_URL;
-  const allowedRedirectUris = env.ALLOWED_REDIRECT_URIS;
-  if (!connectorPassword || !publicUrl || !allowedRedirectUris) return undefined;
+  const settings = parseConnector(env);
+  if (!settings) return undefined;
+  const { publicUrl } = settings;
 
   const { createOAuthApp } = await import("./transport/oauth-connector.js");
-  const { deriveJwtSecret, parseAllowedRedirectUris } =
-    await import("./transport/oauth-helpers.js");
+  const { deriveJwtSecret } = await import("./transport/oauth-helpers.js");
   const { createBearerValidator } = await import("./transport/bearer-auth.js");
   const jwtSecret = env.MCP_JWT_SECRET
     ? Buffer.from(env.MCP_JWT_SECRET, "utf-8")
     : await deriveJwtSecret(ownerToken);
-  const redirectUris = parseAllowedRedirectUris(allowedRedirectUris);
   const connections = await openConnectionFile(join(DATA_DIRECTORY, "connections.json"), logger);
   const { app, provider, close } = createOAuthApp({
+    ...settings,
     connections,
     ownerToken,
     logger,
-    connectorPassword,
-    publicUrl,
-    allowedRedirectUris: redirectUris,
     jwtSecret,
-    scopes: ["mcp"],
-    client: {
-      clientId: env.MCP_OAUTH_CLIENT_ID ?? "whoop-mcp-connector",
-      clientName: "WHOOP MCP Connector",
-      redirectUris,
-    },
-    dynamicClients: env.MCP_DYNAMIC_CLIENTS !== "false",
-    deviceAuth: env.MCP_DEVICE_AUTH !== "false",
-    dynamicRedirectUris: parseAllowedRedirectUris(env.MCP_DYNAMIC_REDIRECT_URIS),
     trustProxy: trustProxy ? 1 : false,
   });
   logger.info("oauth connector mounted", { publicUrl });
@@ -239,6 +223,8 @@ function stopOnSignal(closeHttp: () => Promise<void>, keeper: TokenKeeper, logge
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+
+export type { TransportMode } from "./config.js";
 
 export async function main(): Promise<void> {
   // 1. Settings that need nothing else; a wrong one ends the start here

@@ -131,4 +131,43 @@ describe("doctor", () => {
       });
     }
   );
+
+  const connector = {
+    ...http,
+    MCP_CONNECTOR_PASSWORD: "a-long-test-password",
+    PUBLIC_URL: "https://whoop.example",
+    ALLOWED_REDIRECT_URIS: "https://claude.ai/api/mcp/auth_callback",
+  };
+  async function reportOn(env: NodeJS.ProcessEnv): Promise<Record<string, unknown>> {
+    const deps = dependencies({ env });
+    const code = await runDoctor(["--json"], deps);
+    const report = JSON.parse(vi.mocked(deps.write).mock.calls[0]![0]) as Record<string, unknown>;
+    expect(code).toBe(report.ready ? 0 : 1);
+    return report;
+  }
+  it("accepts the connector settings with which the server starts", async () => {
+    expect(await reportOn(connector)).toMatchObject({ ready: true, connector: "on" });
+  });
+  it.each([
+    { MCP_CONNECTOR_PASSWORD: "too-short" },
+    { PUBLIC_URL: "http://whoop.example" },
+    { PUBLIC_URL: "whoop.example" },
+    { PUBLIC_URL: "https://whoop.example/?a=1" },
+    { ALLOWED_REDIRECT_URIS: "claude.ai/callback" },
+    { MCP_OAUTH_CLIENT_ID: "whoop-device" },
+  ])("finds the connector setting %j that stops the server", async (setting) => {
+    const report = await reportOn({ ...connector, ...setting });
+    expect(report).toMatchObject({
+      ready: false,
+      checks: { transport_configuration: true, connector_configuration: false },
+      connector: "invalid",
+    });
+    expect(JSON.stringify(report)).not.toContain(Object.values(setting)[0]);
+  });
+  it.each([
+    ["a setting is missing", { ...connector, PUBLIC_URL: "" }],
+    ["there is no HTTP transport", { ...connector, MCP_TRANSPORT: "stdio", PUBLIC_URL: "x" }],
+  ])("says that the connector is off while %s, as the server has it", async (_why, env) => {
+    expect(await reportOn(env)).toMatchObject({ ready: true, connector: "off" });
+  });
 });

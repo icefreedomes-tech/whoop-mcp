@@ -5,6 +5,8 @@
  */
 
 import type { LogLevel } from "./logging/logger.js";
+import type { CreateOAuthAppOptions } from "./transport/oauth-connector.js";
+import { parseAllowedRedirectUris } from "./transport/oauth-helpers.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -64,6 +66,45 @@ export function parseLogFormat(env: Env): "json" | "pretty" {
   const raw = (env.LOG_FORMAT ?? "json").toLowerCase().trim();
   if (raw === "json" || raw === "pretty") return raw;
   throw new Error(`Invalid LOG_FORMAT: "${env.LOG_FORMAT}". Must be one of: json, pretty.`);
+}
+
+/** What the environment says of the OAuth connector. */
+export type ConnectorSettings = Pick<
+  CreateOAuthAppOptions,
+  | "connectorPassword"
+  | "publicUrl"
+  | "allowedRedirectUris"
+  | "scopes"
+  | "client"
+  | "dynamicClients"
+  | "deviceAuth"
+  | "dynamicRedirectUris"
+>;
+
+/**
+ * Undefined while a required variable is missing, which simply leaves the
+ * connector out (keeps stdio/http parity for local dev). Whether the values
+ * are good is for `createOAuthApp` to say.
+ */
+export function parseConnector(env: Env): ConnectorSettings | undefined {
+  const connectorPassword = env.MCP_CONNECTOR_PASSWORD;
+  const publicUrl = env.PUBLIC_URL;
+  if (!connectorPassword || !publicUrl || !env.ALLOWED_REDIRECT_URIS) return undefined;
+  const redirectUris = parseAllowedRedirectUris(env.ALLOWED_REDIRECT_URIS);
+  return {
+    connectorPassword,
+    publicUrl,
+    allowedRedirectUris: redirectUris,
+    scopes: ["mcp"],
+    client: {
+      clientId: env.MCP_OAUTH_CLIENT_ID ?? "whoop-mcp-connector",
+      clientName: "WHOOP MCP Connector",
+      redirectUris,
+    },
+    dynamicClients: env.MCP_DYNAMIC_CLIENTS !== "false",
+    deviceAuth: env.MCP_DEVICE_AUTH !== "false",
+    dynamicRedirectUris: parseAllowedRedirectUris(env.MCP_DYNAMIC_REDIRECT_URIS),
+  };
 }
 
 export function parseAllowedOrigins(env: Env): string[] {
