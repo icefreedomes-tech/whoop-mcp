@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 /** Every CI system has one; on Windows only a shell such as Git Bash does. */
@@ -26,10 +26,10 @@ describe.skipIf(!hasShell)("docker-entrypoint.sh", () => {
     command("id", `echo ${uid}`);
     for (const name of ["mkdir", "chown", "su-exec"]) command(name, `echo "${name} $*"`);
     command("server", 'echo "server $* in $HOME"');
-    const run = spawnSync("sh", ["docker-entrypoint.sh", "server", "--flag"], {
-      env: { ...process.env, PATH: `${commands}${delimiter}${process.env.PATH}` },
-      encoding: "utf-8",
-    });
+    // Set inside the shell: the sh of Git for Windows puts its own commands before a given PATH
+    const invented = 'PATH="$(cd "$0" && pwd):$PATH"; export PATH; exec sh "$@"';
+    const args = [commands, "docker-entrypoint.sh", "server", "--flag"];
+    const run = spawnSync("sh", ["-c", invented, ...args], { encoding: "utf-8" });
     expect(run.status).toBe(0);
     return { done: run.stdout.trim().split("\n"), said: run.stderr.trim().split("\n") };
   }
