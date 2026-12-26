@@ -128,19 +128,53 @@ export function observedPeriod(timestamps: string[]): { start: string; end: stri
   return sorted.length ? { start: sorted[0]!, end: sorted[sorted.length - 1]! } : null;
 }
 
-export function parseRecords<T>(
-  records: unknown[],
+/** Marks a record whose measurements broke the format and were taken out. */
+const BROKEN = Symbol("broken");
+
+/** Whether only the time and place of a record can be used, but none of its figures. */
+export function isBroken(record: object): boolean {
+  return BROKEN in record;
+}
+
+/**
+ * The record without its measurements, when all the rest of it holds. A night of
+ * unknown quality is still a night, and nothing shorter may take its place.
+ */
+function withoutMeasurements<T>(
+  record: unknown,
   schema: z.ZodType<T>,
-  quality: SourceQuality
-): T[] {
-  const parsed: T[] = [];
-  for (const record of records) {
-    const result = schema.safeParse(record);
-    if (result.success) parsed.push(result.data);
-    else exclude(quality, "invalid");
+  blank: object
+): T | undefined {
+  for (const state of [{}, { score_state: "SCORED" }]) {
+    const rest = schema.safeParse({ ...(record as object), ...blank, ...state });
+    if (rest.success) return { ...rest.data, [BROKEN]: true };
   }
-  if (!parsed.length && records.length) quality.status = "invalid";
-  return parsed;
+  return undefined;
+}
+
+const known = <T>(schema: z.ZodType<T>): z.ZodType<T | undefined> =>
+  schema.optional().catch(undefined);
+const whereaboutsSchema = z
+  .object({
+    id: known(z.number().int()),
+    cycle_id: known(z.number().int()),
+    start: known(timestampSchema),
+    timezone_offset: known(offsetSchema),
+  })
+  .partial()
+  .catch({});
+
+/** What a record that cannot be used still says of the day that lacks it. */
+export interface Whereabouts {
+  cycleId?: number | undefined;
+  start?: string | undefined;
+  offset?: string | undefined;
+}
+
+export function whereaboutsOf(record: unknown): Whereabouts {
+  // Only a cycle has a number for its own id.
+  const { id, cycle_id, start, timezone_offset } = whereaboutsSchema.parse(record);
+  return { cycleId: cycle_id ?? id, start, offset: timezone_offset };
 }
 
 /** When and where WHOOP made a record, which holds also when a measurement of the record does not. */
@@ -162,7 +196,10 @@ function placesOf(records: unknown[]): Place[] {
 }
 
 export interface AnalyticsSource<T> {
+  /** Those that hold, and of some collections the broken ones too (see isBroken). */
   records: T[];
+  /** One entry for each record that cannot be used at all, empty where nothing of it is known. */
+  lost: Whereabouts[];
   /** Of every record that was read, those left out for a broken measurement included. */
   places: Place[];
   quality: SourceQuality;
@@ -172,14 +209,46 @@ export interface AnalyticsSource<T> {
 
 /** A source without records, by default because nobody asked for it. */
 export function nothingRead(quality: Partial<SourceQuality> = {}): AnalyticsSource<never> {
-  return { records: [], places: [], quality: { ...sourceQuality(), ...quality } };
+  return { records: [], lost: [], places: [], quality: { ...sourceQuality(), ...quality } };
 }
 
+/** A source that was asked in vain, so that anything may be missing. */
+function unreadable(status: "fetch_failed" | "invalid", error?: unknown): AnalyticsSource<never> {
+  return { ...nothingRead({ status }), lost: [{}], error };
+}
+
+/** Tell the records that can be used from the others, of which only the lost ones count here. */
+function sortRecords<T>(
+  read: unknown[],
+  schema: z.ZodType<T>,
+  quality: SourceQuality,
+  blank?: object
+): AnalyticsSource<T> {
+  const records: T[] = [];
+  const lost: Whereabouts[] = [];
+  for (const record of read) {
+    const whole = schema.safeParse(record);
+    const kept = whole.success ? whole.data : blank && withoutMeasurements(record, schema, blank);
+    if (kept) records.push(kept);
+    else lost.push(whereaboutsOf(record));
+  }
+  exclude(quality, "invalid", lost.length);
+  if (!records.length && read.length) quality.status = "invalid";
+  return { records, lost, places: placesOf(read), quality };
+}
+
+/**
+ * Every record of a period.
+ *
+ * @param blank - The measurements as they are without a value, to keep a record that
+ *   breaks the format in nothing else
+ */
 export async function loadAnalyticsSource<T>(
   client: WhoopClient,
   endpoint: string,
   period: { start: string; end: string },
-  schema: z.ZodType<T>
+  schema: z.ZodType<T>,
+  blank?: object
 ): Promise<AnalyticsSource<T>> {
   const query = new URLSearchParams({ ...period, limit: "25" });
   const pageSchema = z.object({
@@ -196,22 +265,21 @@ export async function loadAnalyticsSource<T>(
       maxRecords: ABSOLUTE_MAX_RECORDS,
     });
     const quality = sourceQuality(result.records.length, result.truncated);
-    const records = parseRecords(result.records, schema, quality);
-    return { records, places: placesOf(result.records), quality };
+    return sortRecords(result.records, schema, quality, blank);
   } catch (error: unknown) {
-    const status = error instanceof z.ZodError ? "invalid" : "fetch_failed";
-    return { ...nothingRead({ status }), error };
+    return unreadable(error instanceof z.ZodError ? "invalid" : "fetch_failed", error);
   }
 }
 
 const PAGE_SIZE = 25;
 
-/** The newest page of a collection, from the cache that the resources share. */
+/** The newest page of a collection, from the cache that the resources share. See loadAnalyticsSource. */
 export async function loadNewestPage<T>(
   client: WhoopClient,
   endpoint: string,
   ttlMs: number,
-  schema: z.ZodType<T>
+  schema: z.ZodType<T>,
+  blank?: object
 ): Promise<AnalyticsSource<T>> {
   try {
     const page = await client.get<{ records?: unknown; next_token?: string | null } | undefined>(
@@ -219,13 +287,12 @@ export async function loadNewestPage<T>(
       { cache: true, ttlMs }
     );
     const read: unknown = page?.records;
-    if (!Array.isArray(read)) return nothingRead({ status: "invalid" });
+    if (!Array.isArray(read)) return unreadable("invalid");
     const truncated = Boolean(page?.next_token) || read.length > PAGE_SIZE;
     const quality = sourceQuality(read.length, truncated);
-    const kept = read.slice(0, PAGE_SIZE);
-    return { records: parseRecords(kept, schema, quality), places: placesOf(kept), quality };
+    return sortRecords(read.slice(0, PAGE_SIZE), schema, quality, blank);
   } catch (error: unknown) {
-    return { ...nothingRead({ status: "fetch_failed" }), error };
+    return unreadable("fetch_failed", error);
   }
 }
 

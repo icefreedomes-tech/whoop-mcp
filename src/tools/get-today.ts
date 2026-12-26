@@ -9,22 +9,18 @@
 import { z } from "zod";
 import { WhoopApiError, type WhoopClient } from "../api/client.js";
 import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY } from "../api/endpoints.js";
-import {
-  cycleRecordSchema,
-  recoveryRecordSchema,
-  sleepRecordSchema,
-  workoutRecordSchema,
-} from "../api/record-schemas.js";
+import { recoveryRecordSchema } from "../api/record-schemas.js";
 import { DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   asleepHours,
   DAY_MS,
   dataQualitySchema,
+  exclude,
   HOUR_MS,
+  isBroken,
   loadNewestPage,
   localDay,
   observedPeriod,
-  parseRecords,
   sourceQualitySchema,
   type SourceQuality,
 } from "./analytics-utils.js";
@@ -40,7 +36,7 @@ import {
   type WorkoutRecord,
 } from "./daily-rows.js";
 import { DAY_RULE, latestOffset, loadNewestPages, RECORDS_USED } from "./day-history.js";
-import { completeSource, recoveryZone, round } from "./day-values.js";
+import { recoveryZone, round } from "./day-values.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -156,18 +152,11 @@ interface RecordedDays {
 
 function recordedDays(sources: RecordSources, now: Date): RecordedDays {
   keepCurrent(sources, now);
-  const { recovery, sleep, cycle, workout } = sources;
-  const records = {
-    cycles: cycle.records,
-    sleeps: sleep.records,
-    recoveries: recovery.records,
-    workouts: workout.records,
-  };
   // The latest night is on the first page, so unread older pages do not matter.
-  const sleepsComplete = completeSource({ ...sleep.quality, truncated: false });
+  const quality = { ...sources.sleep.quality, truncated: false };
   return {
     today: localDay(now.toISOString(), latestOffset([sources], now)),
-    days: joinByCycle(records, now, sleepsComplete),
+    days: joinByCycle({ ...sources, sleep: { ...sources.sleep, quality } }, now),
   };
 }
 
@@ -257,18 +246,20 @@ function stateOf(record: Scorable): SourceQuality["status"] {
  * @param passedOver - The source has records, but none is of today
  */
 function settle<T extends Scorable>(
-  chosen: unknown,
-  schema: z.ZodType<T>,
+  record: T | undefined,
   quality: SourceQuality,
   passedOver = false
 ): T | undefined {
-  if (!chosen) {
+  if (!record) {
     // A source that failed or broke its format says so itself.
     if (passedOver && quality.status === "missing") quality.status = "stale";
     return undefined;
   }
-  const [record] = parseRecords([chosen], schema, quality);
-  if (!record) return undefined;
+  if (isBroken(record)) {
+    exclude(quality, "invalid");
+    quality.status = "invalid";
+    return undefined;
+  }
   quality.source_updated_at = record.updated_at;
   quality.status = stateOf(record);
   quality.records_used = quality.status === "available" ? 1 : 0;
@@ -276,11 +267,11 @@ function settle<T extends Scorable>(
 }
 
 function settleRecovery(
-  chosen: unknown,
+  chosen: RecoveryRecord | undefined,
   quality: SourceQuality,
   passedOver = false
 ): RecoveryRecord | undefined {
-  const record = settle(chosen, recoveryRecordSchema, quality, passedOver);
+  const record = settle(chosen, quality, passedOver);
   if (record?.score?.user_calibrating) quality.status = "calibrating";
   return record;
 }
@@ -332,7 +323,7 @@ function nightSection(night: CycleDay | undefined, sources: RecordSources): Reco
     sleep: sources.sleep.quality,
   });
   const recovery = recoverySection(settleRecovery(night.recovery, quality.recovery));
-  const sleep = sleepSection(settle(night.sleep, sleepRecordSchema, quality.sleep));
+  const sleep = sleepSection(settle(night.sleep, quality.sleep));
   return {
     date: night.date,
     date_estimated: night.dateEstimated,
@@ -425,10 +416,9 @@ export async function getToday(
   const { current, other } = chooseNights(recorded);
   const last_recorded_night = nightSection(other, sources);
 
-  const cycleNow = settle(open, cycleRecordSchema, cycle.quality, cycle.records.length > 0);
+  const cycleNow = settle(open, cycle.quality, cycle.records.length > 0);
   const night = settle(
     current?.sleep,
-    sleepRecordSchema,
     sleep.quality,
     sleep.records.some((record) => !record.nap)
   );
@@ -437,7 +427,7 @@ export async function getToday(
     recovery.quality,
     other?.recovery !== undefined
   );
-  const workoutNow = settle(latestWorkout(workout.records), workoutRecordSchema, workout.quality);
+  const workoutNow = settle(latestWorkout(workout.records), workout.quality);
 
   const sections = {
     recovery: recoverySection(recoveryNow),

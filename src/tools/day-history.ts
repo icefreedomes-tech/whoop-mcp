@@ -28,6 +28,7 @@ import {
   exclude,
   finishQuality,
   HOUR_MS,
+  isBroken,
   loadAnalyticsSource,
   loadNewestPage,
   localDay,
@@ -50,13 +51,7 @@ import {
   type Sighting,
   type WorkoutRecord,
 } from "./daily-rows.js";
-import {
-  completeSource,
-  dayValues,
-  settledValue,
-  type DayMetric,
-  type DayValues,
-} from "./day-values.js";
+import { dayValues, settledValue, type DayMetric, type DayValues } from "./day-values.js";
 import { InvalidDateExpression, resolveDateExpression } from "./date-utils.js";
 import { linearRegression, mean, type LinearRegressionResult } from "./stats-utils.js";
 
@@ -94,6 +89,10 @@ function within(range: DayRange, date: string): boolean {
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
+
+/** What a cycle and a sleep are without their measurements. */
+const BLANK_CYCLE = { score: null, step_count: null };
+const BLANK_SLEEP = { score: null };
 
 export type DaySource = "cycle" | "sleep" | "recovery" | "workout";
 
@@ -165,9 +164,9 @@ function planReading({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): R
 
 /**
  * The newest page of each collection that tells where the person is, from the
- * cache that the resources share. Cycles and sleeps are read whatever their
- * scores hold: get_today reports a broken score when its record is chosen, and
- * an older record never replaces it.
+ * cache that the resources share. Cycles and sleeps are kept whatever their
+ * measurements hold: get_today reports a broken one when it is chosen, and an
+ * older record never replaces it.
  *
  * @param known - Collections already read up to now, which are not asked again
  */
@@ -179,12 +178,13 @@ export async function loadNewestPages(
     name: DaySource,
     endpoint: string,
     ttlMs: number,
-    schema: z.ZodType<T>
+    schema: z.ZodType<T>,
+    blank?: object
   ): Promise<AnalyticsSource<T>> =>
-    known.has(name) ? nothingRead() : loadNewestPage(client, endpoint, ttlMs, schema);
+    known.has(name) ? nothingRead() : loadNewestPage(client, endpoint, ttlMs, schema, blank);
   const [cycle, sleep, workout] = await Promise.all([
-    load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema.omit({ score: true })),
-    load("sleep", ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema.omit({ score: true })),
+    load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema, BLANK_CYCLE),
+    load("sleep", ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema, BLANK_SLEEP),
     load("workout", ENDPOINT_WORKOUT, DYNAMIC_TTL_MS, workoutRecordSchema),
   ]);
   return { cycle, sleep, workout };
@@ -233,6 +233,13 @@ async function offsetSince(
   return latestOffset([...read, await readNewest()], now);
 }
 
+/** Judge all that was read. Broken records were kept for their time and place, not as used. */
+function assessRead({ records, quality }: AnalyticsSource<{ updated_at: string }>): void {
+  const usable = records.filter((record) => !isBroken(record));
+  exclude(quality, "invalid", records.length - usable.length);
+  finishQuality(quality, usable);
+}
+
 /**
  * Read the days a tool is asked about.
  *
@@ -248,21 +255,27 @@ export async function loadDayHistory(
   const { period, local } = planReading(request, now);
   const wanted = new Set<DaySource>(["cycle", "sleep", ...(request.sources ?? [])]);
   const readUpToNow = period.end === now.toISOString() ? wanted : undefined;
-  const read = async <T>(endpoint: string, schema: z.ZodType<T>): Promise<AnalyticsSource<T>> =>
+  const read = async <T>(
+    endpoint: string,
+    schema: z.ZodType<T>,
+    blank?: object
+  ): Promise<AnalyticsSource<T>> =>
     period.start < period.end
-      ? loadAnalyticsSource(client, endpoint, period, schema)
+      ? loadAnalyticsSource(client, endpoint, period, schema, blank)
       : nothingRead();
   const load = async <T>(
     name: DaySource,
     endpoint: string,
-    schema: z.ZodType<T>
-  ): Promise<AnalyticsSource<T>> => (wanted.has(name) ? read(endpoint, schema) : nothingRead());
+    schema: z.ZodType<T>,
+    blank?: object
+  ): Promise<AnalyticsSource<T>> =>
+    wanted.has(name) ? read(endpoint, schema, blank) : nothingRead();
 
   const [newest, cycle, sleep, recovery, workout] = await Promise.all([
     // A tool that needs no workouts would else miss a flight that get_today knows of.
     local ? loadNewestPages(client, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
-    load("sleep", ENDPOINT_SLEEP, sleepRecordSchema),
+    load("sleep", ENDPOINT_SLEEP, sleepRecordSchema, BLANK_SLEEP),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
     load("workout", ENDPOINT_WORKOUT, workoutRecordSchema),
   ]);
@@ -272,34 +285,22 @@ export async function loadDayHistory(
   if (request.essential && failed(request.essential)) throw loaded[request.essential].error;
 
   keepCurrent(loaded, now);
-  const complete = {
-    sleep: completeSource(sleep.quality),
-    workout: completeSource(workout.quality),
-  };
   // A cycle whose sleep is unknown is dated by its recovery, whether or not the tool shows any.
-  if (!complete.sleep && !wanted.has("recovery")) {
+  if ((sleep.quality.truncated || sleep.lost.length) && !wanted.has("recovery")) {
     loaded.recovery = await read(ENDPOINT_RECOVERY, recoveryRecordSchema);
     keepCurrent(loaded, now);
   }
-  const records = {
-    cycles: cycle.records,
-    sleeps: sleep.records,
-    recoveries: loaded.recovery.records,
-    workouts: workout.records,
-  };
   const offset = newest
     ? await offsetSince(period.start, [loaded, newest], now, () => loadNewestPages(client))
     : latestOffset([loaded], now);
   const localNow = localTime(now.toISOString(), offset);
-  for (const { quality, records: read } of Object.values(loaded)) finishQuality(quality, read);
+  for (const source of Object.values(loaded)) assessRead(source);
+  const days = joinByCycle(loaded, now).map((day) => ({ ...day, values: dayValues(day) }));
   return {
     now,
     today: localNow.toISOString().slice(0, 10),
     range: rangeAt(request.rangeFor, localNow),
-    days: joinByCycle(records, now, complete.sleep).map((day) => ({
-      ...day,
-      values: dayValues(day, complete),
-    })),
+    days,
     workouts: workout.records,
     sources: Object.fromEntries([...wanted].map((name) => [name, loaded[name].quality])),
   };
@@ -406,8 +407,10 @@ function tally(quality: SourceQuality | undefined, records: Array<Scored | undef
   if (!quality) return;
   const used: Scored[] = [];
   for (const record of records) {
-    if (record?.score_state === "SCORED" && record.score) used.push(record);
-    else if (record) exclude(quality, unscoredReason(record));
+    // One that broke the format is counted already.
+    if (!record || isBroken(record)) continue;
+    if (record.score_state === "SCORED" && record.score) used.push(record);
+    else exclude(quality, unscoredReason(record));
   }
   finishQuality(quality, used);
 }

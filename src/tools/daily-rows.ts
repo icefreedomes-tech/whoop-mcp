@@ -20,24 +20,19 @@ import {
   DAY_MS,
   exclude,
   HOUR_MS,
+  isBroken,
   localDay,
   nothingRead,
+  whereaboutsOf,
   type AnalyticsSource,
   type Place,
+  type Whereabouts,
 } from "./analytics-utils.js";
 
 export type CycleRecord = z.infer<typeof cycleRecordSchema>;
 export type SleepRecord = z.infer<typeof sleepRecordSchema>;
 export type RecoveryRecord = z.infer<typeof recoveryRecordSchema>;
 export type WorkoutRecord = z.infer<typeof workoutRecordSchema>;
-
-/** The records of one account over some time, in any order. */
-export interface WhoopRecords {
-  cycles: CycleRecord[];
-  sleeps: SleepRecord[];
-  recoveries: RecoveryRecord[];
-  workouts: WorkoutRecord[];
-}
 
 /** The four collections as they were read, each with its quality. */
 export interface RecordSources {
@@ -62,6 +57,10 @@ export interface CycleDay {
   recovery: RecoveryRecord | undefined;
   /** Workouts that started while this cycle was open. */
   workouts: WorkoutRecord[];
+  /** Whether no sleep of this cycle is broken or missing, so that no nap means none. */
+  sleepsKnown: boolean;
+  /** The same of its workouts. */
+  workoutsKnown: boolean;
 }
 
 /** WHOOP will never score it, unlike a sleep whose score is still to come. */
@@ -158,9 +157,12 @@ function isWritten(timestamp: string, now: Date): boolean {
 /** Leave out intervals that end no later than they start, as records that broke the format. */
 function dropImpossible<T extends { start: string; end?: string | null }>({
   records,
+  lost,
   quality,
 }: AnalyticsSource<T>): T[] {
-  const possible = records.filter(({ start, end }) => !end || Date.parse(start) < Date.parse(end));
+  const isPossible = ({ start, end }: T): boolean => !end || Date.parse(start) < Date.parse(end);
+  const possible = records.filter(isPossible);
+  lost.push(...records.filter((record) => !isPossible(record)).map(whereaboutsOf));
   exclude(quality, "invalid", records.length - possible.length);
   if (!possible.length && records.length) quality.status = "invalid";
   return possible;
@@ -229,34 +231,35 @@ function groupByCycle(sleeps: Iterable<SleepRecord>): Map<number, SleepRecord[]>
   return groups;
 }
 
-/** Workouts that started between the start of a cycle and its end, or now while it is open. */
-function workoutsDuring(
-  cycle: CycleRecord | undefined,
-  workouts: WorkoutRecord[],
-  now: Date
-): WorkoutRecord[] {
-  if (!cycle) return [];
-  const from = Date.parse(cycle.start);
-  const to = cycle.end ? Date.parse(cycle.end) : now.getTime();
-  return workouts.filter((workout) => {
-    const start = Date.parse(workout.start);
-    return start >= from && start < to;
-  });
+/** Whether a cycle was open at a time, up to now while it has not ended. */
+export function wasOpen(cycle: CycleRecord, time: string, now: Date): boolean {
+  const at = Date.parse(time);
+  const end = cycle.end ? Date.parse(cycle.end) : now.getTime();
+  return at >= Date.parse(cycle.start) && at < end;
+}
+
+/** Whether every record of a source was read, but for lost ones that belong elsewhere. */
+function noneMissing(
+  { lost, quality }: AnalyticsSource<unknown>,
+  mayBelong: (record: Whereabouts) => boolean
+): boolean {
+  return !quality.truncated && !lost.some(mayBelong);
 }
 
 /**
  * Group current records (see keepCurrent) by the cycle they belong to, newest
  * cycle first. A cycle whose own record is missing is still a day if its main
- * sleep was read.
+ * sleep was read. A recovery must name one of its cycle's sleeps; only when
+ * none was read and one may be missing, its cycle id is enough.
  *
  * @param now - Upper bound for the still-open cycle when assigning workouts.
- * @param sleepsComplete - False when sleeps could not all be read. A recovery
- *   must name one of its cycle's sleeps; only then its cycle id is enough.
  */
-export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: boolean): CycleDay[] {
-  const cycles = new Map(records.cycles.map((cycle) => [cycle.id, cycle]));
-  const sleeps = groupByCycle(records.sleeps);
-  const recoveries = new Map(records.recoveries.map((recovery) => [recovery.cycle_id, recovery]));
+export function joinByCycle(sources: RecordSources, now: Date): CycleDay[] {
+  const cycles = new Map(sources.cycle.records.map((cycle) => [cycle.id, cycle]));
+  const sleeps = groupByCycle(sources.sleep.records);
+  const recoveries = new Map(
+    sources.recovery.records.map((recovery) => [recovery.cycle_id, recovery])
+  );
 
   const days: Array<CycleDay & { start: number }> = [];
   for (const cycleId of new Set([...cycles.keys(), ...sleeps.keys()])) {
@@ -267,9 +270,12 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
     const opened = cycle ?? sleep;
     if (!opened) continue;
     const candidate = recoveries.get(cycleId);
+    const sleepsKnown =
+      !own.some(isBroken) &&
+      noneMissing(sources.sleep, (lost) => (lost.cycleId ?? cycleId) === cycleId);
     const linked = main.length
       ? main.some((record) => record.id === candidate?.sleep_id)
-      : !sleepsComplete;
+      : !sleepsKnown;
     const recovery = linked ? candidate : undefined;
     days.push({
       start: Date.parse(opened.start),
@@ -281,7 +287,14 @@ export function joinByCycle(records: WhoopRecords, now: Date, sleepsComplete: bo
       sleep,
       naps: own.filter((record) => record.nap),
       recovery,
-      workouts: workoutsDuring(cycle, records.workouts, now),
+      workouts: sources.workout.records.filter(
+        (workout) => cycle && wasOpen(cycle, workout.start, now)
+      ),
+      sleepsKnown,
+      // Without its cycle there is no telling which workouts belong to the day.
+      workoutsKnown:
+        !!cycle &&
+        noneMissing(sources.workout, ({ start }) => !start || wasOpen(cycle, start, now)),
     });
   }
   return days

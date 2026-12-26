@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { HOUR_MS, asleepHours, type SourceQuality } from "./analytics-utils.js";
+import { HOUR_MS, asleepHours } from "./analytics-utils.js";
 import type { CycleDay } from "./daily-rows.js";
 
 const KJ_PER_KCAL = 4.184;
@@ -78,27 +78,14 @@ export function recoveryZone(score: number): "green" | "yellow" | "red" {
   return "red";
 }
 
-/** Whether every sleep and workout was read, so that none of them means zero. */
-export type DailyCompleteness = { sleep: boolean; workout: boolean };
-
-export function completeSource(quality: SourceQuality): boolean {
-  return (
-    quality.status !== "fetch_failed" &&
-    quality.status !== "invalid" &&
-    !quality.truncated &&
-    !(quality.exclusions.invalid ?? 0)
-  );
-}
-
 /** Everything WHOOP measured for one cycle, unscored parts left null. */
-export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayValues {
+export function dayValues(day: CycleDay): DayValues {
   const recovery = day.recovery?.score_state === "SCORED" ? (day.recovery.score ?? null) : null;
   const sleep = day.sleep?.score_state === "SCORED" ? (day.sleep.score ?? null) : null;
   const cycle = day.cycle?.score_state === "SCORED" ? (day.cycle.score ?? null) : null;
   const stages = sleep?.stage_summary;
   const need = sleep?.sleep_needed;
-  // Without its cycle there is no telling which workouts belong to the day.
-  const workoutsKnown = completeness.workout && day.cycle !== undefined;
+  const { sleepsKnown, workoutsKnown } = day;
   const sports: string[] = [];
   for (const workout of day.workouts) {
     if (!sports.includes(workout.sport_name)) sports.push(workout.sport_name);
@@ -145,10 +132,8 @@ export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayVa
     respiratory_rate: sleep?.respiratory_rate ?? null,
     sleep_cycles: stages?.sleep_cycle_count ?? null,
     disturbances: stages?.disturbance_count ?? null,
-    naps: completeness.sleep ? day.naps.length : null,
-    nap_hours: completeness.sleep
-      ? hours(day.naps.reduce((total, nap) => total + span(nap), 0))
-      : null,
+    naps: sleepsKnown ? day.naps.length : null,
+    nap_hours: sleepsKnown ? hours(day.naps.reduce((total, nap) => total + span(nap), 0)) : null,
     day_strain: cycle?.strain ?? null,
     energy_kj: cycle?.kilojoule ?? null,
     energy_kcal: cycle ? Math.round(cycle.kilojoule / KJ_PER_KCAL) : null,
