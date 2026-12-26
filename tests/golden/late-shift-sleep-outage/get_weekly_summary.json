@@ -1,0 +1,109 @@
+{
+  "week_start": "2026-04-13",
+  "week_end": "2026-04-19",
+  "recovery": {
+    "average_score": 67.5,
+    "min_score": 64,
+    "max_score": 71,
+    "average_hrv": 55.58695,
+    "average_rhr": 52,
+    "trend": null
+  },
+  "sleep": {
+    "average_duration_hours": null,
+    "average_time_in_bed_hours": null,
+    "average_performance_pct": null,
+    "average_efficiency_pct": null
+  },
+  "workouts": {
+    "count": 0,
+    "scored_count": 0,
+    "average_strain": null,
+    "max_strain": null,
+    "total_calories_kj": 0,
+    "totals_complete": true,
+    "sport_breakdown": {}
+  },
+  "strain": {
+    "average_daily_strain": 8.0731,
+    "max_daily_strain": 8.0731
+  },
+  "measured_days": {
+    "recovery": 2,
+    "hrv": 2,
+    "rhr": 2,
+    "sleep_duration": 0,
+    "time_in_bed": 0,
+    "sleep_performance": 0,
+    "sleep_efficiency": 0,
+    "strain": 1
+  },
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-19"
+    },
+    "observed_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-14"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-13T23:45:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 5,
+        "records_used": 1,
+        "exclusions": {
+          "open_cycle": 1
+        },
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 4,
+        "records_used": 2,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "weekly-summary-3",
+    "limitations": [
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
+      "A trend is told from 4 measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard."
+    ]
+  }
+}

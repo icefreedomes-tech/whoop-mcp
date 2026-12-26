@@ -1,0 +1,221 @@
+{
+  "period": {
+    "start": "2026-04-13",
+    "end": "2026-04-15",
+    "days": 2
+  },
+  "days": [
+    {
+      "date": "2026-04-14",
+      "cycle_id": -5000,
+      "cycle_complete": false,
+      "recovery_score": 71,
+      "recovery_zone": "green",
+      "hrv_rmssd_milli": 58.4021,
+      "resting_heart_rate": 51,
+      "spo2_pct": 96.125,
+      "skin_temp_celsius": 33.4125,
+      "user_calibrating": false,
+      "sleep_start": null,
+      "sleep_end": null,
+      "time_in_bed_hours": null,
+      "asleep_hours": null,
+      "light_hours": null,
+      "deep_hours": null,
+      "rem_hours": null,
+      "awake_hours": null,
+      "sleep_no_data_hours": null,
+      "sleep_need_hours": null,
+      "sleep_need_baseline_hours": null,
+      "sleep_need_debt_hours": null,
+      "sleep_need_recent_strain_hours": null,
+      "sleep_need_recent_nap_hours": null,
+      "sleep_performance_pct": null,
+      "sleep_efficiency_pct": null,
+      "sleep_consistency_pct": null,
+      "respiratory_rate": null,
+      "sleep_cycles": null,
+      "disturbances": null,
+      "naps": null,
+      "nap_hours": null,
+      "day_strain": 2.3517,
+      "energy_kj": 3105.4,
+      "energy_kcal": 742,
+      "average_heart_rate": 62,
+      "max_heart_rate": 128,
+      "steps": 1893,
+      "workouts": 0,
+      "workout_minutes": 0,
+      "workout_sports": [],
+      "out_of_norm": {}
+    },
+    {
+      "date": "2026-04-13",
+      "cycle_id": -5001,
+      "cycle_complete": true,
+      "recovery_score": 64,
+      "recovery_zone": "yellow",
+      "hrv_rmssd_milli": 52.7718,
+      "resting_heart_rate": 53,
+      "spo2_pct": 95.5,
+      "skin_temp_celsius": 33.8667,
+      "user_calibrating": false,
+      "sleep_start": null,
+      "sleep_end": null,
+      "time_in_bed_hours": null,
+      "asleep_hours": null,
+      "light_hours": null,
+      "deep_hours": null,
+      "rem_hours": null,
+      "awake_hours": null,
+      "sleep_no_data_hours": null,
+      "sleep_need_hours": null,
+      "sleep_need_baseline_hours": null,
+      "sleep_need_debt_hours": null,
+      "sleep_need_recent_strain_hours": null,
+      "sleep_need_recent_nap_hours": null,
+      "sleep_performance_pct": null,
+      "sleep_efficiency_pct": null,
+      "sleep_consistency_pct": null,
+      "respiratory_rate": null,
+      "sleep_cycles": null,
+      "disturbances": null,
+      "naps": null,
+      "nap_hours": null,
+      "day_strain": 8.0731,
+      "energy_kj": 8433.2,
+      "energy_kcal": 2016,
+      "average_heart_rate": 63,
+      "max_heart_rate": 133,
+      "steps": 7288,
+      "workouts": 0,
+      "workout_minutes": 0,
+      "workout_sports": [],
+      "out_of_norm": {}
+    }
+  ],
+  "current_cycle": null,
+  "norms": {
+    "recovery_score": {
+      "mean": 63.8,
+      "sd": 18.84,
+      "low": 26.12,
+      "high": 101.48,
+      "samples": 20
+    },
+    "hrv_rmssd_milli": {
+      "mean": 54.75,
+      "sd": 10.02,
+      "low": 34.71,
+      "high": 74.79,
+      "samples": 20
+    },
+    "resting_heart_rate": {
+      "mean": 53,
+      "sd": 4.31,
+      "low": 44.37,
+      "high": 61.63,
+      "samples": 20
+    },
+    "spo2_pct": {
+      "mean": 95.73,
+      "sd": 1.06,
+      "low": 93.6,
+      "high": 97.85,
+      "samples": 20
+    },
+    "skin_temp_celsius": {
+      "mean": 33.64,
+      "sd": 0.38,
+      "low": 32.89,
+      "high": 34.4,
+      "samples": 20
+    },
+    "respiratory_rate": null,
+    "asleep_hours": null,
+    "day_strain": {
+      "mean": 10.55,
+      "sd": 3.31,
+      "low": 3.92,
+      "high": 17.17,
+      "samples": 19
+    },
+    "steps": {
+      "mean": 9861.11,
+      "sd": 4257.64,
+      "low": 1345.83,
+      "high": 18376.38,
+      "samples": 19
+    }
+  },
+  "method": "Rows are WHOOP cycles labelled with the local day you woke up. A metric is \"high\" or \"low\" when it falls outside mean ± 2 SD of the previous 30 days, given at least 14 of them; calibrating recoveries are left out of norms. This is the server's rule, not WHOOP's Health Monitor.",
+  "truncated": false,
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "disclaimer": "Statistical observation from your data, not medical advice.",
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-15"
+    },
+    "observed_period": {
+      "start": "2026-04-13",
+      "end": "2026-04-14"
+    },
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T23:30:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 2,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "fetched_at": null,
+        "source_updated_at": "2026-04-14T18:38:00.000Z",
+        "cache_status": "unknown",
+        "records_fetched": 20,
+        "records_used": 2,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "fetched_at": null,
+        "source_updated_at": null,
+        "cache_status": "unknown",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    },
+    "method_version": "daily-metrics-5",
+    "limitations": [
+      "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
+      "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
+      "The returned row count is the observed count, not the number of requested calendar days.",
+      "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
+      "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
+      "Records fetched include the days around the period and those of the norms; records used and exclusions are of the days shown.",
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores."
+    ]
+  }
+}

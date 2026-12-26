@@ -224,14 +224,16 @@ export async function loadDayHistory(
   const { period, relative } = planReading(request, now);
   const wanted = new Set<DaySource>(["cycle", "sleep", ...(request.sources ?? [])]);
   const readUpToNow = period.end === now.toISOString() ? wanted : undefined;
+  const read = async <T>(endpoint: string, schema: z.ZodType<T>): Promise<AnalyticsSource<T>> =>
+    period.start < period.end
+      ? loadAnalyticsSource(client, endpoint, period, schema)
+      : { records: [], quality: sourceQuality() };
   const load = async <T>(
     name: DaySource,
     endpoint: string,
     schema: z.ZodType<T>
   ): Promise<AnalyticsSource<T>> =>
-    wanted.has(name) && period.start < period.end
-      ? loadAnalyticsSource(client, endpoint, period, schema)
-      : { records: [], quality: sourceQuality() };
+    wanted.has(name) ? read(endpoint, schema) : { records: [], quality: sourceQuality() };
 
   const [newest, cycle, sleep, recovery, workout] = await Promise.all([
     // A tool that needs no workouts would else miss a flight that get_today knows of.
@@ -251,10 +253,15 @@ export async function loadDayHistory(
     sleep: completeSource(sleep.quality),
     workout: completeSource(workout.quality),
   };
+  // A cycle whose sleep is unknown is dated by its recovery, whether or not the tool shows any.
+  if (!complete.sleep && !wanted.has("recovery")) {
+    loaded.recovery = await read(ENDPOINT_RECOVERY, recoveryRecordSchema);
+    keepCurrent(loaded, now);
+  }
   const records = {
     cycles: cycle.records,
     sleeps: sleep.records,
-    recoveries: recovery.records,
+    recoveries: loaded.recovery.records,
     workouts: workout.records,
   };
   if (newest) keepCurrent({ ...newest, recovery }, now);
