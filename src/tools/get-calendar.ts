@@ -11,9 +11,8 @@ import { addDays, dataQualitySchema, daysFrom } from "./analytics-utils.js";
 import {
   averageOf,
   daysInRange,
-  daysSince,
+  daysAsked,
   evidence,
-  lastDays,
   loadDayHistory,
   measuredDays,
   type DayRange,
@@ -107,7 +106,7 @@ export async function getCalendar(
   const history = await loadDayHistory(
     client,
     {
-      rangeFor: (localNow) => (start ? daysSince(start, days, localNow) : lastDays(localNow, days)),
+      rangeFor: daysAsked(start, days),
       sources: ["recovery"],
     },
     now

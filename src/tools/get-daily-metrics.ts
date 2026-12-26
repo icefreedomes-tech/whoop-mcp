@@ -12,9 +12,8 @@ import { addDays, dataQualitySchema, DISCLAIMER } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
 import {
   DAY_RULE,
-  daysSince,
+  daysAsked,
   evidence,
-  lastDays,
   loadDayHistory,
   onePerDate,
   OWN_STATISTICS,
@@ -165,7 +164,7 @@ export async function getDailyMetrics(
   const history = await loadDayHistory(
     client,
     {
-      rangeFor: (localNow) => (start ? daysSince(start, days, localNow) : lastDays(localNow, days)),
+      rangeFor: daysAsked(start, days),
       sources: ["recovery", "workout"],
       daysBefore: NORM_WINDOW_DAYS,
     },

@@ -20,9 +20,8 @@ import {
 import type { SleepRecord } from "./daily-rows.js";
 import {
   daysInRange,
-  daysSince,
+  daysAsked,
   evidence,
-  lastDays,
   loadDayHistory,
   type DayHistory,
 } from "./day-history.js";
@@ -163,7 +162,7 @@ export async function getSleepDebt(
   const history = await loadDayHistory(
     client,
     {
-      rangeFor: (localNow) => (start ? daysSince(start, days, localNow) : lastDays(localNow, days)),
+      rangeFor: daysAsked(start, days),
       essential: "sleep",
     },
     now

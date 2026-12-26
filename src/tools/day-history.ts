@@ -79,11 +79,17 @@ export function lastDays(localNow: Date, days: number): DayRange {
 }
 
 /** Days from a date or expression such as "last month" on, but none after today. */
-export function daysSince(expression: string, days: number, localNow: Date): DayRange {
+function daysSince(expression: string, days: number, localNow: Date): DayRange {
   const start = resolveDateExpression(expression, localNow).start.slice(0, 10);
   const today = localNow.toISOString().slice(0, 10);
   const end = addDays(start, days - 1);
   return { start, end: end < today ? end : today };
+}
+
+/** The days asked for: from a start on when one was given, even an empty one, else the last ones. */
+export function daysAsked(start: string | undefined, days: number): RangeFor {
+  return (localNow) =>
+    start === undefined ? lastDays(localNow, days) : daysSince(start, days, localNow);
 }
 
 function within(range: DayRange, date: string): boolean {
