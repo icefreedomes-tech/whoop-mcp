@@ -108,6 +108,7 @@ function startBridge(address: string): {
   asked: string[];
   call: (name: string, args?: unknown) => Promise<{ isError: boolean; text: string }>;
   offered: () => Promise<string[]>;
+  described: () => Promise<string[]>;
   connect: () => Promise<string>;
 } {
   const direct = fetch;
@@ -125,13 +126,15 @@ function startBridge(address: string): {
     const { isError, content } = answer as { isError: boolean; content: { text: string }[] };
     return { isError, text: content[0]!.text };
   };
+  const list = async (): Promise<Tool[]> => {
+    const { tools } = (await ask("tools/list", {}, env)) as { tools: Tool[] };
+    return tools.filter(({ name }) => !/connection/.test(name));
+  };
   return {
     asked,
     call,
-    offered: async () => {
-      const { tools } = (await ask("tools/list", {}, env)) as { tools: Tool[] };
-      return tools.map(({ name }) => name).filter((name) => !/connection/.test(name));
-    },
+    offered: async () => (await list()).map(({ name }) => name),
+    described: async () => (await list()).map(({ description }) => description),
     connect: async () => {
       const { text } = await call("begin_whoop_connection");
       const { user_code } = JSON.parse(text) as { user_code: string };
@@ -159,11 +162,13 @@ describe("a connection through the bridge", () => {
     "offers what a server in %s mode has once it is connected",
     async (mode) => {
       const { address, stop } = await startServer(createConnectionStore(), { mode });
-      const { call, connect, offered } = startBridge(address);
+      const { call, connect, offered, described } = startBridge(address);
       try {
         expect(await offered()).toEqual(toolsOf("standard"));
         await connect();
         expect(await offered()).toEqual(toolsOf(mode));
+        const reduced = (await described()).filter((text) => /aggregate privacy mode/.test(text));
+        expect(reduced).toHaveLength(mode === "aggregate" ? toolsOf(mode).length : 0);
         const status = JSON.parse((await call("whoop_connection_status")).text) as unknown;
         expect(status).toMatchObject({ status: "authorized", available_tools: toolsOf(mode) });
         expect(await call("get_baselines")).toMatchObject({ isError: false });
