@@ -380,13 +380,20 @@ function tally(quality: SourceQuality | undefined, records: Array<Scored | undef
   finishQuality(quality, used);
 }
 
-/** Quality of each source, counting only the records of the days in range. */
-function assessedSources(history: DayHistory): Partial<Record<DaySource, SourceQuality>> {
+/**
+ * Quality of each source, counting only the records of the days in range.
+ *
+ * @param listed - The days on show, for a tool that shows open and second cycles as they are
+ */
+function assessedSources(
+  history: DayHistory,
+  listed?: HistoryDay[]
+): Partial<Record<DaySource, SourceQuality>> {
   const sources = structuredClone(history.sources);
-  const chosen = daysInRange(history);
+  const chosen = listed ?? daysInRange(history);
   const inRange = history.days.filter((day) => within(history.range, day.date));
-  const open = chosen.filter((day) => day.values.cycle_complete === false);
-  if (sources.cycle) {
+  const open = listed ? [] : chosen.filter((day) => day.values.cycle_complete === false);
+  if (sources.cycle && !listed) {
     exclude(sources.cycle, "second_cycle_same_day", inRange.length - chosen.length);
     exclude(sources.cycle, "open_cycle", open.length);
   }
@@ -411,9 +418,17 @@ interface Evidence {
   data_quality: DataQuality;
 }
 
-/** What an answer rests on: the same block in every tool built on days. */
-export function evidence(history: DayHistory, methodVersion: string): Evidence {
-  const sources = assessedSources(history);
+/**
+ * What an answer rests on: the same block in every tool built on days.
+ *
+ * @param listed - The days on show, for a tool that shows open and second cycles as they are
+ */
+export function evidence(
+  history: DayHistory,
+  methodVersion: string,
+  listed?: HistoryDay[]
+): Evidence {
+  const sources = assessedSources(history, listed);
   return {
     ...warningsOf(sources),
     data_quality: {

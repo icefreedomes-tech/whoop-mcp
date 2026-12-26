@@ -8,17 +8,12 @@
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import {
-  addDays,
-  dataQualitySchema,
-  DISCLAIMER,
-  observedPeriod,
-  warningsOf,
-} from "./analytics-utils.js";
+import { addDays, dataQualitySchema, DISCLAIMER } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
 import {
   DAY_RULE,
   daysSince,
+  evidence,
   lastDays,
   loadDayHistory,
   onePerDate,
@@ -173,55 +168,45 @@ export async function getDailyMetrics(
     },
     now
   );
-  const { range, today, sources } = history;
-  const allRows = history.days.map((day) => day.values);
+  const { range, today } = history;
   const normRows = onePerDate(history.days).map((day) => day.values);
-  const rows = allRows
-    .filter((row) => row.date >= range.start && row.date <= range.end)
-    .map((row) => flagRow(row, normRows));
+  const inRange = history.days.filter(({ date }) => date >= range.start && date <= range.end);
+  const rows = inRange.map((day) => flagRow(day.values, normRows));
 
   // An open physiological cycle can cross midnight before WHOOP records another sleep.
   // Treat old, never-closed records as stale rather than assuming permanent freshness.
   const latest = history.days[0];
-  const active =
-    !start && latest?.cycle && isCurrentCycle(latest.cycle, now) ? latest.values : undefined;
-  if (
-    !start &&
-    !active &&
-    allRows.length &&
-    !allRows.some((row) => row.date === today) &&
-    sources.cycle?.status === "available"
-  ) {
-    sources.cycle.status = "stale";
-  }
+  const active = !start && latest?.cycle && isCurrentCycle(latest.cycle, now) ? latest : undefined;
+  const separate = active && !inRange.includes(active) ? active : undefined;
+  const { warnings, data_quality } = evidence(history, "daily-metrics-5", [
+    ...inRange,
+    ...(separate ? [separate] : []),
+  ]);
+  const { sources } = data_quality;
+  const cyclesRead = history.sources.cycle?.status === "available";
+  if (!start && !active && cyclesRead && !history.days.some((day) => day.date === today))
+    if (sources.cycle) sources.cycle.status = "stale";
 
   return {
     period: { ...range, days: rows.length },
     days: rows,
-    current_cycle:
-      active && !rows.some((row) => row.cycle_id === active.cycle_id)
-        ? flagRow(active, normRows)
-        : null,
+    current_cycle: separate ? flagRow(separate.values, normRows) : null,
     norms: Object.fromEntries(
       NORM_METRICS.map((metric) => [metric, normFor(normRows, range.end, metric)])
     ) as DailyMetrics["norms"],
     method: METHOD,
     truncated: Object.values(sources).some((quality) => quality.truncated),
-    ...warningsOf(sources),
+    ...(warnings ? { warnings } : {}),
     disclaimer: DISCLAIMER,
     data_quality: {
-      evaluated_at: now.toISOString(),
-      requested_period: range,
-      observed_period: observedPeriod(rows.map((row) => row.date)),
-      sources,
-      method_version: "daily-metrics-4",
+      ...data_quality,
       limitations: [
         "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
         "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
         "The returned row count is the observed count, not the number of requested calendar days.",
         "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
         "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
-        "Source counts include baseline and boundary padding.",
+        "Records fetched include the days around the period and those of the norms; records used and exclusions are of the days shown.",
         DAY_RULE,
         OWN_STATISTICS,
       ],

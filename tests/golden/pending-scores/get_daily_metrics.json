@@ -221,31 +221,37 @@
       "cycle": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-15T10:30:00.000Z",
+        "source_updated_at": "2026-04-14T10:45:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
-        "records_used": 20,
-        "exclusions": {},
+        "records_used": 2,
+        "exclusions": {
+          "pending": 1
+        },
         "truncated": false
       },
       "sleep": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "source_updated_at": "2026-04-14T05:53:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
-        "records_used": 20,
-        "exclusions": {},
+        "records_used": 2,
+        "exclusions": {
+          "pending": 1
+        },
         "truncated": false
       },
       "recovery": {
         "status": "available",
         "fetched_at": null,
-        "source_updated_at": "2026-04-15T05:38:00.000Z",
+        "source_updated_at": "2026-04-14T05:53:00.000Z",
         "cache_status": "unknown",
         "records_fetched": 20,
-        "records_used": 20,
-        "exclusions": {},
+        "records_used": 2,
+        "exclusions": {
+          "pending": 1
+        },
         "truncated": false
       },
       "workout": {
@@ -259,14 +265,14 @@
         "truncated": false
       }
     },
-    "method_version": "daily-metrics-4",
+    "method_version": "daily-metrics-5",
     "limitations": [
       "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
       "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
       "The returned row count is the observed count, not the number of requested calendar days.",
       "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
       "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
-      "Source counts include baseline and boundary padding.",
+      "Records fetched include the days around the period and those of the norms; records used and exclusions are of the days shown.",
       "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
       "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores."
     ]
