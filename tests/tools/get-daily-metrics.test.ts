@@ -1,6 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
 import { getDailyMetrics, dailyMetricsOutputSchema } from "../../src/tools/get-daily-metrics.js";
+import { createFakeWhoop } from "../helpers/fake-whoop.js";
+import { GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
 
 // 10:30 local (+01:00) on 2026-11-20. Bedtime is 22:00 local, before midnight,
 // so every cycle starts the evening before the day it covers.
@@ -238,6 +240,29 @@ describe("daily metric completeness", () => {
     expect(result.days[0]?.naps).toBeNull();
     expect(result.data_quality.sources.workout?.status).toBe("fetch_failed");
     expect(result.data_quality.sources.sleep?.status).toBe("invalid");
+  });
+
+  it("reports the state of the days asked for, not of the history behind their norms", async () => {
+    const world = regularWorld();
+    Object.assign(world.recoveries[0]!, { score_state: "PENDING_SCORE", score: null });
+    const ask = (days: number): ReturnType<typeof getDailyMetrics> =>
+      getDailyMetrics(createFakeWhoop(world), { days }, GOLDEN_NOW);
+
+    vi.useFakeTimers({ now: GOLDEN_NOW, toFake: ["Date"] });
+    const [today, week] = [await ask(1), await ask(7)];
+    vi.useRealTimers();
+
+    expect(today.days[0]?.recovery_score).toBeNull();
+    expect(today.data_quality.sources).toMatchObject({
+      recovery: { status: "pending", records_used: 0, exclusions: { pending: 1 } },
+      sleep: { status: "available", records_used: 1 },
+      cycle: { status: "available", records_used: 1 },
+    });
+    expect(today.data_quality.sources.recovery!.records_fetched).toBeGreaterThan(30);
+    expect(week.data_quality.sources).toMatchObject({
+      recovery: { status: "available", records_used: 6, exclusions: { pending: 1 } },
+      cycle: { status: "available", records_used: 7 },
+    });
   });
 
   it("reports missing sleep data and the components of sleep need", async () => {
