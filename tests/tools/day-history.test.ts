@@ -86,6 +86,23 @@ describe("the day a cycle belongs to", () => {
     ]);
   });
 
+  it("is no later than the day its recovery was written when the sleep is unknown", async () => {
+    // The sleep ended at 20:30 on the 14th; twelve hours after its start is already the 15th.
+    const world = { ...lateShiftWorld(), outages: ["/v2/activity/sleep"] };
+
+    expect(outline(await history(world, { days: 3 }))).toEqual([
+      ["2026-04-14", 71, 2.3517],
+      ["2026-04-13", 64, 8.0731],
+    ]);
+  });
+
+  it("is not moved by a recovery that was written days later", async () => {
+    const world = outageWorld("/v2/activity/sleep");
+    world.recoveries[1]!.created_at = "2026-04-15T10:00:00.000Z";
+
+    expect(outline(await history(world, { days: 2 }))[1]).toEqual(["2026-04-14", 64, 8.0731]);
+  });
+
   it("is told by the longest sleep when a day holds two cycles", async () => {
     const loaded = await history(secondSleepWorld(), { days: 2 });
 
