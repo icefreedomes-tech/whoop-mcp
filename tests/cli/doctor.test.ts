@@ -132,6 +132,44 @@ describe("doctor", () => {
     }
   );
 
+  it.each([
+    [{}, "standard", "on"],
+    [{ WHOOP_MCP_DISABLE_RESOURCES: "1" }, "standard", "off"],
+    [{ WHOOP_MCP_DISABLE_RESOURCES: "true" }, "standard", "off"],
+    [{ WHOOP_MCP_DISABLE_RESOURCES: "0" }, "standard", "on"],
+    [{ WHOOP_MCP_PRIVACY_MODE: "aggregate" }, "aggregate", "off"],
+  ])("tells which data %j opens", async (setting, privacy_mode, resources) => {
+    expect(await reportOn({ ...http, ...setting })).toMatchObject({
+      ready: true,
+      privacy_mode,
+      resources,
+    });
+  });
+  it.each([
+    { WHOOP_MCP_PRIVACY_MODE: "agregate" },
+    { WHOOP_MCP_PRIVACY_MODE: "" },
+    { WHOOP_MCP_DISABLE_RESOURCES: "yes please" },
+  ])("finds the privacy setting %j that stops the server", async (setting) => {
+    expect(await reportOn({ ...http, ...setting })).toMatchObject({
+      ready: false,
+      checks: { privacy_configuration: false },
+    });
+  });
+  it.each([
+    { WHOOP_REDIRECT_URI: "http://localhost:3000/other" },
+    { WHOOP_REDIRECT_URI: "localhost:3000/callback" },
+    { CALLBACK_TIMEOUT_MS: "5m" },
+    { CALLBACK_TIMEOUT_MS: "0" },
+    { CALLBACK_TIMEOUT_MS: "1e6" },
+    { CALLBACK_TIMEOUT_MS: "99999999999" },
+  ])("finds the sign-in setting %j that stops the server", async (setting) => {
+    expect(await checksWith({ env: http })).toMatchObject({ sign_in_configuration: true });
+    expect(await reportOn({ ...http, ...setting })).toMatchObject({
+      ready: false,
+      checks: { sign_in_configuration: false },
+    });
+  });
+
   const connector = {
     ...http,
     MCP_CONNECTOR_PASSWORD: "a-long-test-password",

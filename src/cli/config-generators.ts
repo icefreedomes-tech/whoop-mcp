@@ -27,7 +27,7 @@ export interface LaunchCommand {
 }
 
 export interface ClaudeDesktopServerEntry extends LaunchCommand {
-  readonly env: ServerEnv;
+  readonly env: Readonly<Record<string, string>>;
 }
 
 export interface ClaudeDesktopConfig {

@@ -106,6 +106,8 @@ node --env-file=.env.local dist/index.js setup
 
 It asks for the client. For Claude Desktop it adds the server to the existing configuration, keeps the other servers and leaves the previous file beside it as `.bak`. For Claude Code, Codex and GitHub Copilot in VS Code it prints the command to run. The configuration, its backup and the command contain your client ID and secret, so keep them private. Only you may read the two files on macOS and Linux; on Windows they have the permissions of the folder they are in. Run `setup` again after moving the folder.
 
+`setup` hands `WHOOP_MCP_PRIVACY_MODE`, `WHOOP_MCP_DISABLE_RESOURCES` and the redirect and callback settings of this shell on to the client and says what the client will be able to read. It never loosens an existing entry of Claude Desktop: the stricter of the two privacy settings stays. The other three clients keep their own configuration, which `setup` does not read, so run it with the restrictions you want.
+
 To keep the secrets in `.env.local` only, add the entry for Claude Desktop by hand, with absolute paths and without replacing other servers:
 
 ```json
@@ -172,7 +174,7 @@ MCP Inspector installation and UI are separate from this project.
 
 Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements.
 
-Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. In this mode a figure that rests on fewer than four measured days, nights or scored workouts is null. That reduces what is shown; it is not anonymity: the highest and lowest values are still values of one day, and somebody who asks about overlapping periods can work out more than either answer tells.
+Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources; a value other than `1`, `true`, `0` or `false` stops the server. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. In this mode a figure that rests on fewer than four measured days, nights or scored workouts is null. That reduces what is shown; it is not anonymity: the highest and lowest values are still values of one day, and somebody who asks about overlapping periods can work out more than either answer tells.
 
 ## Cloud deployment
 
@@ -201,7 +203,7 @@ The included [Dockerfile](Dockerfile) provides the HTTP transport and runs as th
 | `ALLOWED_REDIRECT_URIS` | Exact static redirect allowlist; for Claude web: `https://claude.ai/api/mcp/auth_callback` |
 | `MCP_TRUST_PROXY` | `1` only behind a trusted reverse proxy |
 | `CALLBACK_HOST` | `0.0.0.0` for the first-run WHOOP callback on a host or in a container |
-| `CALLBACK_TIMEOUT_MS` | Optional first-run authorization timeout; e.g. `900000` |
+| `CALLBACK_TIMEOUT_MS` | Optional first-run authorization timeout in whole milliseconds; e.g. `900000`. Another form, such as `5m`, stops the server |
 | `MCP_PORT` | HTTP serving port, also for the first-run callback; default is the platform-provided `PORT`, then `3000` |
 | `MCP_HOST` | Address the HTTP server listens on; default `0.0.0.0` |
 | `MCP_ALLOWED_ORIGINS` | Optional exact origins for additional trusted clients, never a wildcard |
@@ -283,7 +285,7 @@ Before intentionally revoking or rotating any credential, identify which connect
 | 429 or 503 | Respect the rate limit and Retry-After; avoid parallel bursts. |
 | Missing current sleep or recovery | Read the status and local record date. Do not substitute prior-day data or a zero score. |
 
-The local `doctor` diagnostic reads the settings as the server does, the connector included, and calls nobody. A ready result means that the server accepts them; it does not prove that the developer credentials are right or that the public address and the callback can be reached. `setup --verify` connects to WHOOP. When a saved sign-in answers, it says that the client ID and secret were not checked, and when they will be. Do not delete the WHOOP token file just because the provider is temporarily unavailable.
+The local `doctor` diagnostic reads the settings as the server does, the connector, the redirect URI and the callback timeout included, and calls nobody. A ready result means that the server accepts them; it does not prove that the developer credentials are right or that the public address and the callback can be reached. `setup --verify` connects to WHOOP. It uses the settings that the client gets and shows nothing of your profile. When a saved sign-in answers, it says that the client ID and secret were not checked, and when they will be. Do not delete the WHOOP token file just because the provider is temporarily unavailable.
 
 ## Develop and verify
 

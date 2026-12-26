@@ -1,5 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { checkSignInSettings } from "../auth/callback-server.js";
 import { tokenFilePath } from "../auth/token-store.js";
 import {
   isSupportedNode,
@@ -7,9 +8,12 @@ import {
   parseLogFormat,
   parseLogLevel,
   parsePort,
+  parsePrivacyMode,
+  parseResourcesDisabled,
   parseTransport,
 } from "../config.js";
-import { privacyModeSchema } from "../privacy.js";
+
+import type { PrivacyMode } from "../privacy.js";
 
 export interface DoctorDependencies {
   env: NodeJS.ProcessEnv;
@@ -61,6 +65,13 @@ async function connectorState(env: NodeJS.ProcessEnv): Promise<"on" | "off" | "i
   }
 }
 
+/** Whether a client is offered the latest records as resources; aggregate mode has none. */
+function resourcesState(env: NodeJS.ProcessEnv, mode?: PrivacyMode): "on" | "off" | "invalid" {
+  const disabled = accepted(() => parseResourcesDisabled(env));
+  if (disabled === undefined) return "invalid";
+  return disabled || mode === "aggregate" ? "off" : "on";
+}
+
 export async function runDoctor(
   args: string[],
   dependencies: DoctorDependencies = {
@@ -80,7 +91,8 @@ export async function runDoctor(
   const { env } = dependencies;
   const transport = accepted(() => parseTransport(env));
   const connector = transport && transport !== "stdio" ? await connectorState(env) : "off";
-  const privacy = privacyModeSchema.safeParse(env.WHOOP_MCP_PRIVACY_MODE ?? "standard");
+  const privacyMode = accepted(() => parsePrivacyMode(env));
+  const resources = resourcesState(env, privacyMode);
   const checks = {
     runtime: isSupportedNode(dependencies.nodeVersion),
     credentials_configured: Boolean(env.WHOOP_CLIENT_ID?.trim() && env.WHOOP_CLIENT_SECRET?.trim()),
@@ -93,7 +105,8 @@ export async function runDoctor(
     logging_configuration:
       accepted(() => parseLogLevel(env)) !== undefined &&
       accepted(() => parseLogFormat(env)) !== undefined,
-    privacy_configuration: privacy.success,
+    privacy_configuration: privacyMode !== undefined && resources !== "invalid",
+    sign_in_configuration: accepted(() => (checkSignInSettings(env), true)) ?? false,
     private_token_file: false,
   };
   try {
@@ -113,7 +126,8 @@ export async function runDoctor(
     checks,
     transport: transport ?? "invalid",
     connector,
-    privacy_mode: privacy.success ? privacy.data : "invalid",
+    privacy_mode: privacyMode ?? "invalid",
+    resources,
     scope_status: "unknown",
     token_validity: "unknown",
     next_step:
@@ -127,6 +141,7 @@ export async function runDoctor(
           ...Object.entries(checks).map(
             ([name, passed]) => `${name}: ${passed ? "pass" : "needs attention"}`
           ),
+          `privacy mode: ${report.privacy_mode}, resources: ${resources}`,
           `connector: ${connector}`,
           report.next_step,
         ].join("\n")
