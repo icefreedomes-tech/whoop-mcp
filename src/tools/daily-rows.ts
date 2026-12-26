@@ -105,36 +105,65 @@ function latestVersions<T extends { updated_at: string }, K>(
   return latest;
 }
 
+/** WHOOP's clock may be ahead of ours by this much, so a record just written is not from the future. */
+const CLOCK_DIFFERENCE_MS = 5 * 60_000;
+
 /** Keep one version of each record that has happened, and count the others as excluded. */
 function keepPast<T extends { updated_at: string }>(
   { records, quality }: AnalyticsSource<T>,
+  now: Date,
   keyOf: (record: T) => unknown,
   happened: (record: T) => boolean
 ): T[] {
-  const versions = [...latestVersions(records, keyOf).values()];
+  const written = records.filter((record) => isWritten(record.updated_at, now));
+  const versions = [...latestVersions(written, keyOf).values()];
   const past = versions.filter(happened);
-  exclude(quality, "future", versions.length - past.length);
+  exclude(quality, "future", records.length - written.length + versions.length - past.length);
   return past;
+}
+
+function isWritten(timestamp: string, now: Date): boolean {
+  return Date.parse(timestamp) <= now.getTime() + CLOCK_DIFFERENCE_MS;
+}
+
+/** Leave out intervals that end no later than they start, as records that broke the format. */
+function dropImpossible<T extends { start: string; end?: string | null }>({
+  records,
+  quality,
+}: AnalyticsSource<T>): T[] {
+  const possible = records.filter(({ start, end }) => !end || Date.parse(start) < Date.parse(end));
+  exclude(quality, "invalid", records.length - possible.length);
+  if (!possible.length && records.length) quality.status = "invalid";
+  return possible;
 }
 
 /**
  * Reduce what was read to what holds now: each record once, in its latest
- * version, and nothing from the future. A cycle whose end is still to come is
- * an open one. Every tool starts from here, so none counts a record another
- * leaves out.
+ * version, nothing from the future and no interval that cannot be. A cycle
+ * whose end is still to come is an open one. Every tool starts from here, so
+ * none counts a record another leaves out.
  */
 export function keepCurrent(sources: RecordSources, now: Date): void {
   const { cycle, sleep, recovery, workout } = sources;
   const past = (timestamp: string): boolean => Date.parse(timestamp) <= now.getTime();
   const isOver = (record: { end: string }): boolean => past(record.end);
+  cycle.records = dropImpossible(cycle);
+  sleep.records = dropImpossible(sleep);
+  workout.records = dropImpossible(workout);
   cycle.records = keepPast(
     cycle,
+    now,
     ({ id }) => id,
     ({ start }) => past(start)
   ).map((record) => (record.end && !past(record.end) ? { ...record, end: null } : record));
-  sleep.records = keepPast(sleep, ({ id }) => id, isOver);
-  workout.records = keepPast(workout, ({ id }) => id, isOver);
-  recovery.records = [...latestVersions(recovery.records, ({ cycle_id }) => cycle_id).values()];
+  sleep.records = keepPast(sleep, now, ({ id }) => id, isOver);
+  workout.records = keepPast(workout, now, ({ id }) => id, isOver);
+  recovery.records = keepPast(
+    recovery,
+    now,
+    ({ cycle_id }) => cycle_id,
+    ({ created_at }) => isWritten(created_at, now)
+  );
 }
 
 function groupByCycle(sleeps: Iterable<SleepRecord>): Map<number, SleepRecord[]> {

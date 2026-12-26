@@ -66,9 +66,9 @@ describe("get_sleep_debt nights", () => {
 
   it("are as many as the days asked for, at whatever hour one wakes", async () => {
     const world = regularWorld();
-    // Slept in a week ago; today awake for one minute.
+    // Slept in a week ago; today WHOOP has only just written the night down.
     world.sleeps[7]!.end = "2026-04-08T09:00:00.000Z";
-    vi.setSystemTime(Date.parse(world.sleeps[0]!.end) + 60_000);
+    vi.setSystemTime(Date.parse(world.sleeps[0]!.updated_at));
 
     const { nights } = await getSleepDebt(createFakeWhoop(world), { days: 7 });
 

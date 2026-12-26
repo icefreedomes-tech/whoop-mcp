@@ -246,11 +246,11 @@ export async function loadDayHistory(
   if (failed("cycle") && failed("sleep")) throw cycle.error;
   if (request.essential && failed(request.essential)) throw loaded[request.essential].error;
 
+  keepCurrent(loaded, now);
   const complete = {
     sleep: completeSource(sleep.quality),
     workout: completeSource(workout.quality),
   };
-  keepCurrent(loaded, now);
   const records = {
     cycles: cycle.records,
     sleeps: sleep.records,
