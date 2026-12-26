@@ -107,7 +107,8 @@
       "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
       "Records fetched include the days around the period; records used and exclusions do not.",
       "Descriptive personal distributions, not population norms or diagnosis.",
-      "Each baseline covers the days before today, like the norms of get_daily_metrics. While today has no value, the newest observation is one of those days and is compared with the others."
+      "Each baseline covers the days before today, like the norms of get_daily_metrics. While today has no value, the newest observation is one of those days and is compared with the others.",
+      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, and answers for overlapping periods can be compared."
     ],
     "sources": {
       "cycle": {

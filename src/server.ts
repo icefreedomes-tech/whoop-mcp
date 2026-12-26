@@ -35,11 +35,12 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/
 import { getBaselines, baselinesInputSchema } from "./tools/get-baselines.js";
 import { getSleepDebt, sleepDebtInputSchema } from "./tools/get-sleep-debt.js";
 import { getDailyMetrics, dailyMetricsInputSchema } from "./tools/get-daily-metrics.js";
+import { AGGREGATE_RULE } from "./tools/aggregate-minimum.js";
 import {
   outputSchemas,
   aggregateOutputSchemas,
   privacyModeSchema,
-  projectAggregateDates,
+  projectAggregate,
   type PrivacyMode,
 } from "./tools/output-contracts.js";
 
@@ -221,6 +222,7 @@ export interface WhoopServer {
  */
 export function createWhoopServer(client: WhoopClient, options?: CreateServerOptions): WhoopServer {
   const privacyMode = privacyModeSchema.parse(options?.privacyMode ?? "standard");
+  const aggregate = privacyMode === "aggregate";
   const server = new McpServer({
     name: "whoop-mcp",
     version: getPackageVersion(),
@@ -231,9 +233,9 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     config: { description: string; inputSchema?: z.ZodObject<Shape>; annotations: ToolAnnotations },
     handler: (args: z.infer<z.ZodObject<Shape>>) => Promise<CallToolResult>
   ): void {
-    const schema = (privacyMode === "aggregate" ? aggregateOutputSchemas : outputSchemas)[name];
+    const schema = (aggregate ? aggregateOutputSchemas : outputSchemas)[name];
     if (!schema) {
-      if (privacyMode === "aggregate") return;
+      if (aggregate) return;
       throw new Error("Missing tool output contract.");
     }
     const run = async (args: unknown): Promise<CallToolResult> => {
@@ -252,13 +254,16 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
             },
           ],
         };
-      return jsonContent(
-        privacyMode === "aggregate" ? projectAggregateDates(validated.data) : validated.data
-      );
+      return jsonContent(aggregate ? projectAggregate(name, validated.data) : validated.data);
     };
     server.registerTool(
       name,
-      { ...config, inputSchema: config.inputSchema ?? z.object({}), outputSchema: schema },
+      {
+        ...config,
+        description: aggregate ? `${config.description} ${AGGREGATE_RULE}` : config.description,
+        inputSchema: config.inputSchema ?? z.object({}),
+        outputSchema: schema,
+      },
       async (args) => {
         const result = await run(args);
         // The user only ever sees the model's paraphrase of a failure. Error
@@ -486,8 +491,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_trend",
     {
-      description:
-        "Analyze one health metric over the last local days, today included: direction, variability and anomalies by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. Values and their dates run oldest first; sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than four measured days status is insufficient_data and trend is null, while the values and their statistics stay; this limit is this server's rule, not a WHOOP standard. warnings names any WHOOP source that could not be read in full.",
+      description: `Analyze one health metric over the last local days, today included: direction${aggregate ? " and variability" : ", variability and anomalies"} by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. ${aggregate ? "" : "Values and their dates run oldest first; "}sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than four measured days status is insufficient_data and trend is null${aggregate ? "" : ", while the values and their statistics stay"}; this limit is this server's rule, not a WHOOP standard. warnings names any WHOOP source that could not be read in full.`,
       inputSchema: z.object({
         metric: z
           .enum([
@@ -563,8 +567,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_baselines",
     {
-      description:
-        "Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today, and where the latest value lies in them. latest_date dates that value, which can be older than today. warnings names any WHOOP source that could not be read in full. Not medical advice.",
+      description: `Personal distributions for HRV, resting heart rate, respiratory rate, sleep and recovery over the local days before today${aggregate ? "" : ", and where the latest value lies in them. latest_date dates that value, which can be older than today"}. warnings names any WHOOP source that could not be read in full. Not medical advice.`,
       inputSchema: baselinesInputSchema,
       annotations: { readOnlyHint: true },
     },
@@ -573,8 +576,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_sleep_debt",
     {
-      description:
-        "Observed nightly sleep deficits, standing debt and local clock consistency over whole local days, today included. Deficit sum is not outstanding debt or a recovery prediction. warnings names any WHOOP source that could not be read in full.",
+      description: `Observed ${aggregate ? "sleep deficit, total and nightly average," : "nightly sleep deficits, standing debt"} and local clock consistency over whole local days, today included. Deficit sum is not outstanding debt or a recovery prediction. warnings names any WHOOP source that could not be read in full.`,
       inputSchema: sleepDebtInputSchema,
       annotations: { readOnlyHint: true },
     },

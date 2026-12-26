@@ -1,0 +1,91 @@
+{
+  "week_start": "2026-04-06",
+  "week_end": "2026-04-12",
+  "recovery": {
+    "average_score": 63.714285714285715,
+    "min_score": 29,
+    "max_score": 90,
+    "average_hrv": 56.865457142857146,
+    "average_rhr": 52.42857142857143,
+    "trend": "stable"
+  },
+  "sleep": {
+    "average_duration_hours": null,
+    "average_time_in_bed_hours": null,
+    "average_performance_pct": null,
+    "average_efficiency_pct": null
+  },
+  "workouts": {
+    "count": 0,
+    "scored_count": 0,
+    "average_strain": null,
+    "max_strain": null,
+    "total_calories_kj": 0,
+    "totals_complete": true
+  },
+  "strain": {
+    "average_daily_strain": 10.487442857142858,
+    "max_daily_strain": 16.3304
+  },
+  "measured_days": {
+    "recovery": 7,
+    "hrv": 7,
+    "rhr": 7,
+    "sleep_duration": 0,
+    "time_in_bed": 0,
+    "sleep_performance": 0,
+    "sleep_efficiency": 0,
+    "strain": 7
+  },
+  "warnings": [
+    "sleep: the WHOOP request failed, so its values are missing."
+  ],
+  "data_quality": {
+    "evaluated_at": "2026-04-15T13:00:00.000Z",
+    "requested_period": {
+      "start": "2026-04-06",
+      "end": "2026-04-12"
+    },
+    "method_version": "weekly-summary-3",
+    "limitations": [
+      "Days are local days, named by the day of waking up, which is this server's rule and not a WHOOP field; recorded offsets define them, and the most recent record that was read defines today. A cycle whose sleep is unknown is dated twelve hours after its start, or by its recovery if that was written on an earlier day, so that date is an estimate.",
+      "Averages, trends, norms, percentiles, changes and their thresholds are this server's statistics over WHOOP records, not WHOOP scores.",
+      "WHOOP strain is not a linear scale: strains must not be added up, and a change of strain is in points, never in percent.",
+      "Strain and steps of the open cycle are left out of averages and trends; its sleep and recovery count.",
+      "A day with two WHOOP cycles is told by the one with the longer sleep; get_daily_metrics lists both.",
+      "Records fetched include the days around the period; records used and exclusions do not.",
+      "A trend is told from 4 measured days on; fewer days have only their values and statistics. This is this server's rule, not a WHOOP standard.",
+      "Aggregate mode shows no dates or values of single days, and a figure that rests on fewer than 4 measured days, nights or scored workouts is null. This is data reduction, not anonymity: a highest or lowest value is still that of one day, and answers for overlapping periods can be compared."
+    ],
+    "sources": {
+      "cycle": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "sleep": {
+        "status": "fetch_failed",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      },
+      "recovery": {
+        "status": "available",
+        "records_fetched": 12,
+        "records_used": 7,
+        "exclusions": {},
+        "truncated": false
+      },
+      "workout": {
+        "status": "missing",
+        "records_fetched": 0,
+        "records_used": 0,
+        "exclusions": {},
+        "truncated": false
+      }
+    }
+  }
+}
