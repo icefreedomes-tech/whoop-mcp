@@ -260,8 +260,8 @@ export function openBrowser(url: string): void {
   try {
     const commands: Record<string, [string, string[]]> = {
       darwin: ["open", [url]],
-      // Pass empty title argument ("") to avoid Windows `start` parsing pitfalls.
-      win32: ["cmd", ["/c", "start", '""', url]],
+      // Not `cmd /c start`: cmd ends the address at its first "&".
+      win32: ["rundll32", ["url.dll,FileProtocolHandler", url]],
       linux: ["xdg-open", [url]],
     };
 

@@ -594,16 +594,20 @@ describe("openBrowser", () => {
     Object.defineProperty(process, "platform", { value: originalPlatform });
   });
 
-  it("calls spawn with 'cmd' on Windows", () => {
+  // cmd ends a command at "&", so the browser got the address up to its first
+  // parameter and WHOOP refused the sign-in.
+  it("hands the whole sign-in address over on Windows, with no shell in between", () => {
     const originalPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "win32" });
+    const url = buildAuthorizationUrl(TEST_CONFIG, "state-of-this-test", "challenge");
+    expect(url.split("&").length).toBeGreaterThan(5);
 
-    openBrowser("https://example.com/auth");
+    openBrowser(url);
 
     expect(mockSpawn).toHaveBeenCalledOnce();
     expect(mockSpawn).toHaveBeenCalledWith(
-      "cmd",
-      ["/c", "start", '""', "https://example.com/auth"],
+      "rundll32",
+      ["url.dll,FileProtocolHandler", url],
       expect.objectContaining({ detached: true, stdio: "ignore" })
     );
 
