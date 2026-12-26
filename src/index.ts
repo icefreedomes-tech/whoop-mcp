@@ -23,10 +23,13 @@ import {
   parseLogFormat,
   parseLogLevel,
   parsePort,
+  parsePrivacyMode,
+  parseResourcesDisabled,
   parseTransport,
 } from "./config.js";
 import { authenticate } from "./auth/oauth.js";
 import type { OAuthConfig } from "./auth/oauth.js";
+import { checkSignInSettings } from "./auth/callback-server.js";
 import { DATA_DIRECTORY } from "./auth/private-file.js";
 import { createTokenKeeper, type TokenKeeper } from "./auth/token-keeper.js";
 import { createTokenRefresh } from "./auth/token-refresh.js";
@@ -46,7 +49,6 @@ import type { RequestListener } from "node:http";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { realpathSync } from "node:fs";
-import { privacyModeSchema } from "./privacy.js";
 
 // ---------------------------------------------------------------------------
 // WHOOP access
@@ -206,12 +208,14 @@ export type { TransportMode } from "./config.js";
 
 export async function main(): Promise<void> {
   // 1. Settings that need nothing else; a wrong one ends the start here
-  const privacyMode = privacyModeSchema.parse(process.env.WHOOP_MCP_PRIVACY_MODE ?? "standard");
+  const privacyMode = parsePrivacyMode(process.env);
+  const disableResources = parseResourcesDisabled(process.env);
   const transportMode = parseTransport(process.env);
   const logger = createLogger({
     level: parseLogLevel(process.env),
     format: parseLogFormat(process.env),
   });
+  checkSignInSettings(process.env);
   const oauthConfig: OAuthConfig = {
     clientId: getRequiredEnv(process.env, "WHOOP_CLIENT_ID"),
     clientSecret: getRequiredEnv(process.env, "WHOOP_CLIENT_SECRET"),
@@ -237,7 +241,6 @@ export async function main(): Promise<void> {
   // 4. The MCP server with all WHOOP tools and resources.
   // An McpServer binds to exactly one transport, so HTTP builds one per
   // session rather than sharing a single instance across every client.
-  const disableResources = process.env.WHOOP_MCP_DISABLE_RESOURCES === "1";
   const newMcpServer = (): McpServer =>
     createWhoopServer(client, { disableResources, privacyMode, logger }).server;
 

@@ -6,6 +6,7 @@
 
 import type { LogLevel } from "./logging/logger.js";
 import type { CreateOAuthAppOptions } from "./transport/oauth-connector.js";
+import { privacyModeSchema, type PrivacyMode } from "./privacy.js";
 import { parseAllowedRedirectUris } from "./transport/oauth-helpers.js";
 
 type Env = NodeJS.ProcessEnv;
@@ -28,6 +29,40 @@ export function getRequiredEnv(env: Env, name: string): string {
     );
   }
   return value;
+}
+
+export function parsePrivacyMode(env: Env): PrivacyMode {
+  const mode = privacyModeSchema.safeParse(env.WHOOP_MCP_PRIVACY_MODE ?? "standard");
+  if (mode.success) return mode.data;
+  throw new Error(
+    `Invalid WHOOP_MCP_PRIVACY_MODE: "${env.WHOOP_MCP_PRIVACY_MODE}". ` +
+      `Must be one of: ${privacyModeSchema.options.join(", ")}.`
+  );
+}
+
+/** Another word is refused: taken for "no", it would leave the resources open unnoticed. */
+export function parseResourcesDisabled(env: Env): boolean {
+  const raw = (env.WHOOP_MCP_DISABLE_RESOURCES ?? "").trim().toLowerCase();
+  if (raw === "1" || raw === "true") return true;
+  if (raw === "" || raw === "0" || raw === "false") return false;
+  throw new Error(
+    `Invalid WHOOP_MCP_DISABLE_RESOURCES: "${env.WHOOP_MCP_DISABLE_RESOURCES}". Must be 1 or 0.`
+  );
+}
+
+/** Two minutes for a person to authorize, unless `CALLBACK_TIMEOUT_MS` says otherwise. */
+const DEFAULT_CALLBACK_TIMEOUT_MS = 120_000;
+/** A timer of Node.js that is set for longer goes off at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+export function parseCallbackTimeout(env: Env): number {
+  const raw = env.CALLBACK_TIMEOUT_MS?.trim();
+  if (!raw) return DEFAULT_CALLBACK_TIMEOUT_MS;
+  const milliseconds = /^\d+$/.test(raw) ? Number(raw) : 0;
+  if (milliseconds > 0 && milliseconds <= MAX_TIMEOUT_MS) return milliseconds;
+  throw new Error(
+    `Invalid CALLBACK_TIMEOUT_MS: "${raw}". Must be a whole number of milliseconds, such as 900000.`
+  );
 }
 
 export function parseTransport(env: Env): TransportMode {

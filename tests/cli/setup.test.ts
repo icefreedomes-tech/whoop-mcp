@@ -6,7 +6,7 @@
  * stub filesystem + auth, so nothing touches the real disk or network.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,9 +17,17 @@ import {
   launchCommand,
   mergeClaudeDesktopConfig,
 } from "../../src/cli/config-generators.js";
+import { runDoctor } from "../../src/cli/doctor.js";
 import { parseSetupArgs, runSetup, type SetupOptions } from "../../src/cli/setup.js";
 
 const noTokens = async (): Promise<null> => null;
+
+/** Setup hands its settings to the sign-in through the environment. */
+const environment = { ...process.env };
+afterEach(() => {
+  for (const name of Object.keys(process.env)) if (!(name in environment)) delete process.env[name];
+  Object.assign(process.env, environment);
+});
 
 // ---------------------------------------------------------------------------
 // config-generators
@@ -726,6 +734,201 @@ describe("runSetup — non-interactive", () => {
     await expect(
       runSetup({ clientId: "   ", clientSecret: "s", client: "claude-code" }, { io, fs: fake.fs })
     ).rejects.toThrow(/WHOOP_CLIENT_ID is required/);
+  });
+});
+
+describe("runSetup keeps what private data a client may see", () => {
+  const CREDENTIALS = { WHOOP_CLIENT_ID: "id", WHOOP_CLIENT_SECRET: "s3cret" };
+  const RESTRICTED = { WHOOP_MCP_PRIVACY_MODE: "aggregate", WHOOP_MCP_DISABLE_RESOURCES: "1" };
+  const CONFIG = "/fake/config.json";
+  const desktop = { client: "claude-desktop", configPath: CONFIG } as const;
+
+  beforeEach(() => {
+    for (const name of Object.keys({ ...CREDENTIALS, ...RESTRICTED })) delete process.env[name];
+  });
+
+  function configOf(entry: object): string {
+    return JSON.stringify({ mcpServers: { whoop: { ...launchCommand(), ...entry } } });
+  }
+
+  function entryIn(files: Map<string, string>): { args: string[]; env: Record<string, string> } {
+    const config = JSON.parse(files.get(CONFIG)!) as {
+      mcpServers: { whoop: { args: string[]; env: Record<string, string> } };
+    };
+    return config.mcpServers.whoop;
+  }
+
+  /** What the server says of itself, started with nothing but this environment. */
+  async function serverWith(env: Record<string, string>): Promise<Record<string, unknown>> {
+    let text = "";
+    await runDoctor(["--json"], {
+      env,
+      nodeVersion: process.versions.node,
+      platform: "linux",
+      inspectToken: async () => ({
+        exists: true,
+        regular: true,
+        mode: 0o600,
+        directoryMode: 0o700,
+      }),
+      write: (part) => (text += part),
+    });
+    return JSON.parse(text) as Record<string, unknown>;
+  }
+
+  it("in Claude Desktop: the server started from the file alone is restricted", async () => {
+    Object.assign(process.env, RESTRICTED);
+    const { files, fs } = makeFakeFs();
+    const { io, output } = makeIo();
+
+    await runSetup({ ...desktop, clientId: "id", clientSecret: "s3cret" }, { io, fs });
+
+    expect(await serverWith(entryIn(files).env)).toMatchObject({
+      ready: true,
+      privacy_mode: "aggregate",
+      resources: "off",
+    });
+    expect(output()).toContain("privacy mode aggregate, resources off");
+  });
+
+  it.each(["claude-code", "codex", "copilot"] as const)("in the command for %s", async (client) => {
+    Object.assign(process.env, RESTRICTED);
+    const { io, output } = makeIo();
+
+    await runSetup({ client, clientId: "id", clientSecret: "s3cret" }, { io });
+
+    expect(output()).toMatch(/WHOOP_MCP_PRIVACY_MODE\W+aggregate/);
+    expect(output()).toMatch(/WHOOP_MCP_DISABLE_RESOURCES\W+1/);
+  });
+
+  it("says what a client without restrictions will see", async () => {
+    const { io, output } = makeIo();
+    await runSetup({ client: "codex", clientId: "id", clientSecret: "s3cret" }, { io });
+    expect(output()).toContain("privacy mode standard, resources on");
+  });
+
+  it("when new credentials replace those of an entry", async () => {
+    const env = {
+      ...CREDENTIALS,
+      ...RESTRICTED,
+      WHOOP_REDIRECT_URI: "http://localhost:4000/callback",
+    };
+    const { files, fs } = makeFakeFs({ [CONFIG]: configOf({ env }) });
+
+    await runSetup({ ...desktop, clientId: "new", clientSecret: "newer" }, { io: makeIo().io, fs });
+
+    expect(entryIn(files).env).toEqual({
+      ...env,
+      WHOOP_CLIENT_ID: "new",
+      WHOOP_CLIENT_SECRET: "newer",
+    });
+  });
+
+  it("adds them to an entry that starts this server, and names what changes", async () => {
+    Object.assign(process.env, RESTRICTED);
+    const before = configOf({ env: CREDENTIALS });
+    const { files, fs } = makeFakeFs({ [CONFIG]: before });
+    const { io, output } = makeIo();
+
+    await runSetup(desktop, { io, fs });
+
+    expect(entryIn(files).env).toEqual({ ...CREDENTIALS, ...RESTRICTED });
+    expect(files.get(`${CONFIG}.bak`)).toBe(before);
+    expect(output()).toContain(
+      "Settings that change: WHOOP_MCP_PRIVACY_MODE, WHOOP_MCP_DISABLE_RESOURCES."
+    );
+    expect(output()).not.toContain("s3cret");
+  });
+
+  it("never loosens an entry, whatever this shell says", async () => {
+    Object.assign(process.env, {
+      WHOOP_MCP_PRIVACY_MODE: "standard",
+      WHOOP_MCP_DISABLE_RESOURCES: "0",
+    });
+    const before = configOf({ env: { ...CREDENTIALS, ...RESTRICTED } });
+    const { files, fs } = makeFakeFs({ [CONFIG]: before });
+
+    await runSetup(desktop, { io: makeIo().io, fs });
+
+    expect(files.get(CONFIG)).toBe(before);
+  });
+
+  it.each([
+    ["this server", launchCommand().args],
+    ["another program", ["other.js"]],
+  ])("of an env file in an entry that starts %s, whose text stays there", async (_what, start) => {
+    const file = "/private/.env.local";
+    const text = [
+      "WHOOP_CLIENT_ID=id",
+      "WHOOP_CLIENT_SECRET=s3cret",
+      "WHOOP_MCP_PRIVACY_MODE=aggregate",
+    ].join("\n");
+    const entry = { args: [`--env-file=${file}`, ...start], env: {} };
+    const { files, fs } = makeFakeFs({ [CONFIG]: configOf(entry), [file]: text });
+    const { io, output } = makeIo();
+
+    await runSetup(desktop, { io, fs });
+
+    expect(output()).toContain("privacy mode aggregate, resources off");
+    expect(entryIn(files)).toEqual({
+      ...launchCommand(),
+      args: [`--env-file=${file}`, ...launchCommand().args],
+      env: {},
+    });
+  });
+
+  it.each([
+    { WHOOP_MCP_PRIVACY_MODE: "agregate" },
+    { WHOOP_MCP_DISABLE_RESOURCES: "yes please" },
+    { WHOOP_REDIRECT_URI: "http://localhost:3000/other" },
+    { CALLBACK_TIMEOUT_MS: "5m" },
+  ])("refuses %j before it writes anything", async (setting) => {
+    Object.assign(process.env, setting);
+    const { files, fs } = makeFakeFs();
+
+    await expect(
+      runSetup({ ...desktop, clientId: "id", clientSecret: "s3cret" }, { io: makeIo().io, fs })
+    ).rejects.toThrow(`Invalid ${Object.keys(setting)[0]}`);
+    expect(files.size).toBe(0);
+  });
+
+  it("--verify signs in with the settings that the client gets", async () => {
+    const env = { ...CREDENTIALS, CALLBACK_TIMEOUT_MS: "900000" };
+    const { fs } = makeFakeFs({ [CONFIG]: configOf({ env }) });
+    const authenticate = vi.fn(async () => {
+      expect(process.env.CALLBACK_TIMEOUT_MS).toBe("900000");
+      return "token";
+    });
+
+    await runSetup(
+      { ...desktop, verify: true },
+      { io: makeIo().io, fs, authenticate, fetchProfile: async () => ({}), loadTokens: noTokens }
+    );
+
+    expect(authenticate).toHaveBeenCalledOnce();
+  });
+
+  it("--verify prints nothing of the profile", async () => {
+    const profile = {
+      user_id: 424242,
+      email: "invented.person@example.com",
+      first_name: "Invented",
+      last_name: "Person",
+    };
+    const { io, output } = makeIo();
+
+    await runSetup(
+      { client: "codex", clientId: "id", clientSecret: "s3cret", verify: true },
+      {
+        io,
+        authenticate: async () => "token",
+        fetchProfile: async () => profile,
+        loadTokens: noTokens,
+      }
+    );
+
+    expect(output()).toContain("Profile OK");
+    for (const value of Object.values(profile)) expect(output()).not.toContain(String(value));
   });
 });
 

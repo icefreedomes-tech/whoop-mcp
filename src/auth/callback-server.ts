@@ -8,7 +8,8 @@
 
 import { createServer, type Server } from "node:http";
 import { URL } from "node:url";
-import { parsePort } from "../config.js";
+import { WHOOP_REDIRECT_URI } from "../api/endpoints.js";
+import { parseCallbackTimeout, parsePort } from "../config.js";
 import { isLoopback } from "../transport/oauth-helpers.js";
 
 // ---------------------------------------------------------------------------
@@ -52,6 +53,15 @@ export function callbackPort(redirectUri: string, env: NodeJS.ProcessEnv = proce
   return Number(url.port || 80);
 }
 
+/**
+ * Refuses settings with which nobody could sign in to WHOOP. A server that has
+ * its tokens would otherwise only say so when it needs a new sign-in.
+ */
+export function checkSignInSettings(env: NodeJS.ProcessEnv): void {
+  callbackPort(env.WHOOP_REDIRECT_URI ?? WHOOP_REDIRECT_URI, env);
+  parseCallbackTimeout(env);
+}
+
 /** Options for the callback server */
 export interface CallbackServerOptions {
   /** Port to listen on, see {@link callbackPort}. */
@@ -65,27 +75,13 @@ export interface CallbackServerOptions {
   expectedState: string;
   /**
    * How long to wait before timing out in ms. Default: `CALLBACK_TIMEOUT_MS`
-   * env var, else 120_000 (2 min).
+   * env var, else two minutes.
    */
   timeoutMs?: number;
 }
 
 /** Default bind address — overridable for deployments behind a proxy. */
 export const DEFAULT_CALLBACK_HOST = "127.0.0.1";
-
-/** Default OAuth callback wait — two minutes. */
-export const DEFAULT_CALLBACK_TIMEOUT_MS = 120_000;
-
-/**
- * Read the callback timeout from the environment, ignoring values that are
- * not a positive integer so a typo cannot silently disable the timeout.
- */
-function timeoutFromEnv(): number {
-  const raw = process.env.CALLBACK_TIMEOUT_MS;
-  if (!raw) return DEFAULT_CALLBACK_TIMEOUT_MS;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_CALLBACK_TIMEOUT_MS;
-}
 
 // ---------------------------------------------------------------------------
 // HTML responses
@@ -152,7 +148,7 @@ const HTML_RESPONSE_HEADERS = {
 export function startCallbackServer(options: CallbackServerOptions): CallbackServerHandle {
   const requestedPort = options.port;
   const host = options.host ?? process.env.CALLBACK_HOST ?? DEFAULT_CALLBACK_HOST;
-  const timeoutMs = options.timeoutMs ?? timeoutFromEnv();
+  const timeoutMs = options.timeoutMs ?? parseCallbackTimeout(process.env);
 
   let resolvedPort = requestedPort;
 

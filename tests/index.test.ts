@@ -153,6 +153,29 @@ describe("main() entry point", () => {
       expect(mockAuthenticate).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["WHOOP_MCP_DISABLE_RESOURCES", "yes please"],
+      ["WHOOP_REDIRECT_URI", "http://localhost:3000/other"],
+      ["CALLBACK_TIMEOUT_MS", "5m"],
+    ])("refuses %s=%s before authentication", async (name, value) => {
+      process.env[name] = value;
+      setupHappyPath();
+      const { main } = await importMain();
+      await expect(main()).rejects.toThrow(`Invalid ${name}`);
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+    });
+
+    it("passes disabled resources to the server", async () => {
+      process.env.WHOOP_MCP_DISABLE_RESOURCES = "true";
+      setupHappyPath();
+      const { main } = await importMain();
+      await main();
+      expect(mockCreateWhoopServer).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ disableResources: true })
+      );
+    });
+
     it("passes aggregate privacy to the server", async () => {
       process.env.WHOOP_MCP_PRIVACY_MODE = "aggregate";
       setupHappyPath();
