@@ -1,9 +1,9 @@
 /**
  * Tool: get_daily_metrics
  *
- * One row per day with every daily metric WHOOP exposes (recovery, sleep, day
- * strain, energy, heart rate, steps, naps and workouts), each judged against
- * your own previous 30 days.
+ * One row per WHOOP cycle with every daily metric WHOOP exposes (recovery, sleep,
+ * day strain, energy, heart rate, steps, naps and workouts). Those of
+ * NORM_METRICS are judged against your own previous 30 days.
  */
 
 import { z } from "zod";
