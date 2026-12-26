@@ -50,6 +50,11 @@ describe("doctor", () => {
     {
       inspectToken: vi
         .fn()
+        .mockResolvedValue({ exists: true, regular: true, mode: 0o600, directoryMode: 0o755 }),
+    },
+    {
+      inspectToken: vi
+        .fn()
         .mockResolvedValue({ exists: true, regular: false, mode: 0o600, directoryMode: 0o700 }),
     },
     { platform: "win32" as const },

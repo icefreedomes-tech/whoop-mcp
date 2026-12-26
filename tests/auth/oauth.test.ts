@@ -845,7 +845,7 @@ describe("authenticate", () => {
     const text = JSON.stringify(said.mock.calls);
     said.mockRestore();
 
-    expect(text).toContain("Starting a new authorization");
+    expect(text).toMatch(/WARN +Starting a new authorization/);
     expect(text).not.toContain("s3cr3t");
     expect(token).toBe("access-token-123");
     expect(mockStartCallbackServer).toHaveBeenCalledOnce();

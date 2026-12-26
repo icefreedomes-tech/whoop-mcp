@@ -204,6 +204,7 @@ describe("main() entry point", () => {
   describe("authentication", () => {
     it("calls authenticate with client ID and secret from env", async () => {
       setupHappyPath();
+      process.env.WHOOP_REDIRECT_URI = "https://whoop.example/callback";
 
       const { main } = await importMain();
       await main();
@@ -213,6 +214,7 @@ describe("main() entry point", () => {
         expect.objectContaining({
           clientId: "test-client-id",
           clientSecret: "test-client-secret",
+          redirectUri: "https://whoop.example/callback",
         }),
         expect.objectContaining({
           keeper: expect.objectContaining({
@@ -411,14 +413,17 @@ describe("main() entry point", () => {
       process.env.MCP_TRANSPORT = "http";
       process.env.MCP_AUTH_TOKEN = "test-auth-token";
       const steps: string[] = [];
+      let duringClose = (): Promise<unknown> => Promise.resolve();
       mockCreateHttpServer.mockResolvedValue({
         close: async () => {
+          await duringClose();
           steps.push("closed");
         },
       });
       mockLoadTokens.mockResolvedValue({ refresh_token: "stored" });
       mockToOAuthTokens.mockReturnValue({ access_token: "new", refresh_token: "new" });
-      mockSaveTokens.mockRejectedValueOnce(new Error("disk full")).mockImplementation(async () => {
+      const diskFull = new Error("disk full");
+      mockSaveTokens.mockRejectedValueOnce(diskFull).mockImplementation(async () => {
         steps.push("stored");
       });
       const known = new Set(process.listeners("SIGTERM"));
@@ -429,6 +434,11 @@ describe("main() entry point", () => {
         onTokenRefresh: () => Promise<string>;
       };
       await onTokenRefresh();
+      // A call that is still running refreshes once more, and that write fails as well
+      duringClose = () => {
+        mockSaveTokens.mockRejectedValueOnce(diskFull);
+        return onTokenRefresh();
+      };
 
       const ended = new Promise<void>((resolve) => {
         vi.spyOn(process, "exit").mockImplementation((() => {
@@ -440,7 +450,7 @@ describe("main() entry point", () => {
       shutdown!("SIGTERM");
       await ended;
 
-      expect(steps).toEqual(["stored", "closed", "exit"]);
+      expect(steps).toEqual(["stored", "closed", "stored", "exit"]);
     });
 
     it("clears the shared cache on token refresh", async () => {
