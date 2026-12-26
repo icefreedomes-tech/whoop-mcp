@@ -18,8 +18,8 @@ the [changelog](../../CHANGELOG.md) says why.
   the date of a single measurement in aggregate mode.
 - A recovery whose sleep cannot be read is found by its cycle. Its day is then the likely one:
   twelve hours after the start of the cycle, or the day the recovery was written if that came
-  earlier. Every tool dates it so and marks it with `date_estimated`; `get_today` never gives it
-  as today's, only in `last_recorded_night`. The day is certain when the cycle began and its
+  earlier. Every tool dates it so; `get_today`, `get_calendar` and `get_daily_metrics` mark it
+  with `date_estimated`. `get_today` never gives it as today's, only in `last_recorded_night`. The day is certain when the cycle began and its
   recovery was written on the same one.
 - Each night keeps the date of its own record. After a journey west across the date line the
   latest night can be dated a day ahead of today, and `get_today` says so in the same place.
