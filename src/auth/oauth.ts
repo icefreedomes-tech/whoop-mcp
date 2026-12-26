@@ -20,6 +20,7 @@ import {
 } from "../api/endpoints.js";
 import {
   needsNewConsent,
+  oauthErrorName,
   REQUEST_REJECTED,
   WhoopNetworkError,
   WhoopTokenError,
@@ -162,11 +163,13 @@ async function requestTokens(
   const reply: unknown = await response.json().catch(() => undefined);
 
   if (!response.ok) {
-    const { error, error_description } = Object(reply) as Record<string, unknown>;
-    const description = typeof error_description === "string" ? error_description : "unknown error";
+    const { error } = Object(reply) as Record<string, unknown>;
     const kind = failureOf(response.status, error);
     const advice = kind === "misconfigured" ? `. ${REQUEST_REJECTED}` : "";
-    throw new WhoopTokenError(`${what} failed (${response.status}): ${description}${advice}`, kind);
+    throw new WhoopTokenError(
+      `${what} failed (${response.status}): ${oauthErrorName(error)}${advice}`,
+      kind
+    );
   }
 
   const tokens = tokenResponseSchema.safeParse(reply);

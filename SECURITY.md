@@ -32,6 +32,7 @@ This is a personal open-source project. Reports are read and answered as soon as
 - Connections of remote agents are kept in `connections.json` beside the WHOOP tokens, without any token in it.
 - Access tokens are renewed at the start when less than 60 seconds are left, and whenever WHOOP refuses one. Processes that share the sign-in, such as the servers of several clients on one computer, do it one at a time, behind `tokens.lock` in the same directory; it holds no token. A process that runs keeps its lock, and without a lock nothing is sent.
 - A refresh token is sent to WHOOP once. `tokens.sent` holds a digest of it from before the request until its outcome is known. When the answer is lost, a new sign-in is needed. New tokens never replace those that another process has stored meanwhile.
+- Of what WHOOP answers to a sign-in or a renewal only the status and the standard OAuth error name reach a log or an error message, never its free text.
 
 ### OAuth Flow
 

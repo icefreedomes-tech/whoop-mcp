@@ -22,7 +22,7 @@ import {
   WHOOP_REQUIRED_SCOPES,
   WHOOP_TOKEN_URL,
 } from "../../src/api/endpoints.js";
-import { WhoopNetworkError } from "../../src/api/client.js";
+import { createWhoopClient, WhoopNetworkError } from "../../src/api/client.js";
 import { WhoopTokenError } from "../../src/api/errors.js";
 import { neverSent } from "../helpers/never-sent.js";
 
@@ -304,6 +304,21 @@ describe("refreshAccessToken", () => {
     await expect(refreshAccessToken("expired-refresh", TEST_CONFIG)).rejects.toThrow(
       /token refresh failed.*401/i
     );
+  });
+
+  // The description is free text: it may quote a token, and the message goes into a log.
+  it.each([
+    ["invalid_grant", "invalid_grant"],
+    ["the token s3cr3t of 2026-04-14 is spent", "unknown error"],
+    [424242, "unknown error"],
+  ])("names the error %j as %s and leaves out what else WHOOP says", async (error, name) => {
+    const free = { error_description: "s3cr3t of Alex", error_uri: "https://s3cr3t.example" };
+    for (const request of [refreshAccessToken, exchangeCodeForTokens]) {
+      mockFetch.mockResolvedValueOnce(reply({ error, ...free }, 400));
+      const said = String(await request("sent", TEST_CONFIG).catch((e: unknown) => e));
+      expect(said).toMatch(new RegExp(`failed \\(400\\): ${name}`));
+      expect(said).not.toMatch(/s3cr3t|2026|424242/);
+    }
   });
 
   it("falls back to 'unknown error' when error body JSON parse fails", async () => {
@@ -903,6 +918,48 @@ describe("authenticate", () => {
       "refresh_token",
       "authorization_code",
     ]);
+  });
+
+  // Whatever WHOOP writes into its free text may stand in a log for ever.
+  it("repeats nothing of WHOOP's own text in a log or an error", async () => {
+    const free = {
+      error_description: "marker-text of 2026-04-14",
+      error_uri: "https://marker-uri.example",
+      access_token: "marker-access",
+    };
+    const said: unknown[] = [];
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    vi.spyOn(process.stderr, "write").mockImplementation((line) => said.push(line) > 0);
+    vi.spyOn(console, "error").mockImplementation((...line) => void said.push(...line));
+
+    // A first sign-in, and one after a refused refresh, whose code is refused as well
+    for (const [stored, refused] of [
+      [null, ["invalid_request"]],
+      [VALID_TOKENS, ["invalid_grant", "marker-code"]],
+      [VALID_TOKENS, ["invalid_client"]],
+    ] as const) {
+      mockLoadTokens.mockResolvedValue(stored);
+      mockIsTokenExpired.mockReturnValue(true);
+      mockStartCallbackServer.mockReturnValue({ result: Promise.resolve({ code: "code" }) });
+      for (const error of refused) mockFetch.mockResolvedValueOnce(reply({ ...free, error }, 400));
+      const failure = await authenticate(TEST_CONFIG, { logger }).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(WhoopTokenError);
+      said.push(String(failure), Object(failure).stack, Object(failure).cause);
+    }
+    // The same for one that reads data, whose client logs why there is no token
+    mockFetch
+      .mockResolvedValueOnce(reply({}, 401))
+      .mockResolvedValueOnce(reply({ ...free, error: "invalid_grant" }, 400));
+    const client = createWhoopClient({
+      accessToken: "old",
+      logger: { ...logger, debug: vi.fn() },
+      onTokenRefresh: async () => (await refreshAccessToken("refresh", TEST_CONFIG)).access_token,
+    });
+    said.push(String(await client.get("/v2/cycle").catch((e: unknown) => e)));
+
+    said.push(...Object.values(logger).flatMap(({ mock }) => mock.calls));
+    expect(JSON.stringify(said)).toContain("whoop token refresh failed");
+    expect(JSON.stringify(said)).not.toMatch(/marker|2026-04-14/);
   });
 
   // The refresh token that was sent is spent: storing it again would hide the loss.
