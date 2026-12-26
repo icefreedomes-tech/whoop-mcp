@@ -1,5 +1,6 @@
 import { mkdtemp, open, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +18,10 @@ describe("withLock", () => {
     directory = await mkdtemp(join(tmpdir(), "whoop-lock-"));
     path = join(directory, "tokens.lock");
   });
-  afterEach(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+  });
 
   /** Work that notes how many ran at the same time at most. */
   function counted(): { work: () => Promise<void>; most: () => number } {
@@ -33,11 +37,20 @@ describe("withLock", () => {
     };
   }
 
-  async function abandon(): Promise<void> {
-    await writeFile(path, "of a process that died");
+  async function makeOld(): Promise<void> {
     const past = new Date(Date.now() - 120_000);
     await utimes(path, past, past);
   }
+
+  /** The clock by which a wait is counted, to be put forward. */
+  function clock(): { forward: (ms: number) => void } {
+    const now = performance.now.bind(performance);
+    let ahead = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + ahead);
+    return { forward: (ms) => (ahead += ms) };
+  }
+
+  const NOBODY = { name: "WhoopTokenError", kind: "blocked" };
 
   it("lets one in at a time and leaves no file", async () => {
     const { work, most } = counted();
@@ -51,12 +64,65 @@ describe("withLock", () => {
     await expect(withLock(path, async () => "next")).resolves.toBe("next");
   });
 
-  it("takes over a lock that is older than any refresh, one at a time", async () => {
-    await abandon();
+  it("takes over an old lock of a holder that cannot be asked, one at a time", async () => {
+    await writeFile(path, JSON.stringify({ id: "x", pid: 1, host: "another container" }));
+    await makeOld();
     const { work, most } = counted();
     await Promise.all([1, 2, 3].map(() => withLock(path, work)));
     expect(most()).toBe(1);
     expect(await readdir(directory)).toEqual([]);
+  });
+
+  it("takes over at once from a process that has ended, however new its lock is", async () => {
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    await writeFile(path, JSON.stringify({ id: "x", pid, host: hostname() }));
+    const { work, most } = counted();
+    const started = performance.now();
+    await Promise.all([1, 2, 3].map(() => withLock(path, work)));
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(most()).toBe(1);
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  // A container starts again with the process ids and the name it had.
+  it("takes over from an earlier process that had its own id", async () => {
+    await writeFile(path, JSON.stringify({ id: "x", pid: process.pid, host: hostname() }));
+    await expect(withLock(path, async () => "done")).resolves.toBe("done");
+  });
+
+  it("never takes a lock from work that still runs, however old it is", async () => {
+    let finish = (): void => {};
+    const first = withLock(path, () => new Promise<void>((resolve) => (finish = resolve)));
+    await vi.waitFor(() => readFile(path));
+    await makeOld();
+    let done = false;
+    const second = withLock(path, async () => {
+      done = true;
+    });
+    await sleep(1_500);
+    expect(done).toBe(false);
+    finish();
+    await Promise.all([first, second]);
+    expect(done).toBe(true);
+  });
+
+  it("gives up on a process that runs and never lets go, without the work", async () => {
+    const { pid } = process;
+    const parent = JSON.stringify({ id: "x", pid: process.ppid, host: hostname() });
+    expect(process.ppid).not.toBe(pid);
+    await writeFile(path, parent);
+    await makeOld();
+    const { forward } = clock();
+    const work = vi.fn(async () => {});
+    const waiting = expect(withLock(path, work)).rejects.toMatchObject({
+      ...NOBODY,
+      message: expect.stringContaining(`Process ${process.ppid} holds tokens.lock`),
+    });
+    await sleep(300);
+    forward(76_000);
+    await waiting;
+    expect(work).not.toHaveBeenCalled();
+    expect(await readFile(path, "utf-8")).toBe(parent);
   });
 
   it("waits for a lock that is held", async () => {
@@ -73,28 +139,25 @@ describe("withLock", () => {
   });
 
   it("counts its wait anew for each holder", async () => {
-    const clock = performance.now.bind(performance);
-    let ahead = 0;
-    const now = vi.spyOn(performance, "now").mockImplementation(() => clock() + ahead);
+    const { forward } = clock();
     await writeFile(path, "of the first");
     let done = false;
     const waiting = withLock(path, async () => {
       done = true;
     });
     await sleep(300);
-    ahead = 74_000;
+    forward(74_000);
     await writeFile(path, "of the second, who has just begun");
     await sleep(300);
-    ahead = 77_000;
+    forward(3_000);
     await sleep(1_500);
     expect(done).toBe(false);
-    ahead = 160_000;
+    forward(83_000);
     await waiting;
     expect(done).toBe(true);
-    now.mockRestore();
   });
 
-  it("does not wait for a lock of its own that a full disk left empty", async () => {
+  it("ends soon on a full disk, without the work and without an empty lock", async () => {
     const { open: openFile } =
       await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     vi.mocked(open).mockImplementation(async (...args) => {
@@ -102,8 +165,13 @@ describe("withLock", () => {
       file.writeFile = () => Promise.reject(Object.assign(new Error("full"), { code: "ENOSPC" }));
       return file;
     });
+    const work = vi.fn(async () => {});
     try {
-      await expect(withLock(path, async () => "done")).resolves.toBe("done");
+      await expect(withLock(path, work)).rejects.toMatchObject({
+        ...NOBODY,
+        message: expect.stringContaining("(ENOSPC)"),
+      });
+      expect(work).not.toHaveBeenCalled();
       expect(await readdir(directory)).toEqual([]);
     } finally {
       vi.mocked(open).mockImplementation(openFile);
@@ -115,10 +183,18 @@ describe("withLock", () => {
     expect(await readFile(path, "utf-8")).toBe("of another process");
   });
 
-  // Where no file can be made no tokens can be stored either, and the keeper says so.
-  it("goes on without a lock where none can be made", async () => {
+  it("makes the directory for the first sign-in on a computer", async () => {
+    const first = join(directory, "new", "tokens.lock");
+    await expect(withLock(first, async () => "done")).resolves.toBe("done");
+  });
+
+  // Two that go on without a lock would both send the refresh token.
+  it("does no work where no lock can be made", async () => {
     await writeFile(join(directory, "file"), "");
     const nowhere = join(directory, "file", "tokens.lock");
-    await expect(withLock(nowhere, async () => "done")).resolves.toBe("done");
+    const work = vi.fn(async () => {});
+    const both = [1, 2].map(() => expect(withLock(nowhere, work)).rejects.toMatchObject(NOBODY));
+    await Promise.all(both);
+    expect(work).not.toHaveBeenCalled();
   });
 });

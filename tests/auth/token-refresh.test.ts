@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTokenKeeper } from "../../src/auth/token-keeper.js";
 import { createTokenRefresh } from "../../src/auth/token-refresh.js";
+import { createTokenDisk, type TokenDisk } from "../helpers/token-disk.js";
 
 const config = { clientId: "id", clientSecret: "secret" };
-const stored = { access_token: "old", refresh_token: "refresh-old", expires_at: 0 };
+const stored = {
+  access_token: "old",
+  refresh_token: "refresh-old",
+  expires_at: 0,
+  token_type: "Bearer",
+};
 const later = Date.now() + 3_600_000;
 const answer = { access_token: "new", refresh_token: "refresh-new", expires_in: 3600 };
 
@@ -14,26 +21,29 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps the new tokens before it answers with the access token", async () => {
-  const keep = vi.fn(async () => undefined);
-  const onRefreshed = vi.fn();
-  const refresh = createTokenRefresh(config, { load: async () => stored, keep }, onRefreshed);
-  await expect(refresh("old")).resolves.toBe("new");
-  expect(onRefreshed).toHaveBeenCalledOnce();
-  expect(keep).toHaveBeenCalledWith(expect.objectContaining({ refresh_token: "refresh-new" }));
-});
+function refreshOn(
+  disk: TokenDisk,
+  onRefreshed?: () => void
+): (rejected: string) => Promise<string> {
+  return createTokenRefresh(config, createTokenKeeper(disk.files), onRefreshed);
+}
 
-it("fails when the new tokens cannot be kept", async () => {
-  const keep = async (): Promise<void> => {
-    throw new Error("disk full");
-  };
-  const refresh = createTokenRefresh(config, { load: async () => stored, keep });
-  await expect(refresh("old")).rejects.toThrow("disk full");
+it("stores the new tokens before it answers with the access token", async () => {
+  const disk = createTokenDisk(stored);
+  const onRefreshed = vi.fn();
+  await expect(refreshOn(disk, onRefreshed)("old")).resolves.toBe("new");
+  expect(onRefreshed).toHaveBeenCalledOnce();
+  expect(disk.stored).toMatchObject({ refresh_token: "refresh-new" });
 });
 
 it("asks for a sign-in when nothing is stored, without a request", async () => {
-  const refresh = createTokenRefresh(config, { load: async () => null, keep: vi.fn() });
-  await expect(refresh("old")).rejects.toThrow(/no stored tokens/);
+  await expect(refreshOn(createTokenDisk(null))("old")).rejects.toThrow(/no stored tokens/);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("asks for a sign-in when no refresh token is stored, without a request", async () => {
+  const disk = createTokenDisk({ ...stored, refresh_token: "" });
+  await expect(refreshOn(disk)("old")).rejects.toMatchObject({ kind: "refused" });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -42,33 +52,28 @@ describe("tokens that another process has renewed", () => {
   const theirs = { ...stored, access_token: "theirs", expires_at: later };
 
   it("are used without a request", async () => {
-    const keep = vi.fn();
+    const disk = createTokenDisk(theirs);
     const onRefreshed = vi.fn();
-    const refresh = createTokenRefresh(config, { load: async () => theirs, keep }, onRefreshed);
-    await expect(refresh("old")).resolves.toBe("theirs");
+    await expect(refreshOn(disk, onRefreshed)("old")).resolves.toBe("theirs");
     expect(onRefreshed).toHaveBeenCalledOnce();
     expect(fetch).not.toHaveBeenCalled();
-    expect(keep).not.toHaveBeenCalled();
+    expect(disk.writes).toEqual([]);
   });
 
   it.each([
     ["have run out as well", { ...theirs, expires_at: 0 }, "old"],
     ["are the ones WHOOP refuses", theirs, "theirs"],
   ])("are renewed when they %s", async (_what, tokens, rejected) => {
-    const refresh = createTokenRefresh(config, { load: async () => tokens, keep: async () => {} });
-    await expect(refresh(rejected)).resolves.toBe("new");
+    await expect(refreshOn(createTokenDisk(tokens))(rejected)).resolves.toBe("new");
   });
 
   it("are looked for only once the others are done", async () => {
-    let current = stored;
-    const refresh = createTokenRefresh(config, {
-      load: async () => current,
-      keep: vi.fn(),
-      lock: (work) => {
-        current = theirs;
-        return work();
-      },
-    });
-    await expect(refresh("old")).resolves.toBe("theirs");
+    const disk = createTokenDisk(stored);
+    const { lock } = disk.files;
+    disk.files.lock = (work) => {
+      disk.stored = theirs;
+      return lock(work);
+    };
+    await expect(refreshOn(disk)("old")).resolves.toBe("theirs");
   });
 });

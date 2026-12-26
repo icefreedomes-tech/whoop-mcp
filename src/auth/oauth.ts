@@ -8,8 +8,8 @@
 import { z } from "zod";
 import { createLogger, type Logger } from "../logging/logger.js";
 import type { OAuthTokens } from "./token-store.js";
-import { loadTokens, lockTokens, saveTokens, isTokenExpired } from "./token-store.js";
-import { createTokenKeeper, renewTokens, type TokenKeeper } from "./token-keeper.js";
+import { isTokenExpired, openTokenFiles } from "./token-store.js";
+import { createTokenKeeper, type TokenKeeper } from "./token-keeper.js";
 import { TOKEN_TIMEOUT_MS } from "./token-lock.js";
 import { callbackPort, startCallbackServer } from "./callback-server.js";
 import {
@@ -19,6 +19,7 @@ import {
   WHOOP_REQUIRED_SCOPES,
 } from "../api/endpoints.js";
 import {
+  needsNewConsent,
   REQUEST_REJECTED,
   WhoopNetworkError,
   WhoopTokenError,
@@ -26,6 +27,7 @@ import {
 } from "../api/errors.js";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { subscribe } from "node:diagnostics_channel";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -109,11 +111,19 @@ export function buildAuthorizationUrl(
 // Token endpoint
 // ---------------------------------------------------------------------------
 
+/** Errors of requests that never left, since there was no connection to send them over. */
+const connectErrors = new WeakSet<object>();
+subscribe("undici:client:connectError", (message) => {
+  connectErrors.add((message as { error: Error }).error);
+});
+
 /**
  * Only `invalid_grant` says that the authorization is no longer good. Another
  * OAuth error is about the request, and a new sign-in would send the same one.
+ * A gateway timeout (504) says that WHOOP's own answer did not come back.
  */
 function failureOf(status: number, code: unknown): TokenFailure {
+  if (status === 504) return "unknown";
   if (status >= 500 || status === 429 || typeof code !== "string") return "unavailable";
   if (code === "invalid_grant") return "refused";
   return code === "temporarily_unavailable" || code === "server_error"
@@ -140,9 +150,12 @@ async function requestTokens(
       body: body.toString(),
       signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
-  } catch (error) {
-    // fetch throws on transport-level failures (DNS, TCP, TLS), distinct from auth failure.
-    throw new WhoopNetworkError(error);
+  } catch (error: unknown) {
+    if (connectErrors.has(Object(Object(error).cause))) throw new WhoopNetworkError(error);
+    throw new WhoopTokenError(
+      `${what} got no answer, so it is not known whether WHOOP has carried it out. A new authorization is needed.`,
+      "unknown"
+    );
   }
 
   // The parser's own message quotes the text, and this text may hold a token.
@@ -159,9 +172,10 @@ async function requestTokens(
   const tokens = tokenResponseSchema.safeParse(reply);
   if (!tokens.success) {
     const fields = [...new Set(tokens.error.issues.map((issue) => issue.path.join(".")))];
+    // WHOOP has carried it out all the same, and what was sent works only once.
     throw new WhoopTokenError(
       `${what} failed: WHOOP's reply holds no usable tokens (${fields.join(", ") || "not an object"})`,
-      "unavailable"
+      "unknown"
     );
   }
   return tokens.data;
@@ -288,7 +302,7 @@ export function openBrowser(url: string): void {
  *
  * - If valid (non-expired) tokens exist on disk → returns `access_token`
  * - If tokens exist but are expired → refreshes and returns new `access_token`
- * - If there are none, or WHOOP refuses them → starts full OAuth flow
+ * - If there are none, or they are of no more use → starts full OAuth flow
  *
  * Any other failure is thrown: a new consent does not end an outage, and on a
  * server nobody is there to give one.
@@ -297,12 +311,7 @@ export async function authenticate(
   config: OAuthConfig,
   {
     logger = createLogger({ level: "info", format: "pretty" }),
-    keeper = createTokenKeeper({
-      load: () => loadTokens(config.tokenDir),
-      save: (tokens) => saveTokens(tokens, config.tokenDir),
-      lock: (work) => lockTokens(work, config.tokenDir),
-      logger,
-    }),
+    keeper = createTokenKeeper(openTokenFiles(config.tokenDir), logger),
   }: SignInServices = {}
 ): Promise<string> {
   // Validate required credentials
@@ -328,14 +337,14 @@ export async function authenticate(
 
   logger.info("Cached tokens expired, attempting refresh...");
   try {
-    const tokens = await renewTokens(keeper, existing.access_token, async (refreshToken) =>
+    const tokens = await keeper.renew(existing.access_token, async (refreshToken) =>
       toOAuthTokens(await refreshAccessToken(refreshToken, config))
     );
     logger.info("Token refresh successful.");
     return tokens.access_token;
   } catch (error: unknown) {
-    if (!(error instanceof WhoopTokenError) || error.kind !== "refused") throw error;
-    logger.warn(`Starting a new authorization: ${error.message}`);
+    if (!needsNewConsent(error)) throw error;
+    logger.warn(`Starting a new authorization: ${(error as Error).message}`);
     return performOAuthFlow(config, keeper);
   }
 }
@@ -367,10 +376,9 @@ async function performOAuthFlow(config: OAuthConfig, keeper: TokenKeeper): Promi
   const { code } = await callbackHandle.result;
 
   // Exchange the code for tokens
-  const tokenResponse = await exchangeCodeForTokens(code, config, pkce.codeVerifier);
-  const tokens = toOAuthTokens(tokenResponse);
-  await keeper.keep(tokens);
-
+  const tokens = await keeper.signIn(async () =>
+    toOAuthTokens(await exchangeCodeForTokens(code, config, pkce.codeVerifier))
+  );
   return tokens.access_token;
 }
 

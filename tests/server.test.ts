@@ -743,7 +743,7 @@ describe("createWhoopServer (error handling)", () => {
 
       expect(result.isError).toBe(true);
       const content = result.content as Array<{ type: string; text: string }>;
-      expect(content[0].text).toContain("no longer accepts the saved sign-in");
+      expect(content[0].text).toContain("sign-in can no longer be used");
       // Whoever reads this may have the server on this computer or on a host.
       expect(content[0].text).toContain("setup --verify");
       expect(content[0].text).toMatch(/on a host.*restart the server.*log/);

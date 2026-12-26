@@ -21,8 +21,7 @@ vi.mock("../src/auth/oauth.js", () => ({
   toOAuthTokens: vi.fn(),
 }));
 vi.mock("../src/auth/token-store.js", () => ({
-  loadTokens: () => Promise.resolve(null),
-  saveTokens: vi.fn(),
+  openTokenFiles: () => ({ load: () => Promise.resolve(null) }),
 }));
 vi.mock("../src/api/client.js", () => ({ createWhoopClient: () => ({ get: seen.get }) }));
 vi.mock("../src/transport/http.js", () => ({ createHttpServer: seen.createHttpServer }));

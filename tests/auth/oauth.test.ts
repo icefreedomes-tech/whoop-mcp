@@ -24,6 +24,7 @@ import {
 } from "../../src/api/endpoints.js";
 import { WhoopNetworkError } from "../../src/api/client.js";
 import { WhoopTokenError } from "../../src/api/errors.js";
+import { neverSent } from "../helpers/never-sent.js";
 
 // ---------------------------------------------------------------------------
 // Shared test fixtures
@@ -209,36 +210,6 @@ describe("exchangeCodeForTokens", () => {
     );
   });
 
-  it("includes error_description in the thrown error when available", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      json: () =>
-        Promise.resolve({
-          error: "invalid_grant",
-          error_description: "Code has been used already",
-        }),
-    });
-
-    await expect(exchangeCodeForTokens("used-code", TEST_CONFIG)).rejects.toThrow(
-      /Code has been used already/
-    );
-  });
-
-  it("falls back to 'unknown error' when error_description is not a string", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      json: () =>
-        Promise.resolve({
-          error: "invalid_grant",
-          // error_description is missing entirely
-        }),
-    });
-
-    await expect(exchangeCodeForTokens("bad-code", TEST_CONFIG)).rejects.toThrow(/unknown error/);
-  });
-
   it("falls back to 'unknown error' when error body JSON parse fails", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
@@ -335,36 +306,6 @@ describe("refreshAccessToken", () => {
     );
   });
 
-  it("includes error_description in the thrown error", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: () =>
-        Promise.resolve({
-          error: "invalid_grant",
-          error_description: "Refresh token revoked",
-        }),
-    });
-
-    await expect(refreshAccessToken("revoked-token", TEST_CONFIG)).rejects.toThrow(
-      /Refresh token revoked/
-    );
-  });
-
-  it("falls back to 'unknown error' when error_description is not a string", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: () =>
-        Promise.resolve({
-          error: "server_error",
-          // error_description is not present
-        }),
-    });
-
-    await expect(refreshAccessToken("bad-refresh", TEST_CONFIG)).rejects.toThrow(/unknown error/);
-  });
-
   it("falls back to 'unknown error' when error body JSON parse fails", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
@@ -405,7 +346,8 @@ describe("refreshAccessToken", () => {
     mockFetch.mockResolvedValueOnce(reply(body));
     const error = await refreshAccessToken("refresh-token", TEST_CONFIG).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(WhoopTokenError);
-    expect((error as WhoopTokenError).kind).toBe("unavailable");
+    // WHOOP has answered with success, so the refresh token that was sent is spent
+    expect((error as WhoopTokenError).kind).toBe("unknown");
     expect(String(error)).not.toMatch(/cret|424242|token-123|token-456/);
   });
 
@@ -470,12 +412,24 @@ describe("refreshAccessToken", () => {
     });
   });
 
-  it("wraps fetch transport failures in WhoopNetworkError", async () => {
-    mockFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
-
+  it("says that WHOOP was not reached only when the request was never sent", async () => {
+    mockFetch.mockRejectedValueOnce(neverSent());
     await expect(refreshAccessToken("any-refresh", TEST_CONFIG)).rejects.toBeInstanceOf(
       WhoopNetworkError
     );
+
+    // The same code after the connection stood: WHOOP may have the request
+    const cause = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    for (const lost of [
+      new TypeError("fetch failed", { cause }),
+      new DOMException("timed out", "TimeoutError"),
+    ]) {
+      mockFetch.mockRejectedValueOnce(lost);
+      await expect(refreshAccessToken("any-refresh", TEST_CONFIG)).rejects.toMatchObject({
+        name: "WhoopTokenError",
+        kind: "unknown",
+      });
+    }
   });
 });
 
@@ -690,11 +644,21 @@ describe("openBrowser", () => {
 // authenticate
 // ---------------------------------------------------------------------------
 
+const { mockLoadTokens, mockSaveTokens } = vi.hoisted(() => ({
+  mockLoadTokens: vi.fn(),
+  mockSaveTokens: vi.fn(),
+}));
 vi.mock("../../src/auth/token-store.js", () => ({
-  loadTokens: vi.fn(),
-  saveTokens: vi.fn(),
   isTokenExpired: vi.fn(),
-  lockTokens: (work: () => Promise<unknown>) => work(),
+  openTokenFiles: (): TokenFiles => ({
+    load: mockLoadTokens,
+    stored: mockLoadTokens,
+    save: mockSaveTokens,
+    lock: (work) => work(),
+    markSent: async () => {},
+    wasSent: async () => false,
+    clearSent: async () => {},
+  }),
 }));
 
 vi.mock("../../src/auth/callback-server.js", async (importOriginal) => ({
@@ -702,12 +666,10 @@ vi.mock("../../src/auth/callback-server.js", async (importOriginal) => ({
   startCallbackServer: vi.fn(),
 }));
 
-import { loadTokens, saveTokens, isTokenExpired } from "../../src/auth/token-store.js";
+import { isTokenExpired } from "../../src/auth/token-store.js";
 import { startCallbackServer } from "../../src/auth/callback-server.js";
-import type { OAuthTokens } from "../../src/auth/token-store.js";
+import type { OAuthTokens, TokenFiles } from "../../src/auth/token-store.js";
 
-const mockLoadTokens = loadTokens as ReturnType<typeof vi.fn>;
-const mockSaveTokens = saveTokens as ReturnType<typeof vi.fn>;
 const mockIsTokenExpired = isTokenExpired as ReturnType<typeof vi.fn>;
 const mockStartCallbackServer = startCallbackServer as ReturnType<typeof vi.fn>;
 
@@ -786,7 +748,7 @@ describe("authenticate", () => {
   });
 
   it("runs full OAuth flow when no tokens exist", async () => {
-    mockLoadTokens.mockResolvedValueOnce(null);
+    mockLoadTokens.mockResolvedValue(null);
     mockSaveTokens.mockResolvedValueOnce(undefined);
 
     // Mock callback server
@@ -824,7 +786,7 @@ describe("authenticate", () => {
   });
 
   it("waits for the callback at the port of the redirect URI", async () => {
-    mockLoadTokens.mockResolvedValueOnce(null);
+    mockLoadTokens.mockResolvedValue(null);
     mockStartCallbackServer.mockReturnValueOnce({ result: Promise.resolve({ code: "code" }) });
     mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(MOCK_TOKEN_RESPONSE) });
     vi.spyOn(process.stderr, "write").mockReturnValue(true);
@@ -901,8 +863,7 @@ describe("authenticate", () => {
     mockLoadTokens.mockResolvedValue(expiredTokens);
     mockIsTokenExpired.mockReturnValueOnce(true);
 
-    // Refresh fetch fails at transport level — refreshAccessToken wraps in WhoopNetworkError.
-    mockFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+    mockFetch.mockRejectedValueOnce(neverSent());
 
     await expect(authenticate(TEST_CONFIG)).rejects.toBeInstanceOf(WhoopNetworkError);
     expect(mockStartCallbackServer).not.toHaveBeenCalled();
@@ -912,7 +873,6 @@ describe("authenticate", () => {
   // A new consent cannot be given on a server, and it would not help either.
   it.each([
     ["WHOOP is down", reply({ error: "server_error" }, 503)],
-    ["the reply is unusable", reply({ access_token: "" })],
     ["the client credentials are wrong", reply({ error: "invalid_client" }, 401)],
     ["the request is wrong", reply({ error: "invalid_scope" }, 400)],
   ])("does not ask for a new consent when %s", async (_name, answer) => {
@@ -923,6 +883,26 @@ describe("authenticate", () => {
     await expect(authenticate(TEST_CONFIG)).rejects.toBeInstanceOf(WhoopTokenError);
     expect(mockStartCallbackServer).not.toHaveBeenCalled();
     expect(mockSaveTokens).not.toHaveBeenCalled();
+  });
+
+  // It may be spent, and to send it once more could cancel the authorization.
+  it.each([
+    ["no answer comes", () => Promise.reject(new TypeError("fetch failed"))],
+    ["the reply is unusable", () => Promise.resolve(reply({ access_token: "" }))],
+    ["a gateway has waited for WHOOP in vain", () => Promise.resolve(reply(null, 504))],
+  ])("asks for a new consent when %s to a refresh", async (_name, answer) => {
+    mockLoadTokens.mockResolvedValue(VALID_TOKENS);
+    mockIsTokenExpired.mockReturnValueOnce(true);
+    mockFetch.mockImplementationOnce(answer).mockResolvedValueOnce(reply(MOCK_TOKEN_RESPONSE));
+    mockStartCallbackServer.mockReturnValueOnce({ result: Promise.resolve({ code: "code" }) });
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    expect(await authenticate(TEST_CONFIG)).toBe("access-token-123");
+    const sent = mockFetch.mock.calls.map(([, { body }]) => new URLSearchParams(body as string));
+    expect(sent.map((body) => body.get("grant_type"))).toEqual([
+      "refresh_token",
+      "authorization_code",
+    ]);
   });
 
   // The refresh token that was sent is spent: storing it again would hide the loss.

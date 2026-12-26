@@ -32,11 +32,13 @@ export class WhoopNetworkError extends Error {
  * Why WHOOP gave no tokens:
  * - `refused`: it rejects this authorization, only a new consent helps;
  * - `misconfigured`: it rejects the request, so the id, secret or a parameter is wrong;
- * - `unavailable`: neither is known, the same request may work later.
+ * - `unavailable`: neither is known, the same request may work later;
+ * - `unknown`: no answer tells whether it used the refresh token up, so that is not sent again;
+ * - `blocked`: nothing was sent, since this server could not secure its token files.
  */
-export type TokenFailure = "refused" | "misconfigured" | "unavailable";
+export type TokenFailure = "refused" | "misconfigured" | "unavailable" | "unknown" | "blocked";
 
-/** Error thrown when WHOOP's token endpoint answered without usable tokens */
+/** Error thrown when no usable tokens came from WHOOP's token endpoint */
 export class WhoopTokenError extends Error {
   public override readonly name = "WhoopTokenError";
 
@@ -48,12 +50,25 @@ export class WhoopTokenError extends Error {
   }
 }
 
+/** Tokens that could not be renewed because of the files here. The reason names no path. */
+export function blockedByFiles(reason: string): WhoopTokenError {
+  return new WhoopTokenError(
+    `${reason} Nothing was sent to WHOOP, so the authorization is kept.`,
+    "blocked"
+  );
+}
+
 /** Whether tokens could not be had now, but the authorization may be fine. */
-export function isWhoopOutage(error: unknown): boolean {
+export function mayWorkLater(error: unknown): boolean {
   return (
     error instanceof WhoopNetworkError ||
-    (error instanceof WhoopTokenError && error.kind === "unavailable")
+    (error instanceof WhoopTokenError && ["unavailable", "blocked"].includes(error.kind))
   );
+}
+
+/** Whether the stored refresh token is of no more use, so that only a new consent helps. */
+export function needsNewConsent(error: unknown): boolean {
+  return error instanceof WhoopTokenError && ["refused", "unknown"].includes(error.kind);
 }
 
 /**
@@ -63,23 +78,24 @@ export function isWhoopOutage(error: unknown): boolean {
 export const REQUEST_REJECTED =
   "WHOOP rejected the token request itself. Check WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET. If they are right, the refresh token may have been used before; then only a new authorization helps.";
 
+function adviceFor(cause: unknown): string {
+  const kind = cause instanceof WhoopTokenError ? cause.kind : undefined;
+  if (kind === "blocked") return (cause as WhoopTokenError).message;
+  if (kind === "misconfigured") return REQUEST_REJECTED;
+  return mayWorkLater(cause)
+    ? "WHOOP is not renewing access tokens right now. Try again in a few minutes; the authorization is kept."
+    : "Authentication error: Failed to refresh token. Re-authentication may be required.";
+}
+
 /** Error thrown when token refresh fails during automatic 401 recovery */
 export class WhoopAuthError extends Error {
   public override readonly name = "WhoopAuthError";
-  /** Whether WHOOP refused the authorization, as far as is known. */
+  /** Whether the authorization is of no more use, as far as is known. */
   public readonly needsConsent: boolean;
 
   constructor(cause: unknown) {
-    const outage = isWhoopOutage(cause);
-    const rejected = cause instanceof WhoopTokenError && cause.kind === "misconfigured";
-    super(
-      outage
-        ? "WHOOP is not renewing access tokens right now. Try again in a few minutes; the authorization is kept."
-        : rejected
-          ? REQUEST_REJECTED
-          : "Authentication error: Failed to refresh token. Re-authentication may be required.",
-      { cause }
-    );
-    this.needsConsent = !outage && !rejected;
+    super(adviceFor(cause), { cause });
+    const isRejected = cause instanceof WhoopTokenError && cause.kind === "misconfigured";
+    this.needsConsent = !mayWorkLater(cause) && !isRejected;
   }
 }

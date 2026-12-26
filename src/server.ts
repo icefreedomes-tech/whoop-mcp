@@ -159,7 +159,7 @@ interface ToolFailure {
 type ToolOutcome = { data: unknown } | { failure: ToolFailure };
 
 const SIGN_IN_AGAIN =
-  "WHOOP no longer accepts the saved sign-in, so its owner has to sign in again. If the server runs on their computer, run setup --verify there. If it runs on a host, restart the server and open the sign-in link that it writes to its log.";
+  "The saved WHOOP sign-in can no longer be used, so its owner has to sign in again. If the server runs on their computer, run setup --verify there. If it runs on a host, restart the server and open the sign-in link that it writes to its log.";
 
 function failureOf(error: unknown): ToolFailure {
   if (error instanceof WhoopApiError) {

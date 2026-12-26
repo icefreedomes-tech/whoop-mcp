@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WhoopNetworkError, WhoopTokenError } from "../src/api/errors.js";
+import type { TokenFiles } from "../src/auth/token-store.js";
 import { createConnectionStore } from "../src/transport/connections.js";
 
 // ---------------------------------------------------------------------------
@@ -35,10 +36,16 @@ const mockSaveTokens = vi.fn();
 const mockLockTokens = vi.fn();
 
 vi.mock("../src/auth/token-store.js", () => ({
-  loadTokens: (...args: unknown[]) => mockLoadTokens(...args),
-  saveTokens: (...args: unknown[]) => mockSaveTokens(...args),
   isTokenExpired: ({ expires_at }: { expires_at: number }) => expires_at <= Date.now(),
-  lockTokens: (work: () => Promise<unknown>) => mockLockTokens(work),
+  openTokenFiles: (): TokenFiles => ({
+    load: mockLoadTokens,
+    stored: mockLoadTokens,
+    save: mockSaveTokens,
+    lock: mockLockTokens,
+    markSent: async () => {},
+    wasSent: async () => false,
+    clearSent: async () => {},
+  }),
 }));
 
 const mockCreateWhoopClient = vi.fn();
@@ -256,7 +263,7 @@ describe("main() entry point", () => {
         expect.objectContaining({
           keeper: expect.objectContaining({
             load: expect.any(Function),
-            keep: expect.any(Function),
+            signIn: expect.any(Function),
           }),
         })
       );
@@ -282,6 +289,7 @@ describe("main() entry point", () => {
     it.each([
       new WhoopNetworkError(new TypeError("fetch failed")),
       new WhoopTokenError("Token refresh failed (503)", "unavailable"),
+      new WhoopTokenError("No tokens.lock can be made", "blocked"),
     ])("starts with the last known token after %s", async (outage) => {
       setupHappyPath();
       mockAuthenticate.mockRejectedValue(outage);
@@ -427,9 +435,14 @@ describe("main() entry point", () => {
         expires_at: 1_800_000_000_000,
         token_type: "Bearer",
       });
-      mockLoadTokens.mockResolvedValue(tokens("stored"));
+      let stored: unknown = tokens("stored");
+      mockLoadTokens.mockImplementation(async () => stored);
       mockToOAuthTokens.mockReturnValueOnce(tokens("second")).mockReturnValueOnce(tokens("third"));
-      mockSaveTokens.mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
+      mockSaveTokens
+        .mockRejectedValueOnce(new Error("disk full"))
+        .mockImplementation(async (newest: unknown) => {
+          stored = newest;
+        });
 
       const { main } = await importMain();
       await main();

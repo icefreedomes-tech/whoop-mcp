@@ -3,12 +3,16 @@
  *
  * Every client on a computer starts a server of its own, and all of them share
  * one token file. WHOOP takes a refresh token once: of two processes that send
- * the same one, the second is refused and would ask for a new sign-in.
+ * the same one, the second is refused and would ask for a new sign-in. Where no
+ * lock can be had there is therefore no renewal.
  */
 
 import { randomUUID } from "node:crypto";
-import { open, readFile, stat, unlink, type FileHandle } from "node:fs/promises";
+import { mkdir, open, readFile, stat, unlink, type FileHandle } from "node:fs/promises";
+import { hostname } from "node:os";
+import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { blockedByFiles, WhoopTokenError } from "../api/errors.js";
 import { reasonOf, writePrivateFile } from "./private-file.js";
 
 /**
@@ -17,37 +21,42 @@ import { reasonOf, writePrivateFile } from "./private-file.js";
  */
 export const TOKEN_TIMEOUT_MS = 60_000;
 
-/** A lock is held for one request and one write; an older one is of a process that died. */
-const ABANDONED_MS = TOKEN_TIMEOUT_MS + 15_000;
+/** A lock is held for one request and one write, so no work lasts longer than this. */
+const LONGEST_WORK_MS = TOKEN_TIMEOUT_MS + 15_000;
 
 const LOOK_AGAIN_MS = 100;
 
-/** Two may take an abandoned lock over at once. After this time it is clear whose it is. */
+/** Two may take a left lock over at once. After this time it is clear whose it is. */
 const TAKEOVER_MS = 1_000;
 
 /** How often to try where no file can be made. Windows refuses for a moment after a removal. */
 const MOST_FAILURES = 10;
 
-type Attempt = "taken" | "held" | "failed";
+/** The locks this process holds, as they stand in their files. */
+const held = new Set<string>();
 
-async function create(path: string, id: string): Promise<Attempt> {
+/** False when another holds it already. */
+async function create(path: string, lock: string): Promise<boolean> {
+  // Before the first sign-in on a computer there is no directory yet
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   let file: FileHandle;
   try {
     file = await open(path, "wx", 0o600);
   } catch (error: unknown) {
-    return reasonOf(error) === "EEXIST" ? "held" : "failed";
+    if (reasonOf(error) === "EEXIST") return false;
+    throw error;
   }
   try {
-    await file.writeFile(id).finally(() => file.close());
-    return "taken";
-  } catch {
+    await file.writeFile(lock).finally(() => file.close());
+    return true;
+  } catch (error: unknown) {
     // On a full disk the empty file stays, and everybody would wait for nobody
     await unlink(path).catch(() => {});
-    return "failed";
+    throw error;
   }
 }
 
-async function holderOf(path: string): Promise<string> {
+async function readLock(path: string): Promise<string> {
   return readFile(path, "utf-8").catch(() => "");
 }
 
@@ -58,42 +67,89 @@ async function ageOf(path: string): Promise<number> {
   );
 }
 
-async function takeOver(path: string, id: string): Promise<Attempt> {
+/** Whether its process still runs. That of another computer or container cannot be asked. */
+function holderOf(lock: string): "running" | "gone" | "unknown" {
+  let holder: { pid?: unknown; host?: unknown };
   try {
-    await writePrivateFile(path, id);
+    holder = Object(JSON.parse(lock)) as typeof holder;
   } catch {
-    return "failed";
+    return "unknown";
   }
-  await sleep(TAKEOVER_MS);
-  return (await holderOf(path)) === id ? "taken" : "held";
+  const { pid, host } = holder;
+  if (host !== hostname() || typeof pid !== "number" || pid <= 0) return "unknown";
+  if (pid === process.pid) return held.has(lock) ? "running" : "gone";
+  try {
+    process.kill(pid, 0);
+    return "running";
+  } catch (error: unknown) {
+    return reasonOf(error) === "ESRCH" ? "gone" : "running";
+  }
 }
 
-/** Waits for the lock. Where none can be had the work goes on all the same, as before. */
-async function acquire(path: string, id: string): Promise<void> {
-  // The wait counts for one holder: after a long one the next has only begun
-  let holder: string | undefined;
-  let since = 0;
-  for (let failures = 0; failures < MOST_FAILURES; ) {
-    let attempt = await create(path, id);
-    if (attempt === "held") {
-      const current = await holderOf(path);
-      if (current !== holder) [holder, since] = [current, performance.now()];
-      const held = Math.max(performance.now() - since, await ageOf(path));
-      if (held > ABANDONED_MS) attempt = await takeOver(path, id);
+async function takeOver(path: string, lock: string): Promise<boolean> {
+  await writePrivateFile(path, lock);
+  await sleep(TAKEOVER_MS);
+  return (await readLock(path)) === lock;
+}
+
+/** The lock that stands in the way, and since when it was seen here. */
+interface Sighting {
+  lock?: string;
+  since: number;
+}
+
+/**
+ * Takes a lock over that nobody holds any more. Age alone tells that only where
+ * the holder cannot be asked; a process that runs keeps its lock.
+ */
+async function takeOverIfLeft(path: string, lock: string, seen: Sighting): Promise<boolean> {
+  const current = await readLock(path);
+  // The wait counts for one lock: after a long one the next has only begun
+  if (current !== seen.lock) Object.assign(seen, { lock: current, since: performance.now() });
+  const waited = performance.now() - seen.since;
+  const holder = holderOf(current);
+  if (holder === "running") {
+    if (waited <= LONGEST_WORK_MS) return false;
+    const { pid } = JSON.parse(current) as { pid: number };
+    throw blockedByFiles(
+      `Process ${pid} holds tokens.lock in the data directory for longer than any renewal takes. ` +
+        "End it, or delete that file if it is no WHOOP server."
+    );
+  }
+  const left = holder === "gone" || Math.max(waited, await ageOf(path)) > LONGEST_WORK_MS;
+  return left && takeOver(path, lock);
+}
+
+/** @throws WhoopTokenError of the kind `blocked` when the lock cannot be had */
+async function acquire(path: string, lock: string): Promise<void> {
+  const seen: Sighting = { since: 0 };
+  for (let failures = 0; ; ) {
+    try {
+      if ((await create(path, lock)) || (await takeOverIfLeft(path, lock, seen))) return;
+    } catch (error: unknown) {
+      if (error instanceof WhoopTokenError) throw error;
+      if (++failures >= MOST_FAILURES)
+        throw blockedByFiles(
+          `No tokens.lock can be made in the data directory (${reasonOf(error)}).`
+        );
     }
-    if (attempt === "taken") return;
-    if (attempt === "failed") failures++;
     await sleep(LOOK_AGAIN_MS);
   }
 }
 
-/** Do the work while no other process does the same under this path. */
+/**
+ * Do the work while no other process does the same under this path.
+ *
+ * @throws WhoopTokenError of the kind `blocked`, before any work, when the lock cannot be had
+ */
 export async function withLock<T>(path: string, work: () => Promise<T>): Promise<T> {
-  const id = randomUUID();
-  await acquire(path, id);
+  const lock = JSON.stringify({ id: randomUUID(), pid: process.pid, host: hostname() });
+  held.add(lock);
   try {
+    await acquire(path, lock);
     return await work();
   } finally {
-    if ((await holderOf(path)) === id) await unlink(path).catch(() => {});
+    if ((await readLock(path)) === lock) await unlink(path).catch(() => {});
+    held.delete(lock);
   }
 }
