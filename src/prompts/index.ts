@@ -166,7 +166,7 @@ export function registerPrompts(server: McpServer): void {
     "health_check",
     {
       description:
-        "Quick health status check — uses cached resource data for an instant snapshot of current recovery, sleep, and strain.",
+        "Quick health status check: today's recovery, last night's sleep and the strain so far, in one call.",
     },
     () => {
       return {
@@ -177,10 +177,9 @@ export function registerPrompts(server: McpServer): void {
               type: "text" as const,
               text:
                 `Give me a quick health status check. ` +
-                `Use the following MCP resources for instant data (no tool calls needed for these):\n\n` +
-                `1. **resource: whoop://v2/user/recovery/latest** — Current recovery score, HRV, resting heart rate\n` +
-                `2. **resource: whoop://v2/user/sleep/latest** — Most recent sleep record\n` +
-                `3. **resource: whoop://v2/user/cycle/latest** — Current strain and cycle data\n\n` +
+                `Use **get_today**: it has the recovery, the sleep and the strain of today in one answer. ` +
+                `If recovery and sleep are null, last_recorded_night is an earlier night: ` +
+                `name its date and do not tell it as last night.\n\n` +
                 `Provide a brief status update:\n` +
                 `- Current recovery level (green/yellow/red) and what it means\n` +
                 `- Last night's sleep quality\n` +
