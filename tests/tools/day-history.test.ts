@@ -161,6 +161,41 @@ describe("the records of a day", () => {
     expect(outline(await history(world, { days: 2 }))[1]).toEqual(["2026-04-14", 64, 8.0731]);
   });
 
+  /** Yesterday's night in two parts: seven hours without a score, then a scored hour and a half. */
+  function brokenNight(state: "UNSCORABLE" | "PENDING_SCORE"): WhoopWorld {
+    const world = regularWorld();
+    const whole = world.sleeps[1]!;
+    const again = new Date(Date.parse(whole.end) - 1.5 * 3_600_000).toISOString();
+    const short = { ...structuredClone(whole), id: "short-part", start: again };
+    Object.assign(short.score!.stage_summary, {
+      total_light_sleep_time_milli: 45 * 60_000,
+      total_slow_wave_sleep_time_milli: 15 * 60_000,
+      total_rem_sleep_time_milli: 15 * 60_000,
+    });
+    world.sleeps.push(short);
+    Object.assign(whole, { end: again, score_state: state, score: null });
+    return world;
+  }
+
+  it("are of the longest sleep WHOOP could score, not of one it never will", async () => {
+    const [, yesterday] = daysInRange(await history(brokenNight("UNSCORABLE"), { days: 2 }));
+
+    expect(yesterday?.sleep?.id).toBe("short-part");
+    expect(yesterday?.values.asleep_hours).toBe(1.25);
+    expect(yesterday?.values.recovery_score).toBe(64);
+  });
+
+  it("wait for the longest sleep while WHOOP is still scoring it", async () => {
+    const loaded = await history(brokenNight("PENDING_SCORE"), { days: 2 });
+
+    // The short part would pass for the whole night, and the rest for sleep debt.
+    expect(daysInRange(loaded)[1]?.values.asleep_hours).toBeNull();
+    expect(evidence(loaded, "test-1").data_quality.sources.sleep).toMatchObject({
+      records_used: 1,
+      exclusions: { pending: 1 },
+    });
+  });
+
   it("do not include a recovery without its sleep when all sleeps were read", async () => {
     const world = regularWorld();
     // Recoveries are found by their sleep, so it has to exist somewhere: as a nap.
