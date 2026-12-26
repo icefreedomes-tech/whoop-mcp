@@ -13,6 +13,7 @@ const errorResult = message => ({isError:true,content:[{type:"text",text:message
 const KEY_MISSING = "The bridge has no valid BRIDGE_ENCRYPTION_KEY. Nothing was deleted. The owner of the Site has to set the key again.";
 const UNREADABLE = "The saved connection cannot be read: the encryption key of this bridge has changed, or the record is damaged. Nothing was deleted. The owner can put the former key back. Only if the owner explicitly asks for it, remove the record with forget_whoop_connection and connect again.";
 const NOT_OFFERED = "Your WHOOP MCP server does not offer this tool. In its aggregate privacy mode it has only summaries. Use one of the available_tools that whoop_connection_status names.";
+const REDUCED = " This server runs in its aggregate privacy mode: dates and values of single days are left out, and a figure that rests on too few measured days is null.";
 const FAILED = "WHOOP MCP reported an error while reading this data.";
 const FAILURES = new Map([
   ["invalid_dates","The dates were not accepted. Give them as YYYY-MM-DD, or a period such as \"last 7 days\", that does not start in the future."],
@@ -183,7 +184,10 @@ async function offeredTools(request,env) {
   try{
     const row=await env.DB.prepare("SELECT kind,ciphertext FROM oauth_connection WHERE owner=?").bind(owner).first();
     const {tools}=row?.kind==="connected"&&row.ciphertext?await decryptState(env,owner,row.ciphertext):{};
-    return Array.isArray(tools)?WHOOP_TOOLS.filter(t=>tools.includes(t.name)):WHOOP_TOOLS;
+    if(!Array.isArray(tools))return WHOOP_TOOLS;
+    const offered=WHOOP_TOOLS.filter(t=>tools.includes(t.name));
+    // Only the aggregate mode has no profile; the copied descriptions are those of the standard one
+    return tools.includes("get_profile")?offered:offered.map(t=>({...t,description:t.description+REDUCED}));
   }catch{return WHOOP_TOOLS;}
 }
 async function connectionAction(name,args,request,env) {
