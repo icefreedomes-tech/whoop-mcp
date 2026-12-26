@@ -9,6 +9,7 @@
 import { createServer, type Server } from "node:http";
 import { URL } from "node:url";
 import { WHOOP_REDIRECT_URI } from "../api/endpoints.js";
+import { oauthErrorName } from "../api/errors.js";
 import { parseCallbackTimeout, parsePort } from "../config.js";
 import { isLoopback } from "../transport/oauth-helpers.js";
 
@@ -134,7 +135,11 @@ const HTML_RESPONSE_HEADERS = {
 // Callback server
 // ---------------------------------------------------------------------------
 
-type CallbackAnswer = { result: CallbackResult } | { refusal: string } | { problem: string };
+/** `refusal` is WHOOP's own text and only for the browser that brought it; `error` names it. */
+type CallbackAnswer =
+  | { result: CallbackResult }
+  | { refusal: string; error: string }
+  | { problem: string };
 
 /**
  * What a request at the callback path says. Only an answer with the state of
@@ -150,7 +155,8 @@ function readCallback(params: URLSearchParams, expectedState: string): CallbackA
     };
   }
   const error = params.get("error");
-  if (error) return { refusal: params.get("error_description") ?? error };
+  if (error)
+    return { refusal: params.get("error_description") ?? error, error: oauthErrorName(error) };
   const code = params.get("code");
   if (!code) {
     return { problem: "Missing authorization code. The sign-in is still waiting for one." };
@@ -205,7 +211,7 @@ export function startCallbackServer(options: CallbackServerOptions): CallbackSer
       cleanup();
       if (settled) return;
       settled = true;
-      if (refused) reject(new Error(`OAuth error: ${answer.refusal}`));
+      if (refused) reject(new Error(`OAuth error: ${answer.error}`));
       else resolve(answer.result);
     });
 

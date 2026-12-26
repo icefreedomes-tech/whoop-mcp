@@ -38,6 +38,26 @@ export class WhoopNetworkError extends Error {
  */
 export type TokenFailure = "refused" | "misconfigured" | "unavailable" | "unknown" | "blocked";
 
+/**
+ * The words of OAuth for a refusal (RFC 6749). Only these are repeated:
+ * whatever else an answer says may quote tokens, dates or ids into a log.
+ */
+const OAUTH_ERRORS = new Set([
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  "access_denied",
+  "server_error",
+  "temporarily_unavailable",
+]);
+
+export function oauthErrorName(code: unknown): string {
+  return typeof code === "string" && OAUTH_ERRORS.has(code) ? code : "unknown error";
+}
+
 /** Error thrown when no usable tokens came from WHOOP's token endpoint */
 export class WhoopTokenError extends Error {
   public override readonly name = "WhoopTokenError";

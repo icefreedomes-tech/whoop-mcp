@@ -196,7 +196,9 @@ describe("startCallbackServer", () => {
         "error=access_denied&error_description=User+denied+access&state=right-state"
       );
       expect(response.status).toBe(400);
-      await expect(result).rejects.toThrow(/User denied access/);
+      // The browser shows WHOOP's own text; the error goes into a log and only names it
+      expect(await response.text()).toContain("User denied access");
+      await expect(result).rejects.toThrow(/^OAuth error: access_denied$/);
       await expect(ask("code=x&state=right-state")).rejects.toThrow();
     });
 
