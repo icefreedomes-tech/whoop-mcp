@@ -71,13 +71,14 @@ async function linesOfAStart(env: Record<string, string>): Promise<string[]> {
       if (/"transport":.*\n/.test(said)) resolve();
     });
   });
+  const untilStarted = said; // on Linux the end below adds "shutting down"
   if (server.exitCode === null) {
     const ended = new Promise((resolve) => server.once("exit", resolve));
     server.kill();
     await ended;
   }
   await rm(home, { recursive: true });
-  return said.trim().split("\n");
+  return untilStarted.trim().split("\n");
 }
 
 // Railway takes a plain line on stderr for an error, so five of them hid the real ones.
