@@ -493,6 +493,24 @@ describe("runSetup — non-interactive", () => {
     expect(output()).not.toMatch(/saved-token|saved-refresh/);
   });
 
+  it("does not call an existing config verified by a saved sign-in", async () => {
+    const { io, output } = makeIo();
+    const env = { WHOOP_CLIENT_ID: "existing-id", WHOOP_CLIENT_SECRET: "existing-secret" };
+    const config = JSON.stringify({ mcpServers: { whoop: { command: "node", args: [], env } } });
+    await runSetup(
+      { client: "claude-desktop", configPath: "/fake/config.json", verify: true },
+      {
+        io,
+        fs: makeFakeFs({ "/fake/config.json": config }).fs,
+        authenticate: async () => "saved-token",
+        fetchProfile: async () => ({}),
+        loadTokens: async () => savedTokens,
+      }
+    );
+    expect(output()).toContain("client ID and secret were not checked");
+    expect(output()).not.toContain("Existing config verified");
+  });
+
   it("--verify signs in at the redirect URI of the environment", async () => {
     vi.stubEnv("WHOOP_REDIRECT_URI", "http://localhost:4567/callback");
     const authenticate = vi.fn(async () => "token");
