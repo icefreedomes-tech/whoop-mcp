@@ -300,8 +300,11 @@ export function finishQuality(quality: SourceQuality, records: { updated_at: str
   quality.records_used = records.length;
   quality.source_updated_at =
     observedPeriod(records.map((record) => record.updated_at))?.end ?? null;
+  // Unlike single records, an answer that could not be read says nothing of any day.
+  const unread =
+    quality.status === "fetch_failed" || (quality.status === "invalid" && !quality.records_fetched);
   if (records.length) quality.status = "available";
-  else if (quality.status !== "fetch_failed" && quality.status !== "invalid") {
+  else if (!unread) {
     quality.status =
       quality.exclusions.pending || quality.exclusions.open_cycle
         ? "pending"
@@ -309,6 +312,8 @@ export function finishQuality(quality: SourceQuality, records: { updated_at: str
           ? "calibrating"
           : quality.exclusions.unscored
             ? "unscored"
-            : "missing";
+            : quality.exclusions.invalid
+              ? "invalid"
+              : "missing";
   }
 }

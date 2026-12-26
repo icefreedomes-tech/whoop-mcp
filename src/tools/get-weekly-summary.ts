@@ -144,7 +144,7 @@ function countMeasured(days: HistoryDay[]): WeeklySummary["measured_days"] {
   };
 }
 
-/** Whether every record was read, so that none means zero. */
+/** Whether every record of the week was read, so that none means zero. */
 function readWhole(quality: SourceQuality | undefined): boolean {
   return (
     quality !== undefined &&
@@ -185,7 +185,8 @@ export async function getWeeklySummary(
   );
   const days = daysInRange(history);
   const strains = pointsOf(days, "day_strain").map((point) => point.value);
-  const workoutsRead = readWhole(history.sources.workout);
+  const support = trendEvidence(history, "weekly-summary-3");
+  const workoutsRead = readWhole(support.data_quality.sources["workout"]);
 
   return {
     week_start: history.range.start,
@@ -203,6 +204,6 @@ export async function getWeeklySummary(
       max_daily_strain: strains.length ? Math.max(...strains) : null,
     },
     measured_days: countMeasured(days),
-    ...trendEvidence(history, "weekly-summary-3"),
+    ...support,
   };
 }

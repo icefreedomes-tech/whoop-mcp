@@ -283,3 +283,62 @@ describe("a broken record of any kind", () => {
     expect(await rowsOf(world, 3)).toEqual(intact);
   });
 });
+
+describe("what an answer says of broken records", () => {
+  it.each(EACH)("counts one only where its day is shown: %s", async (source, damage) => {
+    const world = regularWorld();
+    damage(world, 9);
+    const about = async (days: number): Promise<unknown[]> => {
+      const { data_quality, warnings } = await getDailyMetrics(createFakeWhoop(world), { days });
+      return [data_quality.sources[source]?.exclusions["invalid"], warnings];
+    };
+
+    expect(await about(3)).toEqual([undefined, undefined]);
+    expect(await about(14)).toEqual([
+      1,
+      [`${source}: 1 record did not match WHOOP's documented format and was left out.`],
+    ]);
+  });
+
+  const WEEK = { week_start: "2026-04-06" };
+
+  it.each<Damage>([
+    ["its strain", (record) => (scoreOf(record)["strain"] = 22)],
+    ["its end", (record) => (record["end"] = record["start"])],
+  ])("hides the workouts of a week only when one of them is broken: %s", async (_, damage) => {
+    const world = regularWorld();
+    const intact = await getWeeklySummary(createFakeWhoop(world), WEEK);
+    const [before, during] = [structuredClone(world), structuredClone(world)];
+    spoil(onDay(before.workouts, "2026-04-05"), damage);
+    spoil(onDay(during.workouts, "2026-04-08"), damage);
+
+    expect((await getWeeklySummary(createFakeWhoop(before), WEEK)).workouts).toEqual(
+      intact.workouts
+    );
+    expect((await getWeeklySummary(createFakeWhoop(during), WEEK)).workouts.count).toBeNull();
+  });
+
+  it("calls a week without workouts empty when the only one read is a broken one before it", async () => {
+    const world = regularWorld();
+    world.workouts = [onDay(world.workouts, "2026-04-05")];
+    world.workouts[0]!.score!.strain = 22;
+
+    const { workouts, data_quality } = await getWeeklySummary(createFakeWhoop(world), WEEK);
+
+    expect(workouts.count).toBe(0);
+    expect(data_quality.sources["workout"]).toMatchObject({ status: "missing", exclusions: {} });
+  });
+
+  it("calls a source invalid when the days shown have only broken records", async () => {
+    const world = regularWorld();
+    world.sleeps[0]!.score!.respiratory_rate = -1;
+
+    const { data_quality } = await getDailyMetrics(createFakeWhoop(world), { days: 1 });
+
+    expect(data_quality.sources["sleep"]).toMatchObject({
+      status: "invalid",
+      records_used: 0,
+      exclusions: { invalid: 1 },
+    });
+  });
+});

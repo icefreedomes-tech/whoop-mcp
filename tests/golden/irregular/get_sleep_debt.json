@@ -55,9 +55,6 @@
   "output_capped": false,
   "truncated": false,
   "summary": "Sum of observed nightly deficits, not outstanding debt. Social jetlag is a circular midpoint heuristic.",
-  "warnings": [
-    "cycle: 1 record did not match WHOOP's documented format and was left out."
-  ],
   "disclaimer": "Statistical observation from your data, not medical advice.",
   "data_quality": {
     "evaluated_at": "2026-04-15T13:00:00.000Z",
@@ -78,7 +75,6 @@
         "records_fetched": 9,
         "records_used": 6,
         "exclusions": {
-          "invalid": 1,
           "open_cycle": 1
         },
         "truncated": false

@@ -37,15 +37,18 @@ import {
   observedPeriod,
   unscoredReason,
   warningsOf,
+  whereaboutsOf,
   type AnalyticsSource,
   type DataQuality,
   type SourceQuality,
+  type Whereabouts,
 } from "./analytics-utils.js";
 import {
   byMainSleep,
   joinByCycle,
   keepCurrent,
   sightingsOf,
+  wasOpen,
   type CycleDay,
   type RecordSources,
   type Sighting,
@@ -109,6 +112,8 @@ export interface DayHistory {
   workouts: WorkoutRecord[];
   /** Quality of the collections that were asked for, everything read counted as used. */
   sources: Partial<Record<DaySource, SourceQuality>>;
+  /** Of each record that broke the format the day that lacks it, if that can be told. */
+  gaps: Partial<Record<DaySource, Array<string | undefined>>>;
 }
 
 export interface HistoryRequest {
@@ -240,6 +245,22 @@ function assessRead({ records, quality }: AnalyticsSource<{ updated_at: string }
   finishQuality(quality, usable);
 }
 
+/** The local days that lack a record of this source, one entry for each that broke the format. */
+function gapsIn(
+  name: DaySource,
+  { lost, records }: AnalyticsSource<object>,
+  days: HistoryDay[],
+  now: Date
+): Array<string | undefined> {
+  const dayOf = ({ cycleId, start, offset }: Whereabouts): string | undefined => {
+    if (name !== "workout") return days.find((day) => day.cycleId === cycleId)?.date;
+    if (!start) return undefined;
+    const own = days.find(({ cycle }) => cycle && wasOpen(cycle, start, now));
+    return own?.date ?? (offset && localDay(start, offset));
+  };
+  return [...lost, ...records.filter(isBroken).map(whereaboutsOf)].map(dayOf);
+}
+
 /**
  * Read the days a tool is asked about.
  *
@@ -303,6 +324,9 @@ export async function loadDayHistory(
     days,
     workouts: workout.records,
     sources: Object.fromEntries([...wanted].map((name) => [name, loaded[name].quality])),
+    gaps: Object.fromEntries(
+      [...wanted].map((name) => [name, gapsIn(name, loaded[name], days, now)])
+    ),
   };
 }
 
@@ -407,12 +431,24 @@ function tally(quality: SourceQuality | undefined, records: Array<Scored | undef
   if (!quality) return;
   const used: Scored[] = [];
   for (const record of records) {
-    // One that broke the format is counted already.
+    // One that broke the format is counted by its day, see countGaps.
     if (!record || isBroken(record)) continue;
     if (record.score_state === "SCORED" && record.score) used.push(record);
     else exclude(quality, unscoredReason(record));
   }
   finishQuality(quality, used);
+}
+
+/** Count as invalid only what the days on show lack, and what may belong to them. */
+function countGaps(
+  quality: SourceQuality | undefined,
+  gaps: Array<string | undefined> = [],
+  isShown: (date: string) => boolean
+): void {
+  if (!quality?.exclusions["invalid"]) return;
+  const elsewhere = gaps.filter((date) => date !== undefined && !isShown(date)).length;
+  quality.exclusions["invalid"] -= elsewhere;
+  if (!quality.exclusions["invalid"]) delete quality.exclusions["invalid"];
 }
 
 /**
@@ -427,6 +463,10 @@ function assessedSources(
   const sources = structuredClone(history.sources);
   const chosen = listed ?? daysInRange(history);
   const inRange = history.days.filter((day) => within(history.range, day.date));
+  const isShown = (date: string): boolean =>
+    within(history.range, date) || chosen.some((day) => day.date === date);
+  for (const name of Object.keys(sources) as DaySource[])
+    countGaps(sources[name], history.gaps[name], isShown);
   const open = listed ? [] : chosen.filter((day) => day.values.cycle_complete === false);
   if (sources.cycle && !listed) {
     exclude(sources.cycle, "second_cycle_same_day", inRange.length - chosen.length);
