@@ -126,6 +126,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_calendar` puts each cycle's strain on the day you woke up. It keyed cycles by the UTC date they started, so with a bedtime before midnight every day's strain sat one row early, beside the wrong sleep and recovery.
 - `get_trend` orders points by date before fitting. WHOOP returns collections newest first, so every slope ran backwards and a confident rise read as declining.
 - `get_trend` direction follows each metric's polarity: a rising resting heart rate or respiratory rate is declining, and strain and skin temperature read rising or falling.
+- `get_baselines` names the days it was asked for. It named the first and the last measured one, so in aggregate mode a short history gave away the date of a single measurement.
 
 ## [0.7.0] - 2026-09-10
 
