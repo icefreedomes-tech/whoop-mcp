@@ -194,6 +194,18 @@ describe("get_trend direction", () => {
   });
 });
 
+describe("get_trend confidence", () => {
+  // Whole numbers that fit a line to exactly 0.4 and 0.7; computed, a little more comes out.
+  it.each<[number[], Partial<NonNullable<TrendAnalysis["trend"]>>]>([
+    [[50, 45, 48, 45], { confidence: "low", direction: "stable" }],
+    [[50, 48, 50, 52, 55], { confidence: "medium" }],
+  ])("does not rise at the limit itself: %j", async (scores, expected) => {
+    const { trend: found } = await trend(withScores(scores), "recovery", scores.length);
+
+    expect(found).toMatchObject(expected);
+  });
+});
+
 describe("get_trend without enough data", () => {
   it.each([
     ["a new account", emptyWorld(), []],

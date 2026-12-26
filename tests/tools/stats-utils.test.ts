@@ -298,3 +298,26 @@ describe("a value exactly two deviations from the mean", () => {
       ]);
   });
 });
+
+describe("a fit exactly at the limit of confidence", () => {
+  // Whole numbers whose R\u00B2 is exactly two fifths; as a fraction it can be a little more.
+  it.each([[[50, 45, 48, 45]], [[50, 47, 50, 45]], [[50, 48, 46, 48]], [[50, 52, 50, 48]]])(
+    "is no trend: %j",
+    (values) => {
+      const { slope, r2 } = linearRegression(values);
+
+      expect(r2).toBeCloseTo(0.4, 12);
+      expect(trendDirection(slope, r2)).toBe("stable");
+    }
+  );
+
+  it("is one as soon as it is better", () => {
+    expect(trendDirection(1, 0.4001)).toBe("improving");
+    expect(trendDirection(-1, 0.4001)).toBe("declining");
+  });
+
+  it("counts a slope of exactly a thousandth, which is not near zero", () => {
+    expect(trendDirection(0.001, 0.9)).toBe("improving");
+    expect(trendDirection(0.000_999, 0.9)).toBe("stable");
+  });
+});

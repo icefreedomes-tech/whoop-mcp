@@ -21,7 +21,14 @@ import {
   type DaySource,
 } from "./day-history.js";
 import type { DayMetric } from "./day-values.js";
-import { detectAnomalies, mean, median, standardDeviation, trendDirection } from "./stats-utils.js";
+import {
+  detectAnomalies,
+  exceeds,
+  mean,
+  median,
+  standardDeviation,
+  trendDirection,
+} from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -121,8 +128,8 @@ function directionFor(
 }
 
 function confidenceFor(r2: number): Trend["confidence"] {
-  if (r2 > 0.7) return "high";
-  if (r2 > 0.4) return "medium";
+  if (exceeds(r2, 0.7)) return "high";
+  if (exceeds(r2, 0.4)) return "medium";
   return "low";
 }
 

@@ -48,6 +48,21 @@ export function circularStats(minutes: number[]): { mean: number | null; sd: num
 }
 
 // ---------------------------------------------------------------------------
+// Limits
+// ---------------------------------------------------------------------------
+
+/** Far more than decimals lose in a computation, far less than a difference anybody could mean. */
+const ROUNDING_ERROR = 1e-9;
+
+/**
+ * Whether a computed value lies beyond a limit. One that is exactly the limit
+ * does not, also when a rounding error puts it beyond.
+ */
+export function exceeds(value: number, limit: number): boolean {
+  return value > limit + ROUNDING_ERROR;
+}
+
+// ---------------------------------------------------------------------------
 // Basic statistics
 // ---------------------------------------------------------------------------
 
@@ -189,12 +204,8 @@ export interface Anomaly {
   deviation: number;
 }
 
-/** Far more than decimals lose in a sum, far less than a deviation anybody could mean. */
-const ROUNDING_ERROR = 1e-9;
-
 /**
- * Detect values more than `threshold` standard deviations from the mean. A
- * value exactly that far is none, also when a rounding error puts it beyond.
+ * Detect values more than `threshold` standard deviations from the mean.
  *
  * Returns empty array for constant values or single value (stddev=0).
  *
@@ -216,7 +227,7 @@ export function detectAnomalies(values: number[], threshold: number = 2): Anomal
   const anomalies: Anomaly[] = [];
   for (let i = 0; i < values.length; i++) {
     const deviation = Math.abs(values[i]! - avg) / stdDev;
-    if (deviation > threshold + ROUNDING_ERROR) {
+    if (exceeds(deviation, threshold)) {
       anomalies.push({ index: i, value: values[i]!, deviation });
     }
   }
@@ -242,12 +253,12 @@ export type TrendDirectionResult = "improving" | "declining" | "stable";
  */
 export function trendDirection(slope: number, r2: number): TrendDirectionResult {
   // Low confidence — no meaningful trend
-  if (r2 <= 0.4) {
+  if (!exceeds(r2, 0.4)) {
     return "stable";
   }
 
   // Near-zero slope — stable regardless of R²
-  if (Math.abs(slope) < 0.001) {
+  if (exceeds(0.001, Math.abs(slope))) {
     return "stable";
   }
 
