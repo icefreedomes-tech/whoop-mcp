@@ -6,9 +6,10 @@
  * typed errors for non-2xx status codes.
  */
 
-import { WHOOP_API_BASE_URL } from "./endpoints.js";
+import * as endpoints from "./endpoints.js";
 import { WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
 export { WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
+import { reasonOf } from "../auth/private-file.js";
 import type { Logger } from "../logging/logger.js";
 import { MemoryCache, DEFAULT_TTL_MS } from "../cache/memory-cache.js";
 
@@ -108,6 +109,22 @@ function parseRetryAfter(response: Response): number | null {
   return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
 }
 
+/** The words that WHOOP's paths are made of. Any other part of a path is an id. */
+const PATH_WORDS = new Set(
+  Object.entries(endpoints).flatMap(([name, path]) =>
+    name.startsWith("ENDPOINT_") ? path.split("/") : []
+  )
+);
+
+/** What was asked, for the log: without the dates and the ids, which tell of the person. */
+function endpointOf(path: string): string {
+  const [route = ""] = path.split("?");
+  return route
+    .split("/")
+    .map((part) => (PATH_WORDS.has(part) ? part : "{id}"))
+    .join("/");
+}
+
 /**
  * Build a deterministic cache key for a GET request.
  * Query parameters are sorted so that semantically identical paths collapse to
@@ -137,7 +154,7 @@ export function cacheKey(path: string): string {
  * 5xx responses once, and throws typed errors for non-2xx status codes.
  */
 export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
-  const baseUrl = options.baseUrl ?? WHOOP_API_BASE_URL;
+  const baseUrl = options.baseUrl ?? endpoints.WHOOP_API_BASE_URL;
   const logger = options.logger;
   const requestId = options.requestId;
   const cache = options.cache;
@@ -151,17 +168,17 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
   // first succeeds, and every refresh invalidates the access token before it.
   // All requests that hit 401 together therefore wait on one shared refresh.
   let refreshInFlight: Promise<string> | undefined;
-  function refreshOnce(refresh: () => Promise<string>, url: string): Promise<string> {
+  function refreshOnce(refresh: () => Promise<string>, endpoint: string): Promise<string> {
     refreshInFlight ??= refresh()
       .then((token) => {
         accessToken = token;
-        logger?.info("whoop token refreshed", logExtras({ url }));
+        logger?.info("whoop token refreshed", logExtras({ endpoint }));
         return token;
       })
       .catch((error: unknown) => {
         logger?.error(
           "whoop token refresh failed",
-          logExtras({ url, error: error instanceof Error ? error.message : String(error) })
+          logExtras({ endpoint, error: error instanceof Error ? error.message : String(error) })
         );
         throw error;
       })
@@ -171,10 +188,11 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
     return refreshInFlight;
   }
 
-  async function doFetch(url: string, accessToken: string): Promise<Response> {
+  async function doFetch(path: string, accessToken: string): Promise<Response> {
+    const endpoint = endpointOf(path);
     const startedAt = Date.now();
     try {
-      const res = await fetch(url, {
+      const res = await fetch(`${baseUrl}${path}`, {
         method: "GET",
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -184,7 +202,7 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
       });
       logger?.debug(
         "whoop api request",
-        logExtras({ url, status: res.status, durationMs: Date.now() - startedAt })
+        logExtras({ endpoint, status: res.status, durationMs: Date.now() - startedAt })
       );
       return res;
     } catch (error: unknown) {
@@ -196,16 +214,11 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
       const isTimeout =
         error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       if (isTimeout) {
-        logger?.error("whoop api timeout", logExtras({ url, durationMs, error: error.message }));
+        logger?.error("whoop api timeout", logExtras({ endpoint, durationMs }));
       } else {
-        logger?.error(
-          "whoop api network error",
-          logExtras({
-            url,
-            durationMs,
-            error: error instanceof Error ? error.message : String(error),
-          })
-        );
+        // The message of an error may quote the address
+        const reason = reasonOf(error instanceof Error ? (error.cause ?? error) : error);
+        logger?.error("whoop api network error", logExtras({ endpoint, durationMs, reason }));
       }
       throw new WhoopNetworkError(error);
     }
@@ -236,13 +249,13 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
   };
 
   async function doGet<T>(path: string): Promise<T> {
-    const url = `${baseUrl}${path}`;
+    const endpoint = endpointOf(path);
     let attempt = 0;
     let refreshed = false;
     let repeated = false;
     for (;;) {
       const currentToken = accessToken;
-      const response = await doFetch(url, currentToken);
+      const response = await doFetch(path, currentToken);
 
       if (response.ok) {
         try {
@@ -260,7 +273,7 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
         repeated = true;
         logger?.warn(
           "whoop api failed, reading once more",
-          logExtras({ url, status: response.status })
+          logExtras({ endpoint, status: response.status })
         );
         await delay(SERVER_ERROR_RETRY_MS);
         continue;
@@ -270,13 +283,13 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
       if (response.status === 429 && attempt < MAX_RETRIES) {
         const resetMs = parseWhoopRateReset(response);
         if (resetMs !== null && resetMs > MAX_RETRY_AFTER_MS) {
-          logger?.warn("whoop rate reset exceeds retry budget", logExtras({ url, resetMs }));
+          logger?.warn("whoop rate reset exceeds retry budget", logExtras({ endpoint, resetMs }));
           throw apiError;
         }
         const retryAfterMs = resetMs ?? parseRetryAfter(response);
         logger?.warn(
           "whoop api rate limited",
-          logExtras({ url, attempt, retryAfterMs: retryAfterMs ?? undefined })
+          logExtras({ endpoint, attempt, retryAfterMs: retryAfterMs ?? undefined })
         );
         await delay(retryAfterMs ?? BASE_RETRY_DELAY_MS * Math.pow(2, attempt));
         attempt++;
@@ -289,7 +302,7 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
         // A delayed 401 may belong to a token another request already replaced.
         if (accessToken === currentToken) {
           try {
-            await refreshOnce(options.onTokenRefresh, url);
+            await refreshOnce(options.onTokenRefresh, endpoint);
           } catch (refreshError: unknown) {
             throw new WhoopAuthError(refreshError);
           }

@@ -743,7 +743,10 @@ describe("createWhoopServer (error handling)", () => {
 
       expect(result.isError).toBe(true);
       const content = result.content as Array<{ type: string; text: string }>;
-      expect(content[0].text).toContain("authentication failed");
+      expect(content[0].text).toContain("no longer accepts the saved sign-in");
+      // Whoever reads this may have the server on this computer or on a host.
+      expect(content[0].text).toContain("setup --verify");
+      expect(content[0].text).toMatch(/on a host.*restart the server.*log/);
     } finally {
       await cleanup();
     }
@@ -826,7 +829,7 @@ describe("createWhoopServer (error handling)", () => {
 
   // A tool error reaches the user only as the model's paraphrase ("the API is
   // failing"), so the server must keep its own record of which tool failed and why.
-  it("logs a failed tool call with its tool name and message, but not a successful one", async () => {
+  it("logs a failed tool call with its tool name and reason, but not a successful one", async () => {
     const warn = vi.fn();
     const { server } = createWhoopServer(createMockClient(), { logger: { warn } });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -843,16 +846,35 @@ describe("createWhoopServer (error handling)", () => {
       });
 
       expect(warn).toHaveBeenCalledTimes(1);
-      // Keyed `error`, not `message`: Railway treats a JSON log's `message` as
-      // the line itself and drops it from the attributes.
+      // What was asked stays out of the log: the arguments are the person's own words.
       expect(warn).toHaveBeenCalledWith("tool call failed", {
         tool: "get_sleep_collection",
-        error: expect.stringContaining('Unrecognized date expression: "last night"'),
+        reason: "invalid_dates",
       });
     } finally {
       await mcpClient.close();
       await server.close();
     }
+  });
+
+  it.each<[string, Error, Record<string, unknown>]>([
+    ["a WHOOP error", new WhoopApiError(503, "Down", {}), { reason: "whoop_error", status: 503 }],
+    ["an outage", new WhoopNetworkError(new Error("x")), { reason: "whoop_unreachable" }],
+    ["a lost sign-in", new WhoopAuthError(new Error("x")), { reason: "whoop_authorization" }],
+    ["a bug", new TypeError("read 2026-03-01 of x"), { reason: "unexpected", error: "TypeError" }],
+  ])("logs %s by its kind", async (_what, error, expected) => {
+    const warn = vi.fn();
+    const failing = { get: vi.fn().mockRejectedValue(error) } as unknown as WhoopClient;
+    const { server } = createWhoopServer(failing, { logger: { warn } });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const mcpClient = new Client({ name: "log-test", version: "1.0.0" });
+    await Promise.all([mcpClient.connect(clientTransport), server.connect(serverTransport)]);
+
+    const result = await mcpClient.callTool({ name: "get_profile", arguments: {} });
+
+    expect(result.isError).toBe(true);
+    expect(warn.mock.calls).toEqual([["tool call failed", { tool: "get_profile", ...expected }]]);
+    await mcpClient.close();
   });
 
   // A bare "did not match the contract" made an upstream shape change impossible
@@ -888,7 +910,8 @@ describe("createWhoopServer (error handling)", () => {
       get: async <T>(): Promise<T> =>
         ({ records: [brokenWorkout("w-1"), brokenWorkout("w-2")], next_token: null }) as T,
     };
-    const { server } = createWhoopServer(brokenClient);
+    const warn = vi.fn();
+    const { server } = createWhoopServer(brokenClient, { logger: { warn } });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const mcpClient = new Client({ name: "contract-test", version: "1.0.0" });
     await Promise.all([mcpClient.connect(clientTransport), server.connect(serverTransport)]);
@@ -902,6 +925,11 @@ describe("createWhoopServer (error handling)", () => {
       expect(text).toContain("records.*.score.strain");
       expect(text).toContain("×2");
       expect(text).not.toContain("sentinel-value-9731");
+      expect(warn).toHaveBeenCalledWith("tool call failed", {
+        tool: "get_workout_collection",
+        reason: "contract",
+        fields: expect.stringMatching(/^records\.\*\.score\.strain: .*×2/),
+      });
     } finally {
       await mcpClient.close();
       await server.close();
