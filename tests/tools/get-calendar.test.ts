@@ -75,12 +75,10 @@ describe("get_calendar grid", () => {
     expect(dates(grid)).toEqual(["2026-04-13", "2026-04-14", "2026-04-15"]);
   });
 
-  it("is empty for a start in the future", async () => {
-    const grid = await calendar(regularWorld(), { start: "2026-05-01" });
-
-    expect(grid.period).toEqual({ start: "2026-05-01", end: "2026-05-01", days: 0 });
-    expect(grid.days).toEqual([]);
-    expect(grid.averages).toEqual({ recovery: null, sleep_hours: null, strain: null, steps: null });
+  it("refuses a start in the future instead of an empty answer", async () => {
+    await expect(calendar(regularWorld(), { start: "2026-05-01" })).rejects.toThrow(
+      "The period starts on 2026-05-01, which has not come yet."
+    );
   });
 
   it("ends on the local today, which can be a day ahead of UTC", async () => {

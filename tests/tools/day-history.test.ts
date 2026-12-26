@@ -175,6 +175,49 @@ describe("the records of a day", () => {
   });
 });
 
+describe("records from the future", () => {
+  const TOMORROW = "2026-04-16T06:00:00.000Z";
+
+  it("do not close a cycle before its end has come", async () => {
+    const world = regularWorld();
+    world.cycles[0]!.end = TOMORROW;
+
+    const days = daysInRange(await history(world, { days: 2 }));
+
+    expect(days[0]?.values.cycle_complete).toBe(false);
+    expect(pointsOf(days, "steps")).toEqual([{ date: "2026-04-14", value: 7288 }]);
+  });
+
+  it("are left out and counted, whichever collection they are in", async () => {
+    const world = regularWorld();
+    const [cycle, sleep, workout] = [world.cycles[0]!, world.sleeps[0]!, world.workouts[0]!];
+    const ahead = { start: "2026-04-15T12:00:00.000Z", end: TOMORROW };
+    world.cycles.push({ ...cycle, id: 7001, start: TOMORROW, end: null });
+    world.sleeps.push({ ...sleep, id: "ahead", cycle_id: 7001, ...ahead });
+    world.workouts.push({ ...workout, id: "ahead", ...ahead });
+    // The live API keeps such records to itself, so the request must not filter them here.
+    const client: WhoopClient = {
+      get: async <T>(path: string): Promise<T> => {
+        vi.setSystemTime(Date.parse(TOMORROW) + 60_000);
+        const wide = path.replace(/end=[^&]*/, `end=${encodeURIComponent("2026-04-17T00:00:00Z")}`);
+        return createFakeWhoop(world).get<T>(wide);
+      },
+    };
+
+    const loaded = await loadDayHistory(
+      client,
+      { rangeFor: (localNow) => lastDays(localNow, 2), sources: ALL },
+      GOLDEN_NOW
+    );
+    const expected = await history(regularWorld(), { days: 2 });
+
+    expect(outline(loaded)).toEqual(outline(expected));
+    expect(workoutsInRange(loaded)).toEqual(workoutsInRange(expected));
+    for (const source of ["cycle", "sleep", "workout"] as const)
+      expect(loaded.sources[source]?.exclusions, source).toEqual({ future: 1 });
+  });
+});
+
 describe("averages and trends", () => {
   it("leave out strain and steps of the open cycle, but not its sleep and recovery", async () => {
     const days = daysInRange(await history(regularWorld(), { days: 2 }));
@@ -294,6 +337,17 @@ describe("workouts", () => {
     expect(workoutsInRange(withoutCycles)).toHaveLength(1);
   });
 
+  it("come once, in the later version", async () => {
+    const world = regularWorld();
+    const latest = world.workouts[0]!;
+    const older = { ...latest, updated_at: latest.created_at, sport_name: "activity" };
+    world.workouts.splice(1, 0, older);
+
+    const workouts = workoutsInRange(await history(world, { days: 2 }));
+
+    expect(workouts.map((workout) => workout.sport_name)).toEqual([latest.sport_name]);
+  });
+
   it("after midnight still count for the day that is not over", async () => {
     const world = regularWorld();
     const late = structuredClone(world.workouts[0]!);
@@ -391,17 +445,27 @@ describe("missing data", () => {
 });
 
 describe("requests", () => {
-  it("are not made for days that have not come", async () => {
+  it("are not made for days that have not come: the answer says so", async () => {
     const get = vi.fn();
 
-    const loaded = await loadDayHistory(
-      { get },
-      { rangeFor: () => ({ start: "2026-05-01", end: "2026-05-07" }) },
-      GOLDEN_NOW
-    );
-
+    await expect(
+      loadDayHistory(
+        { get },
+        { rangeFor: () => ({ start: "2026-05-01", end: "2026-05-07" }) },
+        GOLDEN_NOW
+      )
+    ).rejects.toThrow("The period starts on 2026-05-01, which has not come yet.");
     expect(get).not.toHaveBeenCalled();
-    expect(loaded.days).toEqual([]);
+  });
+
+  it("know that tomorrow in UTC may be today where the person is", async () => {
+    const range = { start: "2026-04-16", end: "2026-04-16" };
+    const EVENING = new Date("2026-04-15T21:00:00.000Z");
+    const ask = (world: WhoopWorld): Promise<DayHistory> =>
+      loadDayHistory(createFakeWhoop(world), { rangeFor: () => range }, EVENING);
+
+    expect((await ask(farEastWorld())).today).toBe("2026-04-16");
+    await expect(ask(regularWorld())).rejects.toThrow("which has not come yet");
   });
 
   it("ask only for the collections a tool needs", async () => {

@@ -38,7 +38,13 @@ import {
   type DataQuality,
   type SourceQuality,
 } from "./analytics-utils.js";
-import { joinByCycle, type CycleDay, type WhoopRecords, type WorkoutRecord } from "./daily-rows.js";
+import {
+  joinByCycle,
+  keepCurrent,
+  type CycleDay,
+  type WhoopRecords,
+  type WorkoutRecord,
+} from "./daily-rows.js";
 import {
   completeSource,
   dayValues,
@@ -46,7 +52,7 @@ import {
   type DayMetric,
   type DayValues,
 } from "./day-values.js";
-import { resolveDateExpression } from "./date-utils.js";
+import { InvalidDateExpression, resolveDateExpression } from "./date-utils.js";
 import { linearRegression, mean, type LinearRegressionResult } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -111,10 +117,23 @@ export interface HistoryRequest {
   daysBefore?: number;
 }
 
+/**
+ * The days a request means where the clock shows `localNow`.
+ *
+ * @throws InvalidDateExpression when not even the first of them has come
+ */
+function rangeAt(rangeFor: RangeFor, localNow: Date): DayRange {
+  const range = rangeFor(localNow);
+  if (range.start > localNow.toISOString().slice(0, 10))
+    throw new InvalidDateExpression(`The period starts on ${range.start}, which has not come yet.`);
+  return range;
+}
+
 /** The widest span of UTC time the range can mean, whatever the local offset is. */
 function readingPeriod({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): DayRange {
+  // First where the day is latest: a day that has not come even there has come nowhere.
+  const aheadOfUtc = rangeAt(rangeFor, new Date(now.getTime() + 14 * HOUR_MS));
   const behindUtc = rangeFor(new Date(now.getTime() - 12 * HOUR_MS));
-  const aheadOfUtc = rangeFor(new Date(now.getTime() + 14 * HOUR_MS));
   const start = behindUtc.start < aheadOfUtc.start ? behindUtc.start : aheadOfUtc.start;
   const end = behindUtc.end > aheadOfUtc.end ? behindUtc.end : aheadOfUtc.end;
   // Two more days on either side: a night starts the evening before its day,
@@ -153,7 +172,8 @@ export function latestOffset({
  * Read the days a tool is asked about.
  *
  * @throws WHOOP's error when neither cycles nor sleeps can be read, since nothing
- *   else tells which day a value belongs to, or when the essential collection cannot.
+ *   else tells which day a value belongs to, or when the essential collection cannot;
+ *   InvalidDateExpression when the range begins after today.
  */
 export async function loadDayHistory(
   client: WhoopClient,
@@ -186,6 +206,7 @@ export async function loadDayHistory(
     sleep: completeSource(sleep.quality),
     workout: completeSource(workout.quality),
   };
+  keepCurrent(loaded, now);
   const records = {
     cycles: cycle.records,
     sleeps: sleep.records,
@@ -197,7 +218,7 @@ export async function loadDayHistory(
   return {
     now,
     today: localNow.toISOString().slice(0, 10),
-    range: request.rangeFor(localNow),
+    range: rangeAt(request.rangeFor, localNow),
     days: joinByCycle(records, now, complete.sleep).map((day) => ({
       ...day,
       values: dayValues(day, complete),
