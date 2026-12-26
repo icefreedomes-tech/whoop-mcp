@@ -286,3 +286,315 @@ describe("a version of which only a part is known", () => {
     expect(answers[0]).toEqual(await answersOf(withEarlier(world, "sleeps", 1, middle, true)));
   });
 });
+
+/** The world with these versions of one record, in this order. */
+function withVersions(
+  world: WhoopWorld,
+  collection: Collection,
+  index: number,
+  versions: Loose[]
+): WhoopWorld {
+  const all = structuredClone(world);
+  listOf(all, collection).splice(index, 1, ...structuredClone(versions));
+  return all;
+}
+
+/** The same versions in every order. */
+function ordersOf<T>(versions: T[]): T[][] {
+  if (versions.length < 2) return [versions];
+  return versions.flatMap((first, index) =>
+    ordersOf(versions.filter((_, other) => other !== index)).map((rest) => [first, ...rest])
+  );
+}
+
+/** Late enough that one hour of offset is another date. */
+const NEAR_MIDNIGHT = "2026-04-15T22:30:00.000Z";
+
+const hoursBefore = (record: Loose, hours: number): string =>
+  new Date(Date.parse(String(record["updated_at"])) - hours * HOUR).toISOString();
+
+describe("the latest version of a sleep that cannot be used", () => {
+  /** Two ways to lose it, of which only one leaves its times. */
+  const LOSSES: Array<[string, (record: Loose) => void]> = [
+    ["end", (record) => (record["end"] = record["start"])],
+    ["user", (record) => (record["user_id"] = "nobody")],
+  ];
+
+  describe.each(LOSSES)("by its %s", (_, lose) => {
+    it("still tells that it is of the daytime", async () => {
+      const world = regularWorld();
+      const night = listOf(world, "sleeps")[0]!;
+      const latest = { ...structuredClone(night), nap: true };
+      const earlier = anEarlier(night);
+      lose(latest);
+
+      for (const versions of ordersOf([earlier, latest])) {
+        const answers = await answersOf(withVersions(world, "sleeps", 0, versions));
+
+        expect(answers["today"]).toMatchObject({ recovery: null });
+        expect(answers["recovery"]).toMatchObject({ measured_days: 6 });
+        const alone = await answersOf(withVersions(world, "sleeps", 0, [latest]));
+        for (const tool of ["daily", "calendar"])
+          expect((answers[tool] as Loose)["days"]).toEqual((alone[tool] as Loose)["days"]);
+      }
+    });
+
+    it("still tells that it is a night", async () => {
+      const world = regularWorld();
+      const latest = structuredClone(listOf(world, "sleeps")[0]!);
+      const earlier = { ...anEarlier(latest), nap: true };
+      lose(latest);
+
+      for (const versions of ordersOf([earlier, latest])) {
+        const { today, daily } = await answersOf(withVersions(world, "sleeps", 0, versions));
+
+        expect(today).toMatchObject({ sleep: null, recovery: { score: 71 } });
+        expect((daily as { days: Loose[] }).days[0]).toMatchObject({
+          recovery_score: 71,
+          asleep_hours: null,
+          naps: null,
+        });
+      }
+    });
+
+    it("still tells its cycle", async () => {
+      const world = regularWorld();
+      const [newest, night] = listOf(world, "sleeps") as [Loose, Loose];
+      const latest = structuredClone(night);
+      const earlier = { ...anEarlier(night), cycle_id: newest["cycle_id"] };
+      lose(latest);
+
+      for (const versions of ordersOf([earlier, latest])) {
+        const { today, daily } = await answersOf(withVersions(world, "sleeps", 1, versions));
+
+        expect(today).toMatchObject({ recovery: { score: 71 } });
+        expect((daily as { days: Loose[] }).days[0]).toMatchObject({ naps: 0 });
+        expect((daily as { days: Loose[] }).days[1]).toMatchObject({ naps: null });
+      }
+    });
+
+    it("leaves to the one before what it does not tell itself", async () => {
+      const world = regularWorld();
+      const night = listOf(world, "sleeps")[0]!;
+      const oldest = { ...structuredClone(night), updated_at: hoursBefore(night, 2) };
+      const middle = { ...anEarlier(night), nap: true };
+      const latest = { ...structuredClone(night), nap: "yes" };
+      lose(middle);
+      lose(latest);
+
+      for (const versions of ordersOf([oldest, middle, latest])) {
+        const { today, recovery } = await answersOf(withVersions(world, "sleeps", 0, versions));
+
+        expect(today).toMatchObject({ recovery: null });
+        expect(recovery).toMatchObject({ measured_days: 6 });
+      }
+    });
+  });
+
+  it("tells more than another broken one that was written before it", async () => {
+    const world = regularWorld();
+    const night = listOf(world, "sleeps")[0]!;
+    const oldest = { ...structuredClone(night), updated_at: hoursBefore(night, 2) };
+    const middle = { ...anEarlier(night), user_id: "nobody", nap: true };
+    const latest = { ...structuredClone(night), user_id: "nobody" };
+
+    for (const versions of ordersOf([oldest, middle, latest])) {
+      const { recovery } = await answersOf(withVersions(world, "sleeps", 0, versions));
+      expect(recovery).toMatchObject({ measured_days: 7 });
+    }
+  });
+
+  it("gives its day by the local time that tells today, when two are written at once", async () => {
+    vi.setSystemTime(NEAR_MIDNIGHT);
+    const world = regularWorld();
+    const night = listOf(world, "sleeps")[0]!;
+    Object.assign(night, { start: "2026-04-15T14:30:00.000Z", end: NEAR_MIDNIGHT });
+    const lost = { ...structuredClone(night), user_id: "nobody" };
+    const elsewhere = { ...structuredClone(lost), timezone_offset: "+01:00" };
+    const withoutFigures = { ...structuredClone(night), score_state: "LOST" };
+
+    for (const twin of [lost, withoutFigures])
+      for (const versions of ordersOf([anEarlier(night), twin, elsewhere])) {
+        const { daily } = await answersOf(withVersions(world, "sleeps", 0, versions));
+        const { days, period } = daily as { days: Loose[]; period: Loose };
+
+        const own = days.find((day) => day["cycle_id"] === night["cycle_id"]);
+        expect(own?.["date"]).toBe(period["end"]);
+      }
+  });
+
+  it("gives its own times when they hold, else those of the one before", async () => {
+    const world = regularWorld();
+    const night = listOf(world, "sleeps")[1]!;
+    const dayEarlier = (time: unknown): string =>
+      new Date(Date.parse(String(time)) - 24 * HOUR).toISOString();
+    const latest: Loose = { ...structuredClone(night), user_id: "nobody" };
+    const earlier = {
+      ...anEarlier(night),
+      start: dayEarlier(night["start"]),
+      end: dayEarlier(night["end"]),
+    };
+    const cycle = night["cycle_id"];
+    const dateOf = async (versions: Loose[]): Promise<unknown> => {
+      const { daily } = await answersOf(withVersions(world, "sleeps", 1, versions));
+      return (daily as { days: Loose[] }).days.find((day) => day["cycle_id"] === cycle)?.["date"];
+    };
+
+    for (const versions of ordersOf([earlier, latest]))
+      expect(await dateOf(versions)).toBe("2026-04-14");
+    for (const versions of ordersOf([earlier, { ...latest, end: latest["start"] }]))
+      expect(await dateOf(versions)).toBe("2026-04-13");
+  });
+});
+
+it("a workout of which the latest version lost its start costs only the day the one before tells", async () => {
+  const world = regularWorld();
+  const latest = structuredClone(listOf(world, "workouts")[1]!);
+  const earlier = anEarlier(latest);
+  // A time that can be told, but not in the form that WHOOP documents.
+  latest["start"] = String(latest["start"]).replace("T", " ");
+
+  const told = await getDailyMetrics(createFakeWhoop(world), { days: 7 });
+  for (const versions of ordersOf([earlier, latest])) {
+    const both = createFakeWhoop(withVersions(world, "workouts", 1, versions));
+    const { days } = await getDailyMetrics(both, { days: 7 });
+
+    const unknown = days.filter((day) => day.workouts === null);
+    expect(unknown).toHaveLength(1);
+    expect(told.days.find((day) => day.date === unknown[0]!.date)?.workouts).toBeGreaterThan(0);
+  }
+});
+
+describe("records without an id that WHOOP could have given", () => {
+  /** Of each collection the field that tells its records apart, and values that break it. */
+  const IDS: Array<[Collection, string, unknown[]]> = [
+    ["cycles", "id", ["", "first", 1.5]],
+    ["sleeps", "id", ["", 0]],
+    ["recoveries", "cycle_id", ["", "first", 1.5]],
+    ["workouts", "id", ["", 0]],
+  ];
+
+  it.each(IDS)("are no versions of each other: %s", async (collection, field, broken) => {
+    const withIds = (id: unknown): WhoopWorld => {
+      const world = regularWorld();
+      for (const n of [0, 1]) listOf(world, collection)[n]![field] = id;
+      return world;
+    };
+    const expected = await answersOf(withIds(null));
+
+    for (const id of broken) expect(await answersOf(withIds(id)), String(id)).toEqual(expected);
+  });
+
+  it("do not count for the cycle that has this number", async () => {
+    const withId = (id: unknown): WhoopWorld => {
+      const world = regularWorld();
+      const sleep = listOf(world, "sleeps")[1]!;
+      Object.assign(sleep, { id, cycle_id: null });
+      return world;
+    };
+
+    const newest = listOf(regularWorld(), "cycles")[0]!["id"];
+    expect(await answersOf(withId(newest))).toEqual(await answersOf(withId(null)));
+  });
+});
+
+describe("versions written at the same time", () => {
+  it.each(DAMAGES)("tell today by the sound one: %s with a broken %s", async (...damage) => {
+    const [collection, , spoil] = damage;
+    vi.setSystemTime(NEAR_MIDNIGHT);
+    const world = regularWorld();
+    const sound = listOf(world, collection)[0]!;
+    const twin = { ...structuredClone(sound), timezone_offset: "+01:00" };
+    spoil(twin);
+
+    for (const versions of ordersOf([sound, twin]))
+      expect(await answersOf(withVersions(world, collection, 0, versions))).toEqual(
+        await answersOf(world)
+      );
+  });
+
+  /** Of each collection a figure, a value it could have and one it could not. */
+  const FIGURES: Array<[Collection, string, number, number]> = [
+    ["cycles", "strain", 12, 22],
+    ["sleeps", "respiratory_rate", 12, -1],
+    ["recoveries", "recovery_score", 12, 101],
+    ["workouts", "strain", 12, 22],
+  ];
+
+  /** Asked for by its cycle, as today does, WHOOP gives one recovery, and that one holds. */
+  function listedOnly(collection: Collection): (answers: Loose) => Loose {
+    return ({ today, ...others }) => (collection === "recoveries" ? others : { today, ...others });
+  }
+
+  it.each(FIGURES)(
+    "give no figure when both are sound and differ: %s",
+    async (collection, figure, value, broken) => {
+      for (const index of [0, 1]) {
+        const world = regularWorld();
+        const sound = listOf(world, collection)[index]!;
+        const twin = structuredClone(sound);
+        scoreOf(twin)[figure] = value;
+        const unusable = structuredClone(sound);
+        scoreOf(unusable)[figure] = broken;
+        const expected = await answersOf(withVersions(world, collection, index, [unusable]));
+        const compared = listedOnly(collection);
+
+        for (const versions of ordersOf([sound, twin, anEarlier(sound)]))
+          expect(
+            compared(await answersOf(withVersions(world, collection, index, versions)))
+          ).toEqual(compared(expected));
+      }
+    }
+  );
+
+  it("are one when they say the same, whatever the order of their fields", async () => {
+    for (const [collection] of FIGURES) {
+      const world = regularWorld();
+      const sound = listOf(world, collection)[1]!;
+      const twin = Object.fromEntries(Object.entries(sound).reverse());
+
+      for (const versions of ordersOf([sound, twin]))
+        expect(await answersOf(withVersions(world, collection, 1, versions))).toEqual(
+          await answersOf(world)
+        );
+    }
+  });
+
+  it("tell their place, though they differ, before a broken one does", async () => {
+    vi.setSystemTime(NEAR_MIDNIGHT);
+    for (const [collection, figure, value, broken] of FIGURES) {
+      const world = regularWorld();
+      const sound = listOf(world, collection)[0]!;
+      const twin = structuredClone(sound);
+      scoreOf(twin)[figure] = value;
+      const elsewhere = { ...structuredClone(sound), timezone_offset: "+01:00" };
+      scoreOf(elsewhere)[figure] = broken;
+      const without = await answersOf(withVersions(world, collection, 0, [sound, twin]));
+      const compared = listedOnly(collection);
+
+      for (const versions of ordersOf([sound, twin, elsewhere]))
+        expect(
+          compared(await answersOf(withVersions(world, collection, 0, versions))),
+          collection
+        ).toEqual(compared(without));
+    }
+  });
+
+  it("tell the same place in any order when none of them is sound", async () => {
+    vi.setSystemTime(NEAR_MIDNIGHT);
+    for (const [collection, figure, , broken] of FIGURES) {
+      const world = regularWorld();
+      const one = listOf(world, collection)[0]!;
+      scoreOf(one)[figure] = broken;
+      const other = { ...structuredClone(one), timezone_offset: "+01:00" };
+      const lost = { ...structuredClone(one), timezone_offset: "+03:00", user_id: "nobody" };
+
+      const [first, ...others] = await Promise.all(
+        ordersOf([one, other, lost]).map((versions) =>
+          answersOf(withVersions(world, collection, 0, versions))
+        )
+      );
+      for (const answers of others) expect(answers, collection).toEqual(first);
+    }
+  });
+});

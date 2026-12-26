@@ -26,6 +26,10 @@ const PARALLEL_READS = 4;
  */
 const MAX_SINGLE_READS = 12;
 
+/**
+ * Says nothing of when a sleep was written, so that two versions of it contradict
+ * each other. Neither is used then, and WHOOP is asked by id for the one that holds.
+ */
 const nightSchema = sleepRecordSchema.pick({ id: true, end: true });
 
 /** The time in which the sleeps behind these recoveries most likely lie. */

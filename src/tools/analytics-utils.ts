@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { offsetSchema, timestampSchema } from "../api/record-schemas.js";
+import { offsetSchema } from "../api/record-schemas.js";
 import type { Sleep } from "../api/types.js";
 import type { WhoopClient } from "../api/client.js";
 import { fetchAllPages, ABSOLUTE_MAX_RECORDS } from "../api/pagination.js";
@@ -148,79 +149,71 @@ export function withoutScore<T extends { score?: unknown }>(earlier: T): T {
   return { ...earlier, score: null, [BROKEN]: true };
 }
 
+/** The schema of a whole record, by which its fields can be judged one by one too. */
+export type RecordSchema<T> = z.ZodType<T> & { shape: Readonly<Record<string, z.ZodType>> };
+
+/** The time and place of a record. */
+export interface Interval {
+  start: string;
+  /** Missing while a cycle is open. */
+  end?: string | null;
+  timezone_offset: string;
+}
+
+/** Whether a record ends later than it starts, as far as it tells both. */
+function isPossible(record: object): boolean {
+  const { start, end } = record as Partial<Interval>;
+  return !start || !end || Date.parse(start) < Date.parse(end);
+}
+
 /**
  * The record without its measurements, when all the rest of it holds. A night of
  * unknown quality is still a night, and nothing shorter may take its place.
  */
-function withoutMeasurements<T>(
+function withoutMeasurements<T extends object>(
   record: unknown,
-  schema: z.ZodType<T>,
+  schema: RecordSchema<T>,
   blank: object
 ): T | undefined {
   for (const state of [{}, { score_state: "SCORED" }]) {
     const rest = schema.safeParse({ ...(record as object), ...blank, ...state });
-    if (rest.success) return { ...rest.data, [BROKEN]: true };
+    if (rest.success && isPossible(rest.data)) return { ...rest.data, [BROKEN]: true };
   }
   return undefined;
 }
 
-const known = <T>(schema: z.ZodType<T>): z.ZodType<T | undefined> =>
-  schema.optional().catch(undefined);
-const whereaboutsSchema = z
-  .object({
-    id: known(z.union([z.number().int(), z.string()])),
-    cycle_id: known(z.number().int()),
-    updated_at: known(timestampSchema),
-    nap: known(z.boolean()),
-    start: known(timestampSchema),
-    timezone_offset: known(offsetSchema),
-  })
-  .partial()
-  .catch({});
-
-/** What a record that cannot be used still says of itself and of the day that lacks it. */
+/** What a record still says of itself and of its day when it cannot be used. */
 export interface Whereabouts {
   /** Its own id, which a recovery does not have. */
-  id?: number | string | undefined;
-  cycleId?: number | undefined;
+  id?: number | string;
+  cycle_id?: number;
   /** When this version of it was written. */
-  updated_at?: string | undefined;
-  start?: string | undefined;
-  offset?: string | undefined;
+  updated_at?: string;
   /** Whether it is a sleep of the daytime. */
-  nap?: boolean | undefined;
+  nap?: boolean;
+  start?: string;
+  timezone_offset?: string;
+  /** Its time and place, only when all of it holds. */
+  interval?: Interval;
 }
 
-export function whereaboutsOf(record: unknown): Whereabouts {
-  const { id, cycle_id, updated_at, nap, start, timezone_offset } = whereaboutsSchema.parse(record);
+const WHEREABOUTS = ["id", "cycle_id", "updated_at", "nap", "start", "timezone_offset"];
+
+/** Each field counts only when it holds by the schema of this kind of record. */
+function whereaboutsOf(record: unknown, { shape }: RecordSchema<unknown>): Whereabouts {
+  const fields = Object(record) as Record<string, unknown>;
+  const holds = (name: string): boolean => shape[name]?.safeParse(fields[name]).success ?? false;
+  const { start, end, timezone_offset } = fields;
+  const interval = { start, end, timezone_offset } as Interval;
+  const told = WHEREABOUTS.filter(holds).map((name) => [name, fields[name]]);
   return {
-    id,
-    // Only a cycle has a number for its own id.
-    cycleId: cycle_id ?? (typeof id === "number" ? id : undefined),
-    updated_at,
-    start,
-    offset: timezone_offset,
-    nap,
+    ...(Object.fromEntries(told) as Whereabouts),
+    ...(Object.keys(interval).every(holds) && isPossible(interval) && { interval }),
   };
 }
 
-/** When and where WHOOP made a record, which holds also when a measurement of the record does not. */
-const placeSchema = z.object({
-  id: z.union([z.number(), z.string()]),
-  updated_at: timestampSchema,
-  start: timestampSchema,
-  end: timestampSchema.nullish(),
-  timezone_offset: offsetSchema,
-});
-
-export type Place = z.infer<typeof placeSchema>;
-
-function placesOf(records: unknown[]): Place[] {
-  return records.flatMap((record) => {
-    const place = placeSchema.safeParse(record);
-    return place.success ? [place.data] : [];
-  });
-}
+/** One version of a record, known by its time and place. */
+export type Place = Interval & { id: number | string; updated_at: string };
 
 export interface AnalyticsSource<T> {
   /** Those that hold, and of some collections the broken ones too (see isBroken). */
@@ -244,24 +237,65 @@ function unreadable(status: "fetch_failed" | "invalid", error?: unknown): Analyt
   return { ...nothingRead({ status }), lost: [{}], error };
 }
 
+/** The records in an order that does not depend on the one in which WHOOP lists them. */
+function inFixedOrder(records: unknown[]): unknown[] {
+  return records
+    .map((record) => ({ record, text: JSON.stringify(record) }))
+    .sort((left, right) => (left.text < right.text ? -1 : Number(left.text > right.text)))
+    .map(({ record }) => record);
+}
+
+/** A record as it was read, with what of it holds. */
+interface ReadRecord<T> {
+  raw: unknown;
+  at: Whereabouts;
+  /** Only when all of it holds. */
+  whole: T | undefined;
+}
+
+/** Versions of a record written at the same time that differ: nothing tells which one holds. */
+function contradictory<T>(versions: Array<ReadRecord<T>>): Set<ReadRecord<T>> {
+  const sameTime = Map.groupBy(
+    versions.filter(({ whole }) => whole),
+    ({ at }) => `${at.id ?? at.cycle_id} ${Date.parse(at.updated_at ?? "")}`
+  );
+  const differ = ([first, ...others]: Array<ReadRecord<T>>): boolean =>
+    others.some(({ whole }) => !isDeepStrictEqual(whole, first?.whole));
+  return new Set([...sameTime.values()].filter(differ).flat());
+}
+
 /** Tell the records that can be used from the others, of which only the lost ones count here. */
-function sortRecords<T>(
+function sortRecords<T extends object>(
   read: unknown[],
-  schema: z.ZodType<T>,
+  schema: RecordSchema<T>,
   quality: SourceQuality,
   blank?: object
 ): AnalyticsSource<T> {
-  const records: T[] = [];
-  const lost: Whereabouts[] = [];
-  for (const record of read) {
-    const whole = schema.safeParse(record);
-    const kept = whole.success ? whole.data : blank && withoutMeasurements(record, schema, blank);
-    if (kept) records.push(kept);
-    else lost.push(whereaboutsOf(record));
-  }
+  const versions = inFixedOrder(read).map((raw) => {
+    const { data } = schema.safeParse(raw);
+    return {
+      raw,
+      at: whereaboutsOf(raw, schema),
+      whole: data && isPossible(data) ? data : undefined,
+    };
+  });
+  const doubtful = contradictory(versions);
+  // Of those written at the same time the first one counts, so the most usable ones come first.
+  const judged = versions
+    .map((version) => {
+      const sound = doubtful.has(version) ? undefined : version.whole;
+      const kept = sound ?? (blank && withoutMeasurements(version.raw, schema, blank));
+      return { at: version.at, kept, faults: Number(!version.whole) + Number(!kept) };
+    })
+    .sort((left, right) => left.faults - right.faults);
+  const records = judged.flatMap(({ kept }) => kept ?? []);
+  const lost = judged.flatMap(({ at, kept }) => (kept ? [] : at));
+  const places = judged.flatMap(({ at: { id, updated_at, interval } }) =>
+    id !== undefined && updated_at && interval ? [{ id, updated_at, ...interval }] : []
+  );
   exclude(quality, "invalid", lost.length);
   if (!records.length && read.length) quality.status = "invalid";
-  return { records, lost, places: placesOf(read), quality };
+  return { records, lost, places, quality };
 }
 
 /**
@@ -270,11 +304,11 @@ function sortRecords<T>(
  * @param blank - The measurements as they are without a value, to keep a record that
  *   breaks the format in nothing else
  */
-export async function loadAnalyticsSource<T>(
+export async function loadAnalyticsSource<T extends object>(
   client: WhoopClient,
   endpoint: string,
   period: { start: string; end: string },
-  schema: z.ZodType<T>,
+  schema: RecordSchema<T>,
   blank?: object
 ): Promise<AnalyticsSource<T>> {
   const query = new URLSearchParams({ ...period, limit: "25" });
@@ -301,11 +335,11 @@ export async function loadAnalyticsSource<T>(
 const PAGE_SIZE = 25;
 
 /** The newest page of a collection, from the cache that the resources share. See loadAnalyticsSource. */
-export async function loadNewestPage<T>(
+export async function loadNewestPage<T extends object>(
   client: WhoopClient,
   endpoint: string,
   ttlMs: number,
-  schema: z.ZodType<T>,
+  schema: RecordSchema<T>,
   blank?: object
 ): Promise<AnalyticsSource<T>> {
   try {

@@ -7,7 +7,6 @@
  * than the range is read and the exact days are chosen afterwards.
  */
 
-import type { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
 import {
   ENDPOINT_CYCLE,
@@ -38,9 +37,9 @@ import {
   observedPeriod,
   unscoredReason,
   warningsOf,
-  whereaboutsOf,
   type AnalyticsSource,
   type DataQuality,
+  type RecordSchema,
   type SourceQuality,
   type Whereabouts,
 } from "./analytics-utils.js";
@@ -186,11 +185,11 @@ export async function loadNewestPages(
   client: WhoopClient,
   known: ReadonlySet<DaySource> = new Set()
 ): Promise<Pick<RecordSources, "cycle" | "sleep" | "workout">> {
-  const load = async <T>(
+  const load = async <T extends object>(
     name: DaySource,
     endpoint: string,
     ttlMs: number,
-    schema: z.ZodType<T>,
+    schema: RecordSchema<T>,
     blank?: object
   ): Promise<AnalyticsSource<T>> =>
     known.has(name) ? nothingRead() : loadNewestPage(client, endpoint, ttlMs, schema, blank);
@@ -259,13 +258,15 @@ function gapsIn(
   days: HistoryDay[],
   now: Date
 ): Array<string | undefined> {
-  const dayOf = ({ cycleId, start, offset }: Whereabouts): string | undefined => {
+  const dayOf = (record: Whereabouts): string | undefined => {
+    const { start, timezone_offset: offset } = record;
+    const cycleId = name === "cycle" ? record.id : record.cycle_id;
     if (name !== "workout") return days.find((day) => day.cycleId === cycleId)?.date;
     if (!start) return undefined;
     const own = days.find(({ cycle }) => cycle && wasOpen(cycle, start, now));
     return own?.date ?? (offset && localDay(start, offset));
   };
-  return [...lost, ...records.filter(isBroken).map(whereaboutsOf)].map(dayOf);
+  return [...lost, ...records.filter(isBroken)].map(dayOf);
 }
 
 /**
@@ -283,18 +284,18 @@ export async function loadDayHistory(
   const { period, local } = planReading(request, now);
   const wanted = new Set<DaySource>(["cycle", "sleep", ...(request.sources ?? [])]);
   const readUpToNow = period.end === now.toISOString() ? wanted : undefined;
-  const read = async <T>(
+  const read = async <T extends object>(
     endpoint: string,
-    schema: z.ZodType<T>,
+    schema: RecordSchema<T>,
     blank?: object
   ): Promise<AnalyticsSource<T>> =>
     period.start < period.end
       ? loadAnalyticsSource(client, endpoint, period, schema, blank)
       : nothingRead();
-  const load = async <T>(
+  const load = async <T extends object>(
     name: DaySource,
     endpoint: string,
-    schema: z.ZodType<T>,
+    schema: RecordSchema<T>,
     blank?: object
   ): Promise<AnalyticsSource<T>> =>
     wanted.has(name) ? read(endpoint, schema, blank) : nothingRead();

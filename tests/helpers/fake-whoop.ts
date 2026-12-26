@@ -107,7 +107,10 @@ function answer(world: WhoopWorld, path: string, now: Date): unknown {
     throw new WhoopApiError(500, "Internal Server Error", null);
 
   const sleepOf = (recovery: Recovery): Span =>
-    found(world.sleeps.find((sleep) => sleep.id === recovery.sleep_id));
+    found(
+      world.sleeps.find((sleep) => sleep.id === recovery.sleep_id) ??
+        world.cycles.find((cycle) => cycle.id === recovery.cycle_id)
+    );
   const itself = (record: Span): Span => record;
 
   switch (url.pathname) {

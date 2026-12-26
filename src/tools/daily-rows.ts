@@ -24,7 +24,6 @@ import {
   isBroken,
   localDay,
   nothingRead,
-  whereaboutsOf,
   withoutScore,
   type AnalyticsSource,
   type Place,
@@ -121,19 +120,23 @@ export function isCurrentCycle(cycle: { start: string; end?: string | null }, no
   return cycle.end == null && age >= 0 && age <= 2 * DAY_MS;
 }
 
+type Version = { updated_at: string };
+
+/** Whether one version was written after another, or after none. */
+function isLater(version: Version, other: Version | undefined): boolean {
+  return !other || Date.parse(version.updated_at) > Date.parse(other.updated_at);
+}
+
 /**
  * Each record once, in its latest version: WHOOP can serve two while it is
- * rescoring. Of two written at the same time a broken one does not count.
+ * rescoring. Of those written at the same time the first one counts, and every
+ * source lists the most usable one first.
  */
-function latestVersions<T extends { updated_at: string }, K>(
-  records: T[],
-  keyOf: (record: T) => K
-): Map<K, T> {
+function latestVersions<T extends Version, K>(records: T[], keyOf: (record: T) => K): Map<K, T> {
   const latest = new Map<K, T>();
   for (const record of records) {
-    const known = latest.get(keyOf(record));
-    const later = known ? Date.parse(record.updated_at) - Date.parse(known.updated_at) : 1;
-    if (later > 0 || (later === 0 && known && isBroken(known))) latest.set(keyOf(record), record);
+    const key = keyOf(record);
+    if (isLater(record, latest.get(key))) latest.set(key, record);
   }
   return latest;
 }
@@ -159,108 +162,93 @@ function isWritten(timestamp: string, now: Date): boolean {
   return Date.parse(timestamp) <= now.getTime() + CLOCK_DIFFERENCE_MS;
 }
 
-type Version = { updated_at: string };
-type Key = number | string;
+type KeyOf = (record: Whereabouts) => number | string | undefined;
 
-/** Whether one version was written after another, or after none. */
-function isLater(version: Version, other: Version | undefined): boolean {
-  return !other || Date.parse(version.updated_at) > Date.parse(other.updated_at);
+/** The sleep as an earlier version has it, but for what a later one without usable figures tells. */
+function correctedBy(later: Whereabouts, earlier: SleepRecord): SleepRecord {
+  const { start, end, timezone_offset } = later.interval ?? earlier;
+  return withoutScore({
+    ...earlier,
+    cycle_id: later.cycle_id ?? earlier.cycle_id,
+    nap: later.nap ?? earlier.nap,
+    start,
+    end: end ?? earlier.end,
+    timezone_offset,
+  });
 }
 
 /**
  * Compare the versions that cannot be used with the others, by the rules of
- * keepPast. One that is the latest takes the place of the earlier ones, whose
- * figures no longer hold. One that has a later version is no loss.
+ * keepPast. One that has a later version is no loss. One that is the latest
+ * takes the place of the earlier ones: their figures no longer hold, and they
+ * tell only what it does not tell itself.
  *
- * @param lostKeyOf - What keyOf tells, of a record that cannot be used
- * @param standIn - What the version before a lost one still tells of the record, by default nothing
+ * @param correct - Keeps an earlier version, without its figures, for what it still tells
  */
-function weighLost<T extends Version>(
+function weighLost<T extends Version & Whereabouts>(
   source: AnalyticsSource<T>,
   now: Date,
-  keyOf: (record: T) => Key,
-  lostKeyOf: (record: Whereabouts) => Key | undefined,
-  standIn?: (earlier: T) => T
+  keyOf: KeyOf,
+  correct?: (later: Whereabouts, earlier: T) => T
 ): void {
-  const { records, lost, quality } = source;
-  const isComparable = (record: Whereabouts): record is Whereabouts & Version =>
-    record.updated_at !== undefined && lostKeyOf(record) !== undefined;
+  const { records, quality } = source;
   const isPresent = ({ updated_at }: Whereabouts): boolean =>
     !updated_at || isWritten(updated_at, now);
-
-  const written = lost.filter(isPresent);
-  const losses = latestVersions(written.filter(isComparable), lostKeyOf);
+  const isComparable = (record: Whereabouts): record is Whereabouts & Version =>
+    !!record.updated_at && keyOf(record) !== undefined;
+  const written = source.lost.filter(isPresent);
   const known = latestVersions(records.filter(isPresent), keyOf);
-  const kept = records.filter((record) => {
-    const loss = losses.get(keyOf(record));
-    return !loss || !isLater(loss, record);
-  });
-  for (const [key, record] of known) {
-    const loss = losses.get(key);
-    if (!loss) continue;
-    if (!isLater(loss, record)) losses.delete(key);
-    else if (standIn && losses.delete(key)) kept.push(standIn(record));
+  const replaced = new Set<unknown>();
+  const lost = written.filter((record) => !isComparable(record));
+  const corrected: T[] = [];
+
+  for (const [key, versions] of Map.groupBy(written.filter(isComparable), keyOf)) {
+    const earlier = known.get(key);
+    // Oldest first; of those written at the same time the first one counts, so it comes last.
+    const later = versions
+      .filter((version) => isLater(version, earlier))
+      .reverse()
+      .sort((left, right) => Date.parse(left.updated_at) - Date.parse(right.updated_at));
+    if (!later.length) continue;
+    replaced.add(key);
+    if (earlier && correct)
+      corrected.push(later.reduce<T>((record, version) => correct(version, record), earlier));
+    else lost.push(Object.assign({}, earlier, ...later));
   }
 
-  source.records = kept;
-  source.lost = [...written.filter((record) => !isComparable(record)), ...losses.values()];
-  exclude(quality, "future", lost.length - written.length);
-  discount(quality, "invalid", lost.length - source.lost.length);
-  if (!kept.length && records.length) quality.status = "invalid";
-}
-
-/** Leave out intervals that end no later than they start, as records that broke the format. */
-function dropImpossible<T extends { start: string; end?: string | null }>({
-  records,
-  lost,
-  quality,
-}: AnalyticsSource<T>): T[] {
-  const isPossible = ({ start, end }: T): boolean => !end || Date.parse(start) < Date.parse(end);
-  const possible = records.filter(isPossible);
-  lost.push(...records.filter((record) => !isPossible(record)).map(whereaboutsOf));
-  exclude(quality, "invalid", records.length - possible.length);
-  if (!possible.length && records.length) quality.status = "invalid";
-  return possible;
+  source.records = [
+    ...records.filter((record) => !isPresent(record) || !replaced.has(keyOf(record))),
+    ...corrected,
+  ];
+  exclude(quality, "future", source.lost.length - written.length);
+  discount(quality, "invalid", source.lost.length - lost.length);
+  source.lost = lost;
+  if (!source.records.length && records.length) quality.status = "invalid";
 }
 
 /**
  * Reduce what was read to what holds now: each record once, in its latest
- * version, nothing from the future and no interval that cannot be. A cycle
- * whose end is still to come is an open one. Every tool starts from here, so
- * none counts a record another leaves out.
+ * version and nothing from the future. A cycle whose end is still to come is an
+ * open one. Every tool starts from here, so none counts a record another leaves out.
  */
 export function keepCurrent(sources: RecordSources, now: Date): void {
   const { cycle, sleep, recovery, workout } = sources;
   const past = (timestamp: string): boolean => Date.parse(timestamp) <= now.getTime();
   const isOver = (record: { end: string }): boolean => past(record.end);
-  cycle.records = dropImpossible(cycle);
-  sleep.records = dropImpossible(sleep);
-  workout.records = dropImpossible(workout);
-  const idOf = <K>({ id }: { id: K }): K => id;
-  const lostIdOf = ({ id }: Whereabouts): Key | undefined => id;
-  weighLost(cycle, now, idOf, lostIdOf);
+  const byId: KeyOf = ({ id }) => id;
+  const byCycle: KeyOf = ({ cycle_id }) => cycle_id;
+  weighLost(cycle, now, byId);
   // A night whose figures are lost is still a night, and no shorter rest may pass for it.
-  weighLost(sleep, now, idOf, lostIdOf, withoutScore);
-  weighLost(workout, now, idOf, lostIdOf);
-  weighLost(
-    recovery,
-    now,
-    ({ cycle_id }) => cycle_id,
-    ({ cycleId }) => cycleId
+  weighLost(sleep, now, byId, correctedBy);
+  weighLost(workout, now, byId);
+  weighLost(recovery, now, byCycle);
+  cycle.records = keepPast(cycle, now, byId, ({ start }) => past(start)).map((record) =>
+    record.end && !past(record.end) ? { ...record, end: null } : record
   );
-  cycle.records = keepPast(
-    cycle,
-    now,
-    ({ id }) => id,
-    ({ start }) => past(start)
-  ).map((record) => (record.end && !past(record.end) ? { ...record, end: null } : record));
-  sleep.records = keepPast(sleep, now, ({ id }) => id, isOver);
-  workout.records = keepPast(workout, now, ({ id }) => id, isOver);
-  recovery.records = keepPast(
-    recovery,
-    now,
-    ({ cycle_id }) => cycle_id,
-    ({ created_at }) => isWritten(created_at, now)
+  sleep.records = keepPast(sleep, now, byId, isOver);
+  workout.records = keepPast(workout, now, byId, isOver);
+  recovery.records = keepPast(recovery, now, byCycle, ({ created_at }) =>
+    isWritten(created_at, now)
   );
 }
 
@@ -279,11 +267,9 @@ export function sightingsOf(
   now: Date,
   momentOf: (place: Place) => string | null | undefined
 ): Sighting[] {
-  const source = { ...nothingRead(), records: places };
-  const possible = { ...source, records: dropImpossible(source) };
   const timeOf = (place: Place): number => Date.parse(momentOf(place) ?? "");
   return keepPast(
-    possible,
+    { ...nothingRead(), records: places },
     now,
     ({ id }) => id,
     (place) => timeOf(place) <= now.getTime()
@@ -350,7 +336,7 @@ export function joinByCycle(sources: RecordSources, now: Date): CycleDay[] {
     const candidate = recoveries.get(cycleId);
     const sleepsKnown =
       !own.some(isBroken) &&
-      noneMissing(sources.sleep, (lost) => (lost.cycleId ?? cycleId) === cycleId);
+      noneMissing(sources.sleep, (lost) => (lost.cycle_id ?? cycleId) === cycleId);
     const linked =
       candidate &&
       (main.length

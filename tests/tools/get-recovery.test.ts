@@ -213,6 +213,25 @@ describe("order of a page of recoveries", () => {
     expect(times).toEqual(newestFirst(times));
   });
 
+  it("goes by the latest version of a night, wherever the earlier one is listed", async () => {
+    const world = regularWorld();
+    const night = world.sleeps.find((sleep) => sleep.id === world.recoveries[2]!.sleep_id)!;
+    const earlier = {
+      ...structuredClone(night),
+      end: "2026-04-15T12:00:00.000Z",
+      updated_at: "2026-04-01T08:00:00.000Z",
+    };
+    const expected = await getRecoveryCollection(createFakeWhoop(world), { limit: 6 });
+
+    for (const sleeps of [
+      [earlier, ...world.sleeps],
+      [...world.sleeps, earlier],
+    ]) {
+      const client = createFakeWhoop({ ...world, sleeps });
+      expect(await getRecoveryCollection(client, { limit: 6 })).toEqual(expected);
+    }
+  });
+
   it("asks by id for a night that was synced long after it was slept", async () => {
     const world = regularWorld();
     const late = world.recoveries.slice(0, 3);
