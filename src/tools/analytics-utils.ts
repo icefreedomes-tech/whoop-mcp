@@ -2,7 +2,7 @@ import { z } from "zod";
 import { offsetSchema } from "../api/record-schemas.js";
 import type { Sleep } from "../api/types.js";
 import type { WhoopClient, WhoopGetOptions } from "../api/client.js";
-import { fetchAllPages, ABSOLUTE_MAX_RECORDS } from "../api/pagination.js";
+import { fetchAllPages, ABSOLUTE_MAX_RECORDS, pageReader } from "../api/pagination.js";
 import {
   sortRecords,
   type RecordSchema,
@@ -179,12 +179,6 @@ function unreadable(status: "fetch_failed" | "invalid", error?: unknown): Analyt
 
 const PAGE_SIZE = 25;
 
-const pageSchema = z.object({
-  records: z.array(z.unknown()),
-  // WHOOP sends null on the last page, contrary to its docs' omitted field.
-  next_token: z.string().max(4096).nullish(),
-});
-
 /** How to read a collection: from where, and what of its records can be used. */
 interface Reading<T> {
   path: string;
@@ -204,10 +198,7 @@ async function readSource<T extends object>(
   client: WhoopClient,
   { path, schema, remainder, options, isEnough }: Reading<T>
 ): Promise<AnalyticsSource<T>> {
-  const validated: WhoopClient = {
-    get: async <Result>(page: string): Promise<Result> =>
-      pageSchema.parse(await client.get<unknown>(page, options)) as Result,
-  };
+  const validated = pageReader(client, options);
   const judge = (read: unknown[], truncated: boolean): AnalyticsSource<T> => {
     const sorted = sortRecords(read, schema, remainder);
     const quality = sourceQuality(read.length, truncated);

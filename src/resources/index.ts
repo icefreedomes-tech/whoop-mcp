@@ -14,6 +14,14 @@
  */
 
 import type { WhoopClient } from "../api/client.js";
+import type { z } from "zod";
+import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY, ENDPOINT_SLEEP } from "../api/endpoints.js";
+import { fetchAllPages, pageReader } from "../api/pagination.js";
+import {
+  cycleRecordSchema,
+  recoveryRecordSchema,
+  sleepRecordSchema,
+} from "../api/record-schemas.js";
 import type { Logger } from "../logging/logger.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -43,6 +51,28 @@ export interface ResourceDefinition {
   fetch: (client: WhoopClient) => Promise<unknown>;
 }
 
+/** A single record per page preserves the provider's recovery order across signed IDs. */
+function latest(
+  endpoint: string,
+  ttlMs: number,
+  schema: z.ZodType,
+  name: string
+): ResourceDefinition["fetch"] {
+  const valid = (record: unknown): boolean => schema.safeParse(record).success;
+  return async (client) => {
+    const reader = pageReader(client, { cache: true, ttlMs });
+    const { records, truncated } = await fetchAllPages<unknown>(reader, `${endpoint}?limit=1`, {
+      isEnough: (page) => page.some(valid),
+      interPageDelayMs: 0,
+    });
+    const first = records.find(valid);
+    if (first) return first;
+    if (truncated || records.length)
+      throw new Error("No usable latest record was found in the pages read.");
+    return { message: `No ${name} data available.` };
+  };
+}
+
 export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
   {
     uri: "whoop://v2/user/recovery/latest",
@@ -50,16 +80,7 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
     description: "Most recent recovery score including HRV, resting heart rate, and SpO2.",
     mimeType: "application/json",
     ttlMs: DYNAMIC_TTL_MS,
-    fetch: async (client) => {
-      const result = await client.get<{ records: unknown[] }>("/v2/recovery?limit=1", {
-        cache: true,
-        ttlMs: DYNAMIC_TTL_MS,
-      });
-      if (result.records.length === 0) {
-        return { message: "No recovery data available." };
-      }
-      return result.records[0];
-    },
+    fetch: latest(ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, recoveryRecordSchema, "recovery"),
   },
   {
     uri: "whoop://v2/user/sleep/latest",
@@ -67,16 +88,7 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
     description: "Most recent sleep record including stages, duration, and performance.",
     mimeType: "application/json",
     ttlMs: DYNAMIC_TTL_MS,
-    fetch: async (client) => {
-      const result = await client.get<{ records: unknown[] }>("/v2/activity/sleep?limit=1", {
-        cache: true,
-        ttlMs: DYNAMIC_TTL_MS,
-      });
-      if (result.records.length === 0) {
-        return { message: "No sleep data available." };
-      }
-      return result.records[0];
-    },
+    fetch: latest(ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema, "sleep"),
   },
   {
     uri: "whoop://v2/user/cycle/latest",
@@ -84,16 +96,7 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
     description: "Most recent physiological cycle including strain and calorie data.",
     mimeType: "application/json",
     ttlMs: CYCLE_TTL_MS,
-    fetch: async (client) => {
-      const result = await client.get<{ records: unknown[] }>("/v2/cycle?limit=1", {
-        cache: true,
-        ttlMs: CYCLE_TTL_MS,
-      });
-      if (result.records.length === 0) {
-        return { message: "No cycle data available." };
-      }
-      return result.records[0];
-    },
+    fetch: latest(ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema, "cycle"),
   },
   {
     uri: "whoop://v2/user/profile",
@@ -118,7 +121,7 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
  * stateless and registers read handlers only.
  */
 export function registerResources(
-  server: McpServer,
+  server: Pick<McpServer, "registerResource">,
   client: WhoopClient,
   logger?: Pick<Logger, "warn">
 ): void {

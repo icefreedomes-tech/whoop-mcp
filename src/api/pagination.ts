@@ -11,12 +11,27 @@
  */
 
 import { canonicalJson } from "./canonical-json.js";
-import type { WhoopClient } from "./client.js";
+import type { WhoopClient, WhoopGetOptions } from "./client.js";
+import { z } from "zod";
 import type { PaginatedResponse } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
+
+const pageSchema = z.object({
+  records: z.array(z.unknown()),
+  // WHOOP sends null on the last page, contrary to its docs' omitted field.
+  next_token: z.string().max(4096).nullish(),
+});
+
+/** Keep the same page contract and cache settings on every cursor hop. */
+export function pageReader(client: WhoopClient, options?: WhoopGetOptions): WhoopClient {
+  return {
+    get: async <Result>(page: string): Promise<Result> =>
+      pageSchema.parse(await client.get<unknown>(page, options)) as Result,
+  };
+}
 
 /** Absolute maximum records — cannot be overridden by caller */
 export const ABSOLUTE_MAX_RECORDS = 500;
