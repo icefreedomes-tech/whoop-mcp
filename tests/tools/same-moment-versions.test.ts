@@ -124,8 +124,9 @@ describe("versions written at the same time", () => {
     expect(daily).toEqual((await answersOf(world))["daily"]);
   });
 
-  it("are of one moment however that moment is written", async () => {
-    for (const [collection, figure, value] of FIGURES) {
+  it.each(FIGURES)(
+    "are of one moment however that moment is written: %s",
+    async (collection, figure, value) => {
       const world = regularWorld();
       const sound = listOf(world, collection)[1]!;
       const twin = structuredClone(sound);
@@ -139,7 +140,7 @@ describe("versions written at the same time", () => {
         collection
       ).toEqual(await answersOf(withVersions(world, collection, 1, [sound, twin])));
     }
-  });
+  );
 
   it("tell today by the earliest of the ends on which they differ", async () => {
     vi.setSystemTime("2026-04-15T22:30:00.000Z");
@@ -167,9 +168,10 @@ describe("versions written at the same time", () => {
       expect(await dayWith(versions)).toBe("2026-04-15");
   });
 
-  it("tell their place, though they differ, before a broken one does", async () => {
-    vi.setSystemTime(NEAR_MIDNIGHT);
-    for (const [collection, figure, value, broken] of FIGURES) {
+  it.each(FIGURES)(
+    "tell their place, though they differ, before a broken one does: %s",
+    async (collection, figure, value, broken) => {
+      vi.setSystemTime(NEAR_MIDNIGHT);
       const world = regularWorld();
       const sound = listOf(world, collection)[0]!;
       const twin = structuredClone(sound);
@@ -185,11 +187,12 @@ describe("versions written at the same time", () => {
           collection
         ).toEqual(compared(without));
     }
-  });
+  );
 
-  it("tell the same place in any order when none of them is sound", async () => {
-    vi.setSystemTime(NEAR_MIDNIGHT);
-    for (const [collection, figure, , broken] of FIGURES) {
+  it.each(FIGURES)(
+    "tell the same place in any order when none of them is sound: %s",
+    async (collection, figure, _, broken) => {
+      vi.setSystemTime(NEAR_MIDNIGHT);
       const world = regularWorld();
       const one = listOf(world, collection)[0]!;
       scoreOf(one)[figure] = broken;
@@ -203,7 +206,7 @@ describe("versions written at the same time", () => {
       );
       for (const answers of others) expect(answers, collection).toEqual(first);
     }
-  });
+  );
 
   it("tell their place by the one that only lacks its figures", async () => {
     vi.setSystemTime(NEAR_MIDNIGHT);
