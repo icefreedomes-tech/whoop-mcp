@@ -128,6 +128,15 @@ function wakeDay(sleep: SleepRecord): string | undefined {
   );
 }
 
+/** Even a retained night can have no agreed wake day. */
+export function needsRecoveryDate(sleep: RecordSources["sleep"]): boolean {
+  return (
+    sleep.quality.truncated ||
+    sleep.lost.length > 0 ||
+    sleep.records.some((night) => !night.nap && wakeDay(night) === undefined)
+  );
+}
+
 /**
  * Local day a cycle covers when its sleep is unknown. A cycle starts at
  * bedtime, so twelve hours later usually falls in the day you woke up. A

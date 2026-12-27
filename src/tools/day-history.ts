@@ -53,6 +53,7 @@ import {
   CYCLE_REMAINDER,
   joinByCycle,
   keepCurrent,
+  needsRecoveryDate,
   sightingsOf,
   SLEEP_REMAINDER,
   wasOpen,
@@ -122,6 +123,8 @@ export interface DayHistory {
   workouts: WorkoutRecord[];
   /** Quality of the collections that were asked for, everything read counted as used. */
   sources: Partial<Record<DaySource, SourceQuality>>;
+  /** Incomplete sources read only to establish dates, outside the measured period. */
+  dateIssues?: Record<string, SourceQuality>;
   /** Of each record that broke the format the day that lacks it, if that can be told. */
   gaps: Partial<Record<DaySource, Array<string | undefined>>>;
 }
@@ -260,6 +263,23 @@ async function offsetSince(
   return latestOffset([...read, await readNewest()], now);
 }
 
+/** A normal early stop on a newest page is complete for the local clock. */
+function clockIssues(
+  pages: Pick<RecordSources, "cycle" | "sleep" | "workout">,
+  loaded: RecordSources,
+  wanted: Set<DaySource>
+): Record<string, SourceQuality> {
+  const issues: Record<string, SourceQuality> = {};
+  for (const name of ["cycle", "sleep", "workout"] as const) {
+    const source = pages[name];
+    const { quality } = source;
+    if (!source.error && reachesBack(source)) continue;
+    if (wanted.has(name) && loaded[name].error) continue;
+    issues[wanted.has(name) ? `date_${name}` : name] = quality;
+  }
+  return issues;
+}
+
 /** Judge all that was read. Broken records were kept for their time and place, not as used. */
 function assessRead({ records, quality }: AnalyticsSource<{ updated_at: string }>): void {
   const usable = records.filter((record) => !isBroken(record));
@@ -335,12 +355,19 @@ export async function loadDayHistory(
 
   keepCurrent(loaded, now);
   // A cycle whose sleep is unknown is dated by its recovery, whether or not the tool shows any.
-  if ((sleep.quality.truncated || sleep.lost.length) && !wanted.has("recovery")) {
+  if (!wanted.has("recovery") && needsRecoveryDate(sleep)) {
     loaded.recovery = await read(ENDPOINT_RECOVERY, recoveryRecordSchema);
     keepCurrent(loaded, now);
+    const { error, quality, lost } = loaded.recovery;
+    if (error || quality.truncated || lost.length) wanted.add("recovery");
   }
+  const dateIssues = newest ? clockIssues(newest, loaded, wanted) : {};
   const offset = newest
-    ? await offsetSince(period.start, [loaded, newest], now, () => loadNewestPages(client))
+    ? await offsetSince(period.start, [loaded, newest], now, async () => {
+        const extra = await loadNewestPages(client);
+        Object.assign(dateIssues, clockIssues(extra, loaded, wanted));
+        return extra;
+      })
     : latestOffset([loaded], now);
   const localNow = localTime(now.toISOString(), offset);
   for (const source of Object.values(loaded)) assessRead(source);
@@ -351,6 +378,7 @@ export async function loadDayHistory(
     range: rangeAt(request.rangeFor, localNow),
     days,
     workouts: workout.records,
+    dateIssues,
     sources: Object.fromEntries([...wanted].map((name) => [name, loaded[name].quality])),
     gaps: Object.fromEntries(
       [...wanted].map((name) => [name, gapsIn(name, loaded[name], days, now)])
@@ -537,7 +565,7 @@ export function evidence(
   methodVersion: string,
   listed?: HistoryDay[]
 ): Evidence {
-  const sources = assessedSources(history, listed);
+  const sources = { ...assessedSources(history, listed), ...history.dateIssues };
   return {
     ...warningsOf(sources),
     data_quality: {
@@ -546,7 +574,12 @@ export function evidence(
       observed_period: observedPeriod(daysInRange(history).map((day) => day.date)),
       sources,
       method_version: methodVersion,
-      limitations: LIMITATIONS,
+      limitations: Object.keys(history.dateIssues ?? {}).length
+        ? [
+            ...LIMITATIONS,
+            "The latest time zone could not be confirmed. Local dates may be estimates.",
+          ]
+        : LIMITATIONS,
     },
   };
 }

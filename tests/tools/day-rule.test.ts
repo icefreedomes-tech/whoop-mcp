@@ -101,6 +101,15 @@ describe("the date of a cycle while its sleep cannot be read", () => {
     return world;
   }
 
+  it("reports a missing recovery source needed to date a disputed night", async () => {
+    const world = lateShiftWorld();
+    world.sleeps.push({ ...world.sleeps[4]!, nap: true });
+    world.outages = ["/v2/recovery"];
+    const trend = await getTrend(createFakeWhoop(world), { metric: "steps", days: 10 });
+    expect(trend.warnings?.join(" ")).toContain("recovery");
+    expect(trend.data_quality.sources.recovery?.status).toBe("fetch_failed");
+  });
+
   it("is the day of its start until noon, and the next one from then on", async () => {
     for (const [start, date] of [
       ["2026-04-15T09:59:59.999Z", "2026-04-15"], // 11:59 local
@@ -119,6 +128,14 @@ describe("the date of a cycle while its sleep cannot be read", () => {
     ["regular nights", () => outageWorld("/v2/activity/sleep")],
     ["late shift", () => ({ ...lateShiftWorld(), outages: ["/v2/activity/sleep"] })],
     ["late shift, one sleep broken", oneBrokenSleep],
+    [
+      "late shift, conflicting nap flags",
+      () => {
+        const world = lateShiftWorld();
+        world.sleeps.push({ ...world.sleeps[4]!, nap: true });
+        return world;
+      },
+    ],
     ["late shift, a recovery written late", syncedLate],
   ])("is the same in every tool: %s", async (_, world) => {
     const range = { start: "2026-04-06", days: 7 };
@@ -353,6 +370,18 @@ describe("today", () => {
     expect((await periodOf(createFakeWhoop(afterFlight()))).end).toBe("2026-04-15");
   });
 
+  it("uses a disputed workout's place regardless of how its update time is written", async () => {
+    vi.setSystemTime(PAST_MIDNIGHT);
+    const world = afterFlight();
+    const walk = world.workouts[0]!;
+    const twin = structuredClone(walk);
+    twin.score!.strain = 18;
+    twin.updated_at = walk.updated_at.replace("Z", "+00:00");
+    world.workouts.push(twin);
+    expect((await getToday(createFakeWhoop(world))).date).toBe("2026-04-15");
+    expect((await getCalendar(createFakeWhoop(world), {})).period.end).toBe("2026-04-15");
+  });
+
   it("dates an older period by where the person is now, too", async () => {
     vi.setSystemTime(PAST_MIDNIGHT);
 
@@ -367,6 +396,34 @@ describe("today", () => {
 
     expect(addDays(period.start, 1)).toBe(atHome.start);
   });
+
+  it.each(["outage", "invalid", "loop"] as const)(
+    "reports a clock source %s even without workout metrics",
+    async (failure) => {
+      vi.setSystemTime(PAST_MIDNIGHT);
+      const origin = createFakeWhoop(afterFlight());
+      const client: WhoopClient = {
+        async get<T>(path: string): Promise<T> {
+          if (!path.includes("/workout")) return origin.get<T>(path);
+          if (failure === "outage") throw new Error("offline");
+          return { records: failure === "invalid" ? "bad" : [], next_token: "again" } as T;
+        },
+      };
+      for (const result of await Promise.all([
+        getCalendar(client, {}),
+        getTrend(client, { metric: "steps" }),
+        getBaselines(client),
+        getSleepDebt(client),
+      ])) {
+        expect(result.warnings?.join(" ")).toContain("workout");
+        expect(result.data_quality.sources.workout).toMatchObject(
+          failure === "loop"
+            ? { truncated: true }
+            : { status: failure === "outage" ? "fetch_failed" : "invalid" }
+        );
+      }
+    }
+  );
 
   it("is told by cycles and sleeps while workouts cannot be read", async () => {
     vi.setSystemTime(PAST_MIDNIGHT);

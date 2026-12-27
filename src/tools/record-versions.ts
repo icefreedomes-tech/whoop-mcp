@@ -8,7 +8,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { canonicalJson } from "../api/canonical-json.js";
-import { timestampSchema } from "../api/record-schemas.js";
+import { offsetSchema, timestampSchema } from "../api/record-schemas.js";
 
 // ---------------------------------------------------------------------------
 // Marks of a record
@@ -179,10 +179,15 @@ function writtenAtOnce<T>(
   return [...moments.values()];
 }
 
+function canonicalOffset(offset: string): string {
+  return offset === "+00:00" || offset === "-00:00" ? "Z" : offset;
+}
+
 /** What a record says of the fields its schema names, at any depth, a time as its moment. */
 function meaningOf(value: unknown, schema: z.ZodType): unknown {
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable)
     return meaningOf(value, schema.unwrap() as z.ZodType);
+  if (schema === offsetSchema && typeof value === "string") return canonicalOffset(value);
   if (schema === timestampSchema && typeof value === "string") return Date.parse(value);
   if (!(schema instanceof z.ZodObject) || typeof value !== "object") return value ?? null;
   const fields = Object(value) as Record<string, unknown>;
@@ -203,9 +208,23 @@ function distinct<T>(
   return versions.filter((_, index) => texts.indexOf(texts[index] ?? "") === index);
 }
 
+/** Compare the time fields of disputed versions as instants, after schema validation. */
+function canonicalTimes<T extends object>(record: T): T {
+  const copy = { ...record };
+  const time = copy as Partial<Place>;
+  for (const field of ["start", "end", "updated_at"] as const) {
+    const value = time[field];
+    if (value) time[field] = new Date(value).toISOString();
+  }
+  if (time.timezone_offset) time.timezone_offset = canonicalOffset(time.timezone_offset);
+  return copy;
+}
+
 /** What all of these tell alike. */
 function agreedOn(versions: Whereabouts[]): Whereabouts {
-  const [first = {}, ...others] = versions;
+  const [first = {}, ...others] = versions.map((at) =>
+    canonicalTimes(at.interval ? { ...at, interval: canonicalTimes(at.interval) } : at)
+  );
   const alike = Object.entries(first).filter(([name, value]) =>
     others.every((other) => isDeepStrictEqual(other[name as keyof Whereabouts], value))
   );
@@ -244,7 +263,7 @@ function settle<T extends object>(
   const rests = best.flatMap(({ rest }) => rest ?? []);
   return {
     at: agreedOn(best.map(({ at }) => at)),
-    kept: rests.length ? remainder?.merge(rests) : undefined,
+    kept: rests.length ? remainder?.merge(rests.map(canonicalTimes)) : undefined,
   };
 }
 

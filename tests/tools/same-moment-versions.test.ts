@@ -113,6 +113,38 @@ describe("versions written at the same time", () => {
     }
   });
 
+  it.each(["sleeps", "cycles"] as const)(
+    "keep agreed times when measurements differ: %s",
+    async (collection) => {
+      const world = regularWorld();
+      const record = listOf(world, collection)[1]!;
+      const twin = structuredClone(record);
+      scoreOf(twin)[collection === "sleeps" ? "respiratory_rate" : "strain"] = 17;
+      const answers = () => answersOf(withVersions(world, collection, 1, [record, twin]));
+      const expected = await answers();
+      for (const field of ["start", "end"])
+        twin[field] = String(twin[field]).replace(".000Z", "+00:00");
+      expect(await answers()).toEqual(expected);
+    }
+  );
+
+  it.each(["cycles", "sleeps", "workouts"] as const)(
+    "treat all zero offsets alike: %s",
+    async (collection) => {
+      const world = regularWorld();
+      const record = listOf(world, collection)[1]!;
+      record["timezone_offset"] = "Z";
+      const expected = await answersOf(world);
+      const copies = ["+00:00", "-00:00"].map((timezone_offset) => ({
+        ...record,
+        timezone_offset,
+      }));
+      expect(await answersOf(withVersions(world, collection, 1, [record, ...copies]))).toEqual(
+        expected
+      );
+    }
+  );
+
   it("are one when a figure is missing in one and null in the other", async () => {
     const world = regularWorld();
     const sound = listOf(world, "recoveries")[1]!;
