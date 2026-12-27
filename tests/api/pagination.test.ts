@@ -60,6 +60,20 @@ describe("fetchAllPages", () => {
     expect(result.truncated).toBe(false);
   });
 
+  it("preserves an opaque cursor as a single parameter", async () => {
+    const token = "a+b/ &z=%?#";
+    const { client, getMock } = createMockClient([
+      { records: [], next_token: token },
+      { records: [] },
+    ]);
+    await fetchAllPages(client, "/v2/recovery?limit=1", { interPageDelayMs: 0 });
+    const url = new URL(getMock.mock.calls[1]![0] as string, "https://example.test");
+    expect([...url.searchParams]).toEqual([
+      ["limit", "1"],
+      ["nextToken", token],
+    ]);
+  });
+
   it("returns empty result for empty first page", async () => {
     const { client } = createMockClient([{ records: [] }]);
 
@@ -224,7 +238,7 @@ describe("fetchAllPages", () => {
       { records: makeRecords(7, 3), next_token: null },
     ];
     const readUntil = async (
-      isEnough: (records: MockRecord[]) => boolean
+      isEnough: (records: unknown[]) => boolean
     ): Promise<[number, boolean, number]> => {
       const { client, getMock } = createMockClient(pages);
       const promise = fetchAllPages<MockRecord>(client, "/v2/recovery", { isEnough });

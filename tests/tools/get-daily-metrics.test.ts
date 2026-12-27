@@ -121,6 +121,17 @@ function clientFor(
 }
 
 describe("getDailyMetrics", () => {
+  it("counts a workout on a shared cycle boundary exactly once", async () => {
+    const world = regularWorld();
+    const start = world.cycles[0]!.start;
+    expect(world.cycles[1]!.end).toBe(start);
+    world.workouts = [
+      { ...world.workouts[0]!, start, end: new Date(Date.parse(start) + 60_000).toISOString() },
+    ];
+    const { days } = await getDailyMetrics(createFakeWhoop(world), { days: 2 }, GOLDEN_NOW);
+    expect(days.map((day) => day.workouts)).toEqual([1, 0]);
+  });
+
   // Regression for the calendar's day shift: grouping by calendar date put a
   // cycle that starts at 22:00 on the previous day's row, away from the sleep
   // and recovery WHOOP links to it. Rows must follow the cycle.

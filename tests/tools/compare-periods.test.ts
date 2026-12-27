@@ -138,6 +138,7 @@ describe("compare_periods bounds", () => {
 
   it.each<[string, Bounds, Bounds, string]>([
     ["overlap", LAST_WEEK, ["2026-04-10", "2026-04-15"], "overlap"],
+    ["share one day in reverse order", ["2026-04-12", "2026-04-15"], LAST_WEEK, "overlap"],
     ["share one day", LAST_WEEK, ["2026-04-12", "2026-04-15"], "overlap"],
     ["end before they start", LAST_WEEK, ["2026-04-15", "2026-04-13"], "before start"],
   ])("are refused before any request when they %s", async (_, a, b, message) => {
