@@ -9,7 +9,7 @@
 [![Read only](https://img.shields.io/badge/WHOOP%20API-read--only-20c77a?style=flat-square&labelColor=111719)](#privacy-and-security)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20HTTPS-20c77a?style=flat-square&labelColor=111719)](https://modelcontextprotocol.io/)
 
-[Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [Tools](#all-20-tools) · [Cloud deployment](#cloud-deployment) · [Privacy](#privacy-and-security)
+[Why MCP](#why-whoop-mcp) · [Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [Tools](#all-20-tools) · [Cloud deployment](#cloud-deployment) · [Privacy](#privacy-and-security)
 
 ![Illustrative health dashboard using synthetic test fixtures, not a real member account](images/readme-demo.svg)
 
@@ -21,14 +21,37 @@ WHOOP MCP is an independent, open-source, read-only [Model Context Protocol](htt
 
 This is a maintained fork of [the original WHOOP MCP project](https://github.com/shashankswe2020-ux/whoop-mcp). It is not an official WHOOP product and does not imply WHOOP endorsement. Install from this repository to use its changes. The upstream npm package and registry listing belong to the upstream project and may not contain this fork's code.
 
-## Why this project?
+## Why WHOOP MCP?
 
-| Understand your data | Control your connection | Trust the result |
+The [official WHOOP API](https://developer.whoop.com/api/) is the source of the measurements. If you are building a single application and only need a few raw readings, using the API directly may be all you need. WHOOP MCP is for people who want to work with those readings across compatible AI assistants, without building and maintaining the same data and authorization logic in each one.
+
+```text
+Your WHOOP account
+        |
+   WHOOP API v2
+        |
+  Your WHOOP MCP server
+   /         |         \
+Local      Remote     Optional private
+assistant  MCP client  cloud adapter
+```
+
+| What you need | Direct WHOOP API | WHOOP MCP |
 |---|---|---|
-| A daily snapshot and an expanded metrics table | Run locally or deploy on infrastructure you control | Separate missing data from measured zero |
-| Personal baselines, sleep debt and comparisons | Authorize each remote agent separately | Count completed activity cycles correctly |
-| Recovery, sleep stages, workouts and steps | Revoke an individual OAuth connection | Show sample sizes and partial-data limitations |
-| 20 tools, 5 prompts, 4 resources | Read-only WHOOP access; no invented write tools | Tests use invented accounts, not member data |
+| Read your data | Implement REST calls and OAuth in your application | 12 direct read and lookup tools |
+| Understand your day | Join sleep, recovery, physiological cycles and workouts yourself | 8 analytical tools for daily metrics, trends, comparisons, baselines and sleep debt |
+| Compare periods | Handle date boundaries, pagination, missing records and calculation rules in your code | Shared analytics, documented assumptions, sample sizes and data-quality indicators |
+| Connect multiple assistants | Build or configure access separately for each application | One owner-controlled server, individual revocable OAuth grants for remote clients |
+| Limit exposure | Design the data and access policy yourself | Read-only WHOOP access; optional aggregate mode exposes five analytical tools and no raw-record tools or resources |
+
+**What this means in practice (synthetic examples, not real member data):**
+
+- **Missing is not zero.** If the latest sleep has no score yet, a missing recovery measurement is not a recovery of 0%.
+- **A day is not necessarily a calendar day.** If a completed physiological cycle has strain 11.4 and the current open cycle has strain 6.2, the current value can be shown as provisional without treating it as a final daily total.
+- **Sleep deficit and sleep debt are different.** Compare a night's measured sleep with its need separately from WHOOP's reported accumulated debt.
+- **One definition across assistants.** Use server-side calculations for the same period rather than having each assistant independently interpret the raw records.
+
+The connector does not unlock private WHOOP endpoints, create new sensor measurements, or replace the WHOOP app. It adds reusable tools and analytical interpretation on top of the authorized API. The assistant still interprets the results; the project does not provide medical advice.
 
 Personal baselines are calculated from your own records. An unfinished cycle can contain scored sleep and recovery, but its strain and steps are not treated as final totals in averages. Strain scores are nonlinear and are never summed or reported as percentage changes in effort.
 
