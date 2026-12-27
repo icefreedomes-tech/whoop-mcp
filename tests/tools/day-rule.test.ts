@@ -405,34 +405,48 @@ describe("today", () => {
     expect(addDays(period.start, 1)).toBe(atHome.start);
   });
 
-  it.each(["outage", "invalid", "loop", "unlocated"] as const)(
-    "reports a clock source %s even without workout metrics",
-    async (failure) => {
-      vi.setSystemTime(PAST_MIDNIGHT);
-      const origin = createFakeWhoop(afterFlight());
-      const client: WhoopClient = {
-        async get<T>(path: string): Promise<T> {
-          if (!path.includes("/workout")) return origin.get<T>(path);
-          if (failure === "unlocated") return { records: [{ unusable: true }] } as T;
-          if (failure === "outage") throw new Error("offline");
-          return { records: failure === "invalid" ? "bad" : [], next_token: "again" } as T;
-        },
-      };
-      for (const result of await Promise.all([
-        getCalendar(client, {}),
-        getTrend(client, { metric: "steps" }),
-        getBaselines(client),
-        getSleepDebt(client),
-      ])) {
-        expect(result.warnings?.join(" ")).toContain("workout");
-        expect(result.data_quality.sources.workout).toMatchObject(
-          failure === "loop"
-            ? { truncated: true }
-            : { status: failure === "outage" ? "fetch_failed" : "invalid" }
-        );
-      }
+  it.each([
+    "outage",
+    "invalid",
+    "loop",
+    "unlocated",
+    "no offset",
+    "no id",
+    "bad interval",
+  ] as const)("reports a clock source %s even without workout metrics", async (failure) => {
+    vi.setSystemTime(PAST_MIDNIGHT);
+    const origin = createFakeWhoop(afterFlight());
+    const client: WhoopClient = {
+      async get<T>(path: string): Promise<T> {
+        if (!path.includes("/workout")) return origin.get<T>(path);
+        if (failure === "bad interval" || failure === "no id") {
+          const [walk] = afterFlight().workouts;
+          const broken = failure === "no id" ? { id: null } : { end: walk!.start };
+          return { records: [{ ...walk, ...broken }] } as T;
+        }
+        if (failure === "no offset") {
+          const [walk, older] = afterFlight().workouts;
+          return { records: [{ ...walk, timezone_offset: undefined }, older] } as T;
+        }
+        if (failure === "unlocated") return { records: [{ unusable: true }] } as T;
+        if (failure === "outage") throw new Error("offline");
+        return { records: failure === "invalid" ? "bad" : [], next_token: "again" } as T;
+      },
+    };
+    for (const result of await Promise.all([
+      getCalendar(client, {}),
+      getTrend(client, { metric: "steps" }),
+      getBaselines(client),
+      getSleepDebt(client),
+    ])) {
+      expect(result.warnings?.join(" ")).toContain("workout");
+      expect(result.data_quality.sources.workout).toMatchObject(
+        failure === "loop"
+          ? { truncated: true }
+          : { status: failure === "outage" ? "fetch_failed" : "invalid" }
+      );
     }
-  );
+  });
 
   it("keeps the clock limitation when only the second period needs the newest offset", async () => {
     vi.setSystemTime("2026-04-15T09:00:00Z");

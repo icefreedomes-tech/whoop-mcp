@@ -235,7 +235,7 @@ function agreedOn(versions: Whereabouts[]): Whereabouts {
  * Where a record was, by the offset on which all its versions agree. When they differ in
  * its times the earliest end counts: by any of them the person had been there until then.
  */
-function placeOf(at: Whereabouts): Place | undefined {
+export function placeOf(at: Whereabouts): Place | undefined {
   const { id, updated_at, timezone_offset } = at;
   const endOf = ({ start, end }: Interval): number => Date.parse(end ?? start);
   const [earliest] = versionsOf(at)

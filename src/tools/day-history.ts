@@ -44,6 +44,7 @@ import {
 import {
   agreed,
   isBroken,
+  placeOf,
   type RecordSchema,
   type Remainder,
   type Whereabouts,
@@ -267,16 +268,22 @@ async function offsetSince(
 function clockIssues(
   pages: Pick<RecordSources, "cycle" | "sleep" | "workout">,
   loaded: RecordSources,
-  wanted: Set<DaySource>
+  wanted: Set<DaySource>,
+  now: Date
 ): Record<string, SourceQuality> {
+  // Judge missing offsets only on current versions, just as for metrics.
+  keepCurrent({ ...pages, recovery: nothingRead() }, now);
   const issues: Record<string, SourceQuality> = {};
   for (const name of ["cycle", "sleep", "workout"] as const) {
     const source = pages[name];
     const { quality } = source;
-    const unknownPlace = source.lost.some((record) => !record.interval || !record.timezone_offset);
+    const unknownPlace = source.lost.some((record) => !placeOf(record));
     if (!source.error && !unknownPlace && reachesBack(source)) continue;
     if (wanted.has(name) && loaded[name].error) continue;
-    issues[wanted.has(name) ? `date_${name}` : name] = quality;
+    issues[wanted.has(name) ? `date_${name}` : name] =
+      unknownPlace && !source.error
+        ? { ...quality, status: "invalid", truncated: !reachesBack(source) }
+        : quality;
   }
   return issues;
 }
@@ -362,11 +369,11 @@ export async function loadDayHistory(
     const { error, quality, lost } = loaded.recovery;
     if (error || quality.truncated || lost.length) wanted.add("recovery");
   }
-  const dateIssues = newest ? clockIssues(newest, loaded, wanted) : {};
+  const dateIssues = newest ? clockIssues(newest, loaded, wanted, now) : {};
   const offset = newest
     ? await offsetSince(period.start, [loaded, newest], now, async () => {
         const extra = await loadNewestPages(client);
-        Object.assign(dateIssues, clockIssues(extra, loaded, wanted));
+        Object.assign(dateIssues, clockIssues(extra, loaded, wanted, now));
         return extra;
       })
     : latestOffset([loaded], now);
@@ -583,7 +590,7 @@ export function evidence(
 /** Retain this warning when a tool supplies its own methodology notes. */
 export function dateLimitations(history: DayHistory): string[] {
   return Object.keys(history.dateIssues ?? {}).length
-    ? ["The latest time zone could not be confirmed. Local dates may be estimates."]
+    ? ["The current time zone could not be confirmed. Local dates may be estimates."]
     : [];
 }
 

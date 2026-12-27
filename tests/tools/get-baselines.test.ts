@@ -17,11 +17,13 @@ describe("getBaselines", () => {
     const collections: Record<string, unknown[]> = {
       "/v2/activity/sleep": Array.from({ length: 40 }, (_, index) => sleepFixture(index)),
       "/v2/cycle": Array.from({ length: 40 }, (_, index) => cycleFixture(index)),
+      "/v2/activity/workout": [],
       "/v2/recovery": Array.from({ length: 40 }, (_, index) => recoveryFixture(index)),
     };
     const client = {
       get: async (path: string): Promise<unknown> => {
         const records = collections[path.split("?")[0]!]!;
+        if (!records.length) return { records, next_token: null };
         return path.includes("nextToken=")
           ? { records: records.slice(25), next_token: null }
           : { records: records.slice(0, 25), next_token: "page-2" };
