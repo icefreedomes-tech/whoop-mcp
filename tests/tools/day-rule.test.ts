@@ -101,6 +101,20 @@ describe("the date of a cycle while its sleep cannot be read", () => {
     return world;
   }
 
+  it("is the day of its start until noon, and the next one from then on", async () => {
+    for (const [start, date] of [
+      ["2026-04-15T09:59:59.999Z", "2026-04-15"], // 11:59 local
+      ["2026-04-15T10:00:00.000Z", "2026-04-16"], // 12:00 local
+    ] as const) {
+      vi.setSystemTime("2026-04-16T06:00:00.000Z");
+      const world = regularWorld();
+      Object.assign(world, { sleeps: [], recoveries: [], cycles: world.cycles.slice(0, 1) });
+      Object.assign(world.cycles[0]!, { start, end: null });
+      const { days } = await getDailyMetrics(createFakeWhoop(world), { days: 2 });
+      expect(days).toMatchObject([{ date, date_estimated: true }]);
+    }
+  });
+
   it.each<[string, () => WhoopWorld]>([
     ["regular nights", () => outageWorld("/v2/activity/sleep")],
     ["late shift", () => ({ ...lateShiftWorld(), outages: ["/v2/activity/sleep"] })],

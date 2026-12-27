@@ -111,6 +111,12 @@ describe("getSleepDebt", () => {
     expect(result.output_capped).toBe(true);
     expect(result.truncated).toBe(false);
   });
+  it("caps nothing when there are exactly as many nights as it echoes", async () => {
+    const atLimit = await getSleepDebt(analyticsClient(30), { days: 90 }, ANALYTICS_NOW);
+    expect(atLimit).toMatchObject({ nights_analyzed: 30, output_capped: false });
+    const above = await getSleepDebt(analyticsClient(31), { days: 90 }, ANALYTICS_NOW);
+    expect(above).toMatchObject({ nights_analyzed: 31, output_capped: true });
+  });
   it("reports WHOOP's own error when sleeps cannot be read", async () => {
     const outage = new WhoopApiError(500, "Internal Server Error", null);
     const client = { get: () => Promise.reject(outage) };

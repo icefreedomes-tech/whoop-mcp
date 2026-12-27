@@ -118,21 +118,23 @@ function told(answers: Loose): Record<string, string> {
   );
 }
 
+/** Each dispute, over the newest record and over the one before it. */
+const DISPUTED = DISPUTES.flatMap(([collection, field, change]) =>
+  [0, 1].map((index) => ({ collection, field, change, index }))
+);
+
 describe.each(STATES)("two %s versions written at once", (_, state) => {
-  it.each(DISPUTES)(
-    "of one of the %s that differ in their %s give one answer in any order",
-    async (collection, _field, change) => {
-      for (const index of [0, 1]) {
-        const record = listOf(regularWorld(), collection)[index]!;
-        const versions = [state(record), state(change(record))];
-        const [first, ...others] = await Promise.all(
-          listings(versions).map(async (listed) => {
-            const world = withVersions(regularWorld(), collection, index, listed);
-            return told(await answersOf(world));
-          })
-        );
-        for (const answers of others) expect(answers, `record ${index}`).toEqual(first);
-      }
+  it.each(DISPUTED)(
+    "of $collection $index that differ in their $field give one answer in any order",
+    async ({ collection, change, index }) => {
+      const record = listOf(regularWorld(), collection)[index]!;
+      const versions = [state(record), state(change(record))];
+      const [first, ...others] = await Promise.all(
+        listings(versions).map(async (listed) =>
+          told(await answersOf(withVersions(regularWorld(), collection, index, listed)))
+        )
+      );
+      for (const answers of others) expect(answers).toEqual(first);
     }
   );
 });

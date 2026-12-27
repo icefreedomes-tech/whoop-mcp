@@ -316,6 +316,25 @@ describe("order of a page of recoveries", () => {
     expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 2 of 12 records/)]);
   });
 
+  it("puts a page of two in order", async () => {
+    const world = regularWorld();
+    world.recoveries = [world.recoveries[1]!, world.recoveries[0]!];
+    const times = wakeTimes(world, await getRecoveryCollection(createFakeWhoop(world), {}));
+    expect(times).toEqual(["2026-04-15T05:30:00.000Z", "2026-04-14T05:45:00.000Z"]);
+  });
+
+  it("puts several without a readable sleep last, as WHOOP lists them", async () => {
+    const world = regularWorld();
+    world.recoveries = world.recoveries.slice(0, 5);
+    const [first, , third] = world.recoveries;
+    const lost = [first!.sleep_id, third!.sleep_id];
+    world.sleeps = world.sleeps.filter((sleep) => !lost.includes(sleep.id));
+    const page = await getRecoveryCollection(createFakeWhoop(world), {});
+    expect(page.records.map((record) => record.sleep_id).slice(-2)).toEqual(lost);
+    const times = wakeTimes(world, page).slice(0, 3);
+    expect(times).toEqual(newestFirst(times));
+  });
+
   it("puts a recovery without a readable sleep after the dated ones", async () => {
     const world = regularWorld();
     const lost = world.recoveries[0]!;

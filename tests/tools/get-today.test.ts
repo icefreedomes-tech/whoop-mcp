@@ -377,6 +377,30 @@ describe("getToday", () => {
     expect((await getToday(client)).recovery).toBeNull();
   });
 
+  it("tells the newest of several workouts, wherever WHOOP lists it", async () => {
+    const at = (hour: number): Workout => ({
+      ...mockWorkout,
+      id: `workout-${hour}`,
+      start: `2026-03-15T0${hour}:00:00.000Z`,
+      end: `2026-03-15T0${hour}:30:00.000Z`,
+    });
+    for (const hours of [
+      [7, 8, 9],
+      [9, 8, 7],
+      [8, 9, 7],
+    ]) {
+      const { strain } = await getToday(
+        createMockClient({
+          "/v2/recovery": { records: [mockRecovery] },
+          "/v2/activity/sleep": { records: [mockSleep] },
+          "/v2/cycle": { records: [mockCycle] },
+          "/v2/activity/workout": { records: hours.map(at) },
+        })
+      );
+      expect(strain?.last_workout?.occurred_at).toBe("2026-03-15T09:00:00.000Z");
+    }
+  });
+
   it("ignores records from the future", async () => {
     const client = createMockClient({
       "/v2/recovery": { records: [mockRecovery] },
