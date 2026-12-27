@@ -71,7 +71,10 @@ the [changelog](../../CHANGELOG.md) says why.
 - `get_today` reads one page of each collection. It reads on only when that page holds nothing
   older than the newest record, or not all of a night on show, because versions fill it: up to the
   limit of the other tools, 500 records or 20 pages. When that is not enough or a page fails, what
-  was read stays and the answer says that history is missing.
+  was read stays and the answer says that history is missing. A page that is empty or cannot be
+  read proves nothing while it carries a cursor: reading goes on, in every tool that asks for the
+  newest records to tell which day it is. Recoveries tell no time or place, so of them one page
+  that names a cycle is enough, and those of the nights on show are asked for one by one.
 - Figures of one record that contradict each other are left out where they are used, and counted in
   `warnings`: parts of a night that add up to more than its time in bed (a minute is allowed for
   rounding), a need for sleep below zero, with or without the debt, an average heart rate above the

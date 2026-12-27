@@ -247,8 +247,8 @@ export async function loadAnalyticsSource<T extends object>(
 
 /**
  * Whether a source holds all versions of the records that began at a time or later:
- * WHOOP lists the newest first, so it does once an older one was read. A source of
- * which no record tells its time has nothing more to tell.
+ * WHOOP lists the newest first, so it does once an older one was read. While no record
+ * tells its time, only the last page shows that there is nothing more.
  *
  * @param time - By default that of the newest record
  */
@@ -258,7 +258,7 @@ export function reachesBack(
 ): boolean {
   const starts = places.map(({ start }) => Date.parse(start));
   const since = time ?? Math.max(...starts);
-  return !quality.truncated || !starts.length || starts.some((start) => start < since);
+  return !quality.truncated || starts.some((start) => start < since);
 }
 
 /**

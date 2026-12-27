@@ -248,6 +248,199 @@ describe("the latest version of a record that fills the first page", () => {
   });
 });
 
+describe("a first page that tells nothing, with a cursor to the next one", () => {
+  const PATHS: Record<Collection, string> = {
+    cycles: "/v2/cycle",
+    sleeps: SLEEP,
+    recoveries: "/v2/recovery",
+    workouts: "/v2/activity/workout",
+  };
+  const ALL = Object.keys(PATHS) as Collection[];
+  /** Those whose records tell when and where the person was. */
+  const PLACED: Array<[Collection, string]> = [
+    ["cycles", "cycle"],
+    ["sleeps", "sleep"],
+    ["workouts", "workout"],
+  ];
+  const UNREADABLE = [null, "nothing", {}, { id: "no-time" }];
+  const isPageOf = (path: string, collection: Collection): boolean =>
+    path.startsWith(`${PATHS[collection]}?`);
+
+  /** An account in which these records come first in a collection, on a page of their own. */
+  function behind(
+    records: unknown[],
+    collections: Collection[],
+    world = regularWorld()
+  ): ReturnType<typeof watched> {
+    return watched(world, (path, answer) =>
+      !path.includes("nextToken") && collections.some((name) => isPageOf(path, name))
+        ? { records, next_token: "0" }
+        : answer
+    );
+  }
+
+  /** A workout of this evening, an hour east of all else, where the next day has begun. */
+  function afterFlight(): WhoopWorld {
+    vi.setSystemTime("2026-04-15T21:30:00.000Z");
+    const world = regularWorld();
+    const workout = structuredClone(listOf(world, "workouts")[0]!);
+    listOf(world, "workouts").unshift({
+      ...workout,
+      id: "after-the-flight",
+      start: "2026-04-15T20:00:00.000Z",
+      end: "2026-04-15T21:00:00.000Z",
+      created_at: "2026-04-15T21:00:00.000Z",
+      updated_at: "2026-04-15T21:00:00.000Z",
+      timezone_offset: "+03:00",
+    });
+    return world;
+  }
+
+  it.each(ALL)("changes nothing when it is empty: %s", async (collection) => {
+    const { client, asked } = behind([], [collection]);
+
+    expect(await getToday(client)).toEqual(await getToday(createFakeWhoop(regularWorld())));
+    expect(further(asked)).toHaveLength(1);
+  });
+
+  it.each(ALL)("takes nothing away when it cannot be read: %s", async (collection) => {
+    const told = await getToday(behind(UNREADABLE, [collection]).client);
+    const whole = await getToday(createFakeWhoop(regularWorld()));
+
+    for (const part of ["date", "recovery", "sleep", "last_recorded_night", "strain"] as const)
+      expect(told[part], part).toEqual(whole[part]);
+  });
+
+  it.each([
+    ["empty", []],
+    ["unreadable", UNREADABLE],
+  ])("does not hide where the person is now: %s", async (_, records) => {
+    const world = afterFlight();
+    const { client } = behind(records, ["workouts"], world);
+
+    const today = await getToday(client);
+
+    expect(today).toMatchObject({
+      date: "2026-04-16",
+      recovery: null,
+      sleep: null,
+      last_recorded_night: { date: "2026-04-15", recovery: { score: 71 } },
+    });
+    // These two do not ask for workouts, but for the day.
+    expect((await getDailyMetrics(client, { days: 7 })).period.end).toBe("2026-04-16");
+    expect((await getTrend(client, { metric: "recovery", days: 7 })).period.end).toBe("2026-04-16");
+  });
+
+  it("may be followed by more of its kind, or stand between two others", async () => {
+    const world = withNaps(30);
+    const sleeps = listOf(world, "sleeps");
+    const pages = [[], [], sleeps.slice(0, 25), [], [], sleeps.slice(25)];
+    const { client, asked } = watched(world, (path, answer) => {
+      if (!isPageOf(path, "sleeps")) return answer;
+      const at = Number(new URL(path, "http://whoop.test").searchParams.get("nextToken") ?? 0);
+      return { records: pages[at], next_token: pages[at + 1] ? String(at + 1) : null };
+    });
+
+    expect((await getToday(client)).sleep).toMatchObject({ asleep_hours: 7.2 });
+    expect(further(asked)).toHaveLength(pages.length - 1);
+  });
+
+  it("does not keep the recovery of today back when the next one fails", async () => {
+    const { client } = watched(regularWorld(), (path, answer) => {
+      if (!isPageOf(path, "recoveries")) return answer;
+      return { records: path.includes("nextToken") ? "none" : [], next_token: "x" };
+    });
+
+    const { recovery, data_quality } = await getToday(client);
+
+    expect(recovery).toMatchObject({ score: 71 });
+    expect(data_quality.sources["recovery"]?.status).toBe("available");
+  });
+
+  it.each(PLACED)("says so when its cursor repeats: %s", async (collection, name) => {
+    const { client, asked } = watched(regularWorld(), (path, answer) =>
+      isPageOf(path, collection) ? { records: [], next_token: "x" } : answer
+    );
+
+    const { summary, data_quality } = await getToday(client);
+
+    expect(further(asked)).toHaveLength(1);
+    expect(data_quality.sources[name]).toMatchObject({ status: "missing", truncated: true });
+    expect(summary).toContain(`${name}: not all of the history could be read`);
+    expect(data_quality.limitations.join()).toContain(`${name}: not all of the history`);
+  });
+
+  it.each(PLACED)("says so when the next one fails: %s", async (collection, name) => {
+    const { client } = watched(regularWorld(), (path) => {
+      if (!isPageOf(path, collection)) return createFakeWhoop(regularWorld()).get(path);
+      if (path.includes("nextToken")) throw new WhoopApiError(500, "Internal Server Error", null);
+      return { records: [], next_token: "x" };
+    });
+
+    const { summary, data_quality } = await getToday(client);
+
+    expect(data_quality.sources[name]).toMatchObject({ status: "fetch_failed", truncated: true });
+    expect(summary).toContain(`${name}: fetch_failed`);
+    expect(summary).toContain(`${name}: not all of the history could be read`);
+  });
+
+  it("is followed no further than the limit of the other tools", async () => {
+    let page = 0;
+    const { client, asked } = watched(regularWorld(), (path, answer) =>
+      ALL.some((name) => isPageOf(path, name))
+        ? { records: [], next_token: String(++page) }
+        : answer
+    );
+
+    const { date, recovery, sleep, summary } = await getToday(client);
+
+    expect({ date, recovery, sleep }).toEqual({ date: "2026-04-15", recovery: null, sleep: null });
+    for (const name of ["recovery", "sleep", "cycle", "workout"])
+      expect(summary).toContain(`${name}: not all of the history could be read`);
+    for (const name of ALL)
+      expect(asked.filter((path) => isPageOf(path, name)).length, name).toBeLessThanOrEqual(40);
+  });
+
+  it.each(ALL)("is the last one of an account that has no %s", async (collection) => {
+    const world = regularWorld();
+    listOf(world, collection).splice(0);
+    const { client, asked } = watched(world);
+
+    const { summary } = await getToday(client);
+
+    expect(asked.filter((path) => isPageOf(path, collection))).toHaveLength(1);
+    expect(summary).not.toContain("history");
+  });
+
+  describe("of recoveries, which tell their cycle but no time or place", () => {
+    const pagesOf = (asked: string[]): number =>
+      asked.filter((path) => isPageOf(path, "recoveries")).length;
+
+    it("hides no recorded night while sleeps cannot be read", async () => {
+      const world = { ...regularWorld(), outages: [SLEEP] };
+      const { client, asked } = behind([], ["recoveries"], world);
+
+      expect((await getToday(client)).last_recorded_night).toEqual(
+        (await getToday(createFakeWhoop(world))).last_recorded_night
+      );
+      expect(pagesOf(asked)).toBe(2);
+    });
+
+    it("needs no second page while the first one tells a cycle", async () => {
+      const ordinary = watched(regularWorld());
+      await getToday(ordinary.client);
+      expect(pagesOf(ordinary.asked)).toBe(1);
+
+      const broken = regularWorld();
+      for (const record of listOf(broken, "recoveries"))
+        (record["score"] as Loose)["recovery_score"] = 101;
+      const { client, asked } = watched(broken);
+      await getToday(client);
+      expect(pagesOf(asked)).toBe(1);
+    });
+  });
+});
+
 it("a page that WHOOP writes with other keys first is no other page", async () => {
   const world = withNaps(30);
   const { client } = watched(world, (path, answer) =>

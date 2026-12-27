@@ -139,9 +139,26 @@ const LIMITATIONS = [
 // Loading
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether enough recoveries were read. They tell no time or place, so one that names its
+ * cycle is enough: those of the cycles on show are asked for one by one (see cyclesToAsk).
+ */
+function tellsCycle({
+  records,
+  lost,
+  quality,
+}: Pick<RecordSources["recovery"], "records" | "lost" | "quality">): boolean {
+  return (
+    !quality.truncated || records.length > 0 || lost.some(({ cycle_id }) => cycle_id !== undefined)
+  );
+}
+
 async function loadSources(client: WhoopClient): Promise<RecordSources> {
   const [recovery, others] = await Promise.all([
-    loadNewest(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, { schema: recoveryRecordSchema }),
+    loadNewest(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, {
+      schema: recoveryRecordSchema,
+      isEnough: tellsCycle,
+    }),
     loadNewestPages(client),
   ]);
   return { recovery, ...others };
@@ -278,7 +295,8 @@ async function completeDays(
   now: Date
 ): Promise<RecordedDays> {
   const recorded = await readNights(client, sources, now);
-  if (sources.recovery.error) return recorded;
+  // When not even the first page could be read, single ones cannot be either.
+  if (sources.recovery.error && !sources.recovery.quality.truncated) return recorded;
   const missing = cyclesToAsk(sources.recovery, shownDays(recorded));
   if (!missing.length) return recorded;
   await addRecoveries(client, sources.recovery, missing);
@@ -501,7 +519,15 @@ export async function getToday(
     last_recorded_night,
     strain: strainSection(cycleNow, workoutNow),
   };
-  const unread = recorded.complete ? [] : [unreadHistory("sleep")];
+  const isRead = {
+    recovery: tellsCycle(recovery),
+    sleep: recorded.complete,
+    cycle: reachesBack(cycle),
+    workout: reachesBack(workout),
+  };
+  const unread = Object.entries(isRead).flatMap(([name, whole]) =>
+    whole ? [] : unreadHistory(name)
+  );
   const qualities = {
     recovery: recovery.quality,
     sleep: sleep.quality,
