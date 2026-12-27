@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Nothing here writes to the repository
+permissions:
+  contents: read
+
 jobs:
   ci:
     name: Test, Lint & Build
@@ -58,3 +62,20 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The hosting platform builds this image. Without a build here a mistake in it
+  # shows only when the server is deployed.
+  image:
+    name: Docker Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build --tag whoop-mcp:ci .
+
+      # With invented tokens, for without any the server waits for a person to sign in to WHOOP
+      - name: Start it until it is healthy, and stop it
+        run: sh .github/scripts/check-image.sh whoop-mcp:ci

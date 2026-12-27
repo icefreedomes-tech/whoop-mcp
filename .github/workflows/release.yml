@@ -38,32 +38,26 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Extract release notes from CHANGELOG
-        id: changelog
+      # The section of this version in CHANGELOG.md
+      - name: Write the release notes
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          # Extract the section for this version from CHANGELOG.md
-          NOTES=$(awk -v ver="$VERSION" '
-            /^## \[/ {
-              if (found) exit
-              if (index($0, "[" ver "]")) found=1
-              next
-            }
-            found { print }
-          ' CHANGELOG.md)
-          # Use a delimiter to handle multiline output
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "notes<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$NOTES" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          {
+            awk -v ver="${GITHUB_REF_NAME#v}" '
+              /^## \[/ {
+                if (found) exit
+                if (index($0, "[" ver "]")) found=1
+                next
+              }
+              found { print }
+            ' CHANGELOG.md
+            echo
+            echo "---"
+            echo
+            echo "Install from source: see the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#quick-start). The npm package \`whoop-ai-mcp\` belongs to the original project."
+          } > "$RUNNER_TEMP/notes.md"
 
+      # GitHub's own command, so that no action of others holds the right to write
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          body: |
-            ${{ steps.changelog.outputs.notes }}
-
-            ---
-
-            Install from source: see the [quick start](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#quick-start). The npm package `whoop-ai-mcp` belongs to the original project.
-          generate_release_notes: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
