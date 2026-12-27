@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { addDays, dataQualitySchema } from "./analytics-utils.js";
+import { addDays, dataQualitySchema, type SourceQuality } from "./analytics-utils.js";
 import type { WorkoutRecord } from "./daily-rows.js";
 import { resolveDateExpression } from "./date-utils.js";
 import {
@@ -23,7 +23,6 @@ import {
   type DayRange,
   type HistoryDay,
 } from "./day-history.js";
-import { completeSource } from "./day-values.js";
 import { mean, trendDirection } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -145,6 +144,17 @@ function countMeasured(days: HistoryDay[]): WeeklySummary["measured_days"] {
   };
 }
 
+/** Whether every record of the week was read, so that none means zero. */
+function readWhole(quality: SourceQuality | undefined): boolean {
+  return (
+    quality !== undefined &&
+    quality.status !== "fetch_failed" &&
+    quality.status !== "invalid" &&
+    !quality.truncated &&
+    !quality.exclusions["invalid"]
+  );
+}
+
 const UNKNOWN_WORKOUTS: WeeklySummary["workouts"] = {
   count: null,
   scored_count: null,
@@ -175,7 +185,8 @@ export async function getWeeklySummary(
   );
   const days = daysInRange(history);
   const strains = pointsOf(days, "day_strain").map((point) => point.value);
-  const workoutsRead = history.sources.workout && completeSource(history.sources.workout);
+  const support = trendEvidence(history, "weekly-summary-3");
+  const workoutsRead = readWhole(support.data_quality.sources["workout"]);
 
   return {
     week_start: history.range.start,
@@ -193,6 +204,6 @@ export async function getWeeklySummary(
       max_daily_strain: strains.length ? Math.max(...strains) : null,
     },
     measured_days: countMeasured(days),
-    ...trendEvidence(history, "weekly-summary-3"),
+    ...support,
   };
 }

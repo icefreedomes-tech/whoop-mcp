@@ -1,23 +1,24 @@
 /**
  * Tool: get_daily_metrics
  *
- * One row per day with every daily metric WHOOP exposes (recovery, sleep, day
- * strain, energy, heart rate, steps, naps and workouts), each judged against
- * your own previous 30 days.
+ * One row per WHOOP cycle with every daily metric WHOOP exposes (recovery, sleep,
+ * day strain, energy, heart rate, steps, naps and workouts). Those of
+ * NORM_METRICS are judged against your own previous 30 days.
  */
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { addDays, dataQualitySchema, DISCLAIMER } from "./analytics-utils.js";
+import { addDays, dataQualitySchema, DISCLAIMER, exclude, warningsOf } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
 import {
+  dateLimitations,
   DAY_RULE,
-  daysSince,
+  daysAsked,
   evidence,
-  lastDays,
   loadDayHistory,
   onePerDate,
   OWN_STATISTICS,
+  RECORDS_USED,
 } from "./day-history.js";
 import { dayValuesSchema, round, settledValue, type DayValues } from "./day-values.js";
 import { mean, standardDeviation } from "./stats-utils.js";
@@ -140,10 +141,23 @@ function flagRow(row: DayValues, allRows: DayValues[]): DailyRow {
     const current = normValue(row, metric);
     const norm = current === null ? null : normFor(allRows, row.date, metric);
     if (current === null || !norm) continue;
-    if (current < norm.low) outOfNorm[metric] = "low";
-    else if (current > norm.high) outOfNorm[metric] = "high";
+    // As precise as the bounds, which are rounded: else 58.4021 would lie above a norm of 58.4.
+    const compared = round(current);
+    if (compared < norm.low) outOfNorm[metric] = "low";
+    else if (compared > norm.high) outOfNorm[metric] = "high";
   }
   return { ...row, out_of_norm: outOfNorm };
+}
+
+/** Say of how many records a part contradicts itself, so that only this part is unknown. */
+function countContradictions(
+  { sleep, cycle }: DailyMetrics["data_quality"]["sources"],
+  rows: DayValues[]
+): void {
+  const without = (part: keyof DayValues, scored: keyof DayValues): number =>
+    rows.filter((row) => row[scored] !== null && row[part] === null).length;
+  if (sleep) exclude(sleep, "invalid_need", without("sleep_need_hours", "asleep_hours"));
+  if (cycle) exclude(cycle, "invalid_heart_rate", without("max_heart_rate", "day_strain"));
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +176,7 @@ export async function getDailyMetrics(
   const history = await loadDayHistory(
     client,
     {
-      rangeFor: (localNow) => (start ? daysSince(start, days, localNow) : lastDays(localNow, days)),
+      rangeFor: daysAsked(start, days),
       sources: ["recovery", "workout"],
       daysBefore: NORM_WINDOW_DAYS,
     },
@@ -178,11 +192,13 @@ export async function getDailyMetrics(
   const latest = history.days[0];
   const active = !start && latest?.cycle && isCurrentCycle(latest.cycle, now) ? latest : undefined;
   const separate = active && !inRange.includes(active) ? active : undefined;
-  const { warnings, data_quality } = evidence(history, "daily-metrics-5", [
-    ...inRange,
-    ...(separate ? [separate] : []),
-  ]);
+  const shown = [...inRange, ...(separate ? [separate] : [])];
+  const { data_quality } = evidence(history, "daily-metrics-5", shown);
   const { sources } = data_quality;
+  countContradictions(
+    sources,
+    shown.map((day) => day.values)
+  );
   const cyclesRead = history.sources.cycle?.status === "available";
   if (!start && !active && cyclesRead && !history.days.some((day) => day.date === today))
     if (sources.cycle) sources.cycle.status = "stale";
@@ -196,19 +212,21 @@ export async function getDailyMetrics(
     ) as DailyMetrics["norms"],
     method: METHOD,
     truncated: Object.values(sources).some((quality) => quality.truncated),
-    ...(warnings ? { warnings } : {}),
+    ...warningsOf(sources),
     disclaimer: DISCLAIMER,
     data_quality: {
       ...data_quality,
       limitations: [
         "Null activity counts mean the corresponding source was incomplete or unavailable, not zero.",
         "Open cycles report observed totals so far; step and strain comparisons use completed cycles only.",
-        "The returned row count is the observed count, not the number of requested calendar days.",
+        "period.days counts the rows, one per WHOOP cycle, not calendar days: a date on which two cycles end has two rows, and a date without a record has none.",
         "For a default date range, current_cycle contains a recent open cycle (started within 48 hours) only when it falls outside the days table. Its date is not shifted or counted twice.",
-        "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longer sleep.",
+        "Norms cover the 30 days before the last day of the period, which is never part of its own norm. A day with two WHOOP cycles counts once, by the longest sleep that has or can still get a score.",
         "Records fetched include the days around the period and those of the norms; records used and exclusions are of the days shown.",
+        RECORDS_USED,
         DAY_RULE,
         OWN_STATISTICS,
+        ...dateLimitations(history),
       ],
     },
   };

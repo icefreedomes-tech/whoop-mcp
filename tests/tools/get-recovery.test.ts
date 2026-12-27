@@ -3,6 +3,7 @@ import {
   getRecoveryCollection,
   type OrderedRecoveries as RecoveryCollection,
 } from "../../src/tools/get-recovery.js";
+import type { WhoopClient } from "../../src/api/client.js";
 import { WhoopApiError } from "../../src/api/errors.js";
 import { ENDPOINT_RECOVERY } from "../../src/api/endpoints.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
@@ -161,9 +162,10 @@ describe("order of a page of recoveries", () => {
     vi.useRealTimers();
   });
 
-  function spied(world: WhoopWorld): { get: ReturnType<typeof vi.fn>; paths: () => string[] } {
-    const get = vi.fn(createFakeWhoop(world).get);
-    return { get, paths: () => get.mock.calls.map(([path]) => String(path)) };
+  function spied(world: WhoopWorld): WhoopClient & { paths: () => string[] } {
+    const client = createFakeWhoop(world);
+    const { mock } = vi.spyOn(client, "get");
+    return { get: client.get, paths: () => mock.calls.map(([path]) => path) };
   }
 
   /** Days on which the nights of these recoveries ended. */
@@ -209,6 +211,25 @@ describe("order of a page of recoveries", () => {
 
     const times = wakeTimes(world, page);
     expect(times).toEqual(newestFirst(times));
+  });
+
+  it("goes by the latest version of a night, wherever the earlier one is listed", async () => {
+    const world = regularWorld();
+    const night = world.sleeps.find((sleep) => sleep.id === world.recoveries[2]!.sleep_id)!;
+    const earlier = {
+      ...structuredClone(night),
+      end: "2026-04-15T12:00:00.000Z",
+      updated_at: "2026-04-01T08:00:00.000Z",
+    };
+    const expected = await getRecoveryCollection(createFakeWhoop(world), { limit: 6 });
+
+    for (const sleeps of [
+      [earlier, ...world.sleeps],
+      [...world.sleeps, earlier],
+    ]) {
+      const client = createFakeWhoop({ ...world, sleeps });
+      expect(await getRecoveryCollection(client, { limit: 6 })).toEqual(expected);
+    }
   });
 
   it("asks by id for a night that was synced long after it was slept", async () => {
@@ -293,6 +314,25 @@ describe("order of a page of recoveries", () => {
     });
     expect(asked).toHaveLength(12);
     expect(page.warnings).toEqual([expect.stringMatching(/^The nights of 2 of 12 records/)]);
+  });
+
+  it("puts a page of two in order", async () => {
+    const world = regularWorld();
+    world.recoveries = [world.recoveries[1]!, world.recoveries[0]!];
+    const times = wakeTimes(world, await getRecoveryCollection(createFakeWhoop(world), {}));
+    expect(times).toEqual(["2026-04-15T05:30:00.000Z", "2026-04-14T05:45:00.000Z"]);
+  });
+
+  it("puts several without a readable sleep last, as WHOOP lists them", async () => {
+    const world = regularWorld();
+    world.recoveries = world.recoveries.slice(0, 5);
+    const [first, , third] = world.recoveries;
+    const lost = [first!.sleep_id, third!.sleep_id];
+    world.sleeps = world.sleeps.filter((sleep) => !lost.includes(sleep.id));
+    const page = await getRecoveryCollection(createFakeWhoop(world), {});
+    expect(page.records.map((record) => record.sleep_id).slice(-2)).toEqual(lost);
+    const times = wakeTimes(world, page).slice(0, 3);
+    expect(times).toEqual(newestFirst(times));
   });
 
   it("puts a recovery without a readable sleep after the dated ones", async () => {

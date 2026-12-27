@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A persistent per-app request budget covers data reads, retries and token exchanges in the same data directory.
+- Analytical tools agree on disputed cycle dates and equivalent ISO offsets, and report failures of the local date source. Latest resources follow cursors past empty pages and invalid items.
 - New README for this fork, with a synthetic illustration instead of screenshots, and a `SECURITY.md` that describes the remote connector. A test compares the settings, tools and links they name with the code.
 - Optional Dot Bridge in `adapters/dot-bridge/`: source, setup guide and synthetic tests of an owner-private ChatGPT Sites adapter that connects through the device authorization. No hosted instance and no address, key or project ID is included.
 - Every approved agent has its own connection, kept in `connections.json` beside the WHOOP tokens and apart from them. The owner lists connections at `GET /connections` and ends one with `DELETE /connections/{id}`; an agent ends its own at `/revoke` (RFC 7009). The other agents and the WHOOP authorization are not touched.
@@ -20,16 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WHOOP_REDIRECT_URI` is now honoured, and `CALLBACK_HOST` / `CALLBACK_TIMEOUT_MS` configure the first-run OAuth callback, so authorization can complete behind a cloud proxy.
 - A broken output contract names the mismatched fields — paths and type messages only, never values — instead of a bare "did not match" error.
 - Warnings are logged for every rejected `/mcp` request from an authenticated client (status, JSON-RPC method, session and protocol-version metadata) and for every tool call that ends in an error (tool name and the kind of failure). Params, results and health values are not logged.
-- `get_daily_metrics`: one row per day with every daily metric WHOOP exposes (recovery with HRV, resting HR, SpO2 and skin temperature; sleep stages, need, performance, efficiency, consistency and respiratory rate; naps; day strain; energy in kJ and kcal; heart rate; steps; workouts). Each metric is flagged high or low against mean ± 2 SD of your previous 30 days.
+- `get_daily_metrics`: one row per WHOOP cycle, named by the day you woke up, with every daily metric WHOOP exposes (recovery with HRV, resting HR, SpO2 and skin temperature; sleep stages, need, performance, efficiency, consistency and respiratory rate; naps; day strain; energy in kJ and kcal; heart rate; steps; workouts). Nine main metrics are flagged high or low against mean ± 2 SD of your previous 30 days.
 - Steps: the cycle's `step_count` (added by WHOOP on 2026-09-23) is validated, shown in `get_today` and `get_calendar`, and available to `get_trend`.
 - `get_trend` covers SpO2, skin temperature, respiratory rate and steps.
 
-- A failed tool call names its kind in `_meta.reason`, such as `invalid_dates` or `whoop_unreachable`, for a client that has words of its own for it.
+- A call that fails in the tool names its kind in `_meta.reason`, such as `invalid_dates` or `whoop_unreachable`, for a client that has words of its own for it. Arguments that do not fit the input schema never reach the tool: they are refused with error `-32602` and no reason.
 - The Dot Bridge offers only the tools that its server has confirmed, so five in aggregate mode with the descriptions of that mode, and says what kind of failure a read met. A connection whose server has not said what it has gets the commands of the bridge only; `whoop_connection_status` asks again. A saved connection that can no longer be read, after a change of the encryption key, is reported as `unreadable`; only an explicit `forget_whoop_connection` removes it. That command used to fail with all others.
 - `doctor` checks the redirect URI and the callback timeout, and `setup --verify` signs in with the settings that the client gets.
 
 ### Changed
-- **Breaking:** a trend needs four measured days. With fewer, `get_trend` and `get_weekly_summary` keep the values and their statistics, and the direction is null. This is a rule of this server, not a WHOOP standard.
+- An authorization code that comes a second time, from the same client and with its verifier, ends the connection made with it, as RFC 6749 (4.1.2) advises. It was only refused.
+- The log and `doctor` warn of an `MCP_AUTH_TOKEN` or `MCP_JWT_SECRET` shorter than 32 characters, without showing it. The server starts with it as before. Tokens that `/mcp` refuses leave one line a minute at most, with their number.
+- CI builds the Docker image and starts it once, and may only read the repository. Releases are created with GitHub's own command instead of an action of somebody else.
+- **Breaking:** a trend needs four measured days. With fewer, the direction is null in `get_trend` and `get_weekly_summary`; `get_trend` keeps the values, and from two measured days on their statistics. This is a rule of this server, not a WHOOP standard.
 - **Breaking:** in aggregate mode a figure that rests on fewer than four measured days, nights or scored workouts is null. The average of one day is the value of that day. README says why this is still not anonymity.
 - **Breaking:** a `CALLBACK_TIMEOUT_MS`, `WHOOP_MCP_DISABLE_RESOURCES` or `WHOOP_REDIRECT_URI` that cannot be understood stops the server, `setup` and `doctor`. `CALLBACK_TIMEOUT_MS=5m` was read as 5 ms.
 - **Breaking:** "last 7 days" means seven dates with today as the last, as in the analytical tools; it covered eight. The analytical tools refuse a period that begins after today in the same words.
@@ -53,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The notes in `data_quality` and the README say which figures are WHOOP's and which are this server's own statistics. Aggregate mode keeps these notes, where it used to drop them.
 - `get_weekly_summary`, `get_calendar`, `compare_periods` and `get_trend` say with `measured_days` on how many days each average rests.
 - Today is told by the offset of the latest cycle, sleep or workout that was read; the offset of an open cycle begun before a flight used to win. A day taken twelve hours after the start of a cycle, when its sleep is unknown, is called approximate.
-- A day with two WHOOP cycles counts once in the norms of `get_daily_metrics` and in `get_baselines`, by the longer sleep, as in the other averages.
+- A day with two WHOOP cycles counts once in the norms of `get_daily_metrics` and in `get_baselines`, by its main sleep, as in the other averages.
+- Descriptions and notes promise what the tools do. `get_daily_metrics` has one row per cycle, so `period.days` counts rows, and names the metrics it judges against a norm; `get_trend` has statistics from two measured days on; `compare_periods` says what a time as a bound means; a note tells that `records_used` counts scored records only. The values and the fields of the answers are the same.
 - **Breaking (library use):** `createHttpServer` requires a `createMcpServer` factory, and `HttpServerResult.transport` is replaced by `sessionCount()`.
 
 ### Fixed
@@ -73,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A night whose sleep cannot be read is dated by the time its recovery was written; twelve hours after the start of a cycle could be the next day. While that day is only an estimate, `get_today` gives the recovery in `last_recorded_night` with `date_estimated: true`, not as today's. Rows of `get_calendar` and `get_daily_metrics` carry the same mark.
 - Every tool tells today by the same records, counts a record that came in two versions once, and leaves out records and ends of cycles from the future.
 - A longer sleep that WHOOP cannot score no longer hides the scored one of that night. One that still waits for its score does: a part must not pass for the night.
+- The same holds between two cycles that end on one day. The shorter scored sleep told that day in the calendar, trends, averages, norms and sleep debt until WHOOP had scored the longer one; now the day has no sleep until then. Which of two is longer is measured from falling asleep to waking up in both cases. Of two as long the one that ended later counts, then the lower id; the order in which WHOOP listed them used to decide within one cycle.
+- A date, a month or an expression such as "yesterday" as the `end` of a collection takes in all of its last day. It was sent as the last millisecond of that day, and WHOOP leaves out the moment given as `end`. A time that is given is sent as it is.
 - `get_today` keeps the last workout when no cycle can be shown.
 - `data_quality` of `get_daily_metrics` speaks of the days shown, not of the whole history behind the norms.
 - The `health_check` prompt asks `get_today`. It sent the assistant to resources that can be of another day or switched off.
@@ -132,6 +140,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A cycle whose sleep cannot be read has one date in every tool. `get_trend` of strain and steps did not read the recovery that dates such a cycle, so after a day of sleep it could stand a day later than in `get_calendar`.
 - `get_daily_metrics` counts the workouts of `current_cycle` in `data_quality`. They were shown, and the source was called missing.
 - `get_today` gives every night the date that it has in the other tools. After a journey west across the date line it told the night of tomorrow's date as today's, while `get_calendar` showed the one before.
+- `get_daily_metrics` compares a day with its norm at the two decimals at which the norm is told. It compared the exact value with rounded bounds, so an HRV of 58.4021 that was the same every day was called high each time, and any value within a rounding step of a bound could be.
+- A value that repeats has itself as its mean, no deviation and no slope. The sum of many equal decimals is off by a rounding error, so `get_baselines` said `constant_baseline: false` with a deviation of 0.00000000000001.
+- A value exactly at a limit is no longer judged by a rounding error. `get_trend` names no anomaly that lies exactly two deviations from the mean, as the fifth of five measured days with four equal ones always does, and no direction or higher confidence for a fit of exactly 0.4 or 0.7; `compare_periods` calls a change of exactly five percent unchanged, such as sleep of 8 and of 8.4 hours.
+- Every tool tells the same today after days without a synchronisation. When the days that were read held no record, today fell back to UTC: far from Greenwich a table or an average ended a day early, and `get_calendar`, `get_weekly_summary` and `compare_periods` refused the local today as a day that has not come. A day that is named and has begun only in some places is now told by the latest record of any kind, workouts included.
+- Today follows the newest record also when one of its measurements is broken, in every tool. Its time and offset are known then. `get_today` followed such a cycle or sleep and the other tools did not, so after a journey they could differ by a day; a workout was followed by none. The broken record gives no figure and is counted as invalid, as before.
+- The prompts `weekly_health_review`, `sleep_analysis` and `workout_recap` ask every tool for the same local days, workouts included. They read a page of ten records beside a trend of thirty days and a summary of the calendar week. `workout_recap` asks for the recovery it speaks of and describes it, instead of judging whether a load is sustainable.
+- A prompt never asks for a list of workouts by "last 14 days", which begins at a midnight in UTC: it held a day too many or lacked one beside the table of local days. `workout_recap` takes number, sports and strain from `get_weekly_summary` for the two weeks of the table, and `weekly_health_review` from the table. The latter refuses a number of `days` other than 1 to 90, and speaks of no trend for fewer than seven days.
+- A broken record costs its own day only. One workout with an impossible value, read for the norms of the 30 days before, made the workouts of every day on show unknown, and a broken sleep of any date let in a recovery that has no night of its own.
+- A night whose measurements are broken stays the night of its day, without figures. A short rest of the same night was told as the whole night, by `get_today` as well when the state of the record was the broken part.
+- A recovery that names a daytime sleep never stands for the night, also when that sleep is broken. The broken sleep made it unknown whether the cycle had a night, and the recovery was let in.
+- `data_quality` counts a broken record as invalid only where its day is shown, or where nothing tells its day. A source is called invalid, not missing, when the days shown have only broken records of it.
+- Of two versions of a record the latest holds, whether or not it can be used, in every tool and in whatever order WHOOP lists them. A broken version was thrown away before the versions were compared: a broken latest one left the figures of the earlier one standing, while `get_today` said nothing, and a broken earlier one made the workouts of its day and week unknown.
+- What a broken latest version of a sleep still tells of itself holds as well: whether it was of the daytime, its cycle, and its times when they are possible. Only the rest is taken from the version before. A sleep corrected to one of the daytime, in a version with a broken time, brought its recovery back.
+- Of versions written at the same time the sound one counts, for its figures and for the local time by which today is told. When sound ones differ, nothing says which holds: only what all of them agree on is told, and the record counts once as invalid. Its figures are left out, and a disputed kind of sleep, cycle, time or offset is unknown, together with the day that rests on it. The one that WHOOP listed first was told, or the one whose keys sorted first.
+- `get_today` finds the night when versions of a short sleep fill the first page. It reads further pages until it holds all of the newest records and of the nights on show, up to the limit of the other tools, and says when that was not enough or a page failed. On an ordinary account it asks for no more than before.
+- An empty or unreadable first page with a cursor to the next one no longer passes for the end of a collection. `get_today` showed a night of yesterday as that of today when the workout that tells the new time zone stood on the second page, and it and the tools over several days took the wrong day for today. When cycles, sleeps, workouts or recoveries cannot be read far enough, `get_today` names each of them.
+- Figures of a record that contradict each other are left out by every analytical tool and named in `warnings`: more sleep than time in bed, a need for sleep below zero, an average heart rate above the highest. The direct read tools give the record as WHOOP does.
+- A record served twice with its keys in another order counts once against the limit of records.
+- The averages of `get_calendar` are rounded once. An average of sleep hours came from hours that were rounded already and could miss by a tenth, and a tie could be rounded down.
+- **Breaking:** `MCP_TRUST_PROXY`, `MCP_DYNAMIC_CLIENTS` and `MCP_DEVICE_AUTH` take `1`, `true`, `0` and `false` like `WHOOP_MCP_DISABLE_RESOURCES`, and any other word stops the server. `MCP_TRUST_PROXY=true` did not count, and `MCP_DEVICE_AUTH=0` turned nothing off. `doctor` finds such words.
+- A failed read of a resource is reported through the logger. It was a plain line, which hosting platforms show as an error.
+- Records are taken for versions of each other only by an id that WHOOP could have given. Two sleeps with an empty id passed for one.
+- An empty `start` is refused as an invalid date by `get_calendar`, `get_daily_metrics` and `get_sleep_debt`, as by the other tools. They answered for their default days.
+- `setup --verify=false` does not verify. It signed in like `--verify`. Any value other than `true` and `false` is refused, after a space as well.
+- The Docker command in the Dockerfile lets the first WHOOP sign-in come back into the container and keeps it on a volume.
 
 ## [0.7.0] - 2026-09-10
 

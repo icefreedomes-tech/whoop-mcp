@@ -5,8 +5,10 @@
  */
 
 import { z } from "zod";
-import { HOUR_MS, asleepHours, type SourceQuality } from "./analytics-utils.js";
+import { heartRates, sleepNeed } from "../api/contradictions.js";
+import { HOUR_MS, asleepHours } from "./analytics-utils.js";
 import type { CycleDay } from "./daily-rows.js";
+import { agreed } from "./record-versions.js";
 
 const KJ_PER_KCAL = 4.184;
 const value = z.number().finite().nullable();
@@ -62,9 +64,10 @@ export const dayValuesSchema = z.object({
 
 export type DayValues = z.infer<typeof dayValuesSchema>;
 
+/** A tie goes up, also one that binary fractions put a hair below it, as in 8.549999999999999. */
 export function round(input: number, places = 2): number {
   const factor = 10 ** places;
-  return Math.round(input * factor) / factor;
+  return Math.round(Number((input * factor).toPrecision(12))) / factor;
 }
 
 function hours(milli: number): number {
@@ -78,27 +81,16 @@ export function recoveryZone(score: number): "green" | "yellow" | "red" {
   return "red";
 }
 
-/** Whether every sleep and workout was read, so that none of them means zero. */
-export type DailyCompleteness = { sleep: boolean; workout: boolean };
-
-export function completeSource(quality: SourceQuality): boolean {
-  return (
-    quality.status !== "fetch_failed" &&
-    quality.status !== "invalid" &&
-    !quality.truncated &&
-    !(quality.exclusions.invalid ?? 0)
-  );
-}
-
 /** Everything WHOOP measured for one cycle, unscored parts left null. */
-export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayValues {
+export function dayValues(day: CycleDay): DayValues {
   const recovery = day.recovery?.score_state === "SCORED" ? (day.recovery.score ?? null) : null;
   const sleep = day.sleep?.score_state === "SCORED" ? (day.sleep.score ?? null) : null;
   const cycle = day.cycle?.score_state === "SCORED" ? (day.cycle.score ?? null) : null;
   const stages = sleep?.stage_summary;
-  const need = sleep?.sleep_needed;
-  // Without its cycle there is no telling which workouts belong to the day.
-  const workoutsKnown = completeness.workout && day.cycle !== undefined;
+  const needed = sleep && sleepNeed(sleep.sleep_needed);
+  const need = needed && sleep.sleep_needed;
+  const pulse = cycle && heartRates(cycle);
+  const { sleepsKnown, workoutsKnown } = day;
   const sports: string[] = [];
   for (const workout of day.workouts) {
     if (!sports.includes(workout.sport_name)) sports.push(workout.sport_name);
@@ -118,8 +110,8 @@ export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayVa
     spo2_pct: recovery?.spo2_percentage ?? null,
     skin_temp_celsius: recovery?.skin_temp_celsius ?? null,
     user_calibrating: recovery ? recovery.user_calibrating : null,
-    sleep_start: day.sleep?.start ?? null,
-    sleep_end: day.sleep?.end ?? null,
+    sleep_start: (day.sleep && agreed(day.sleep, ({ start }) => start)) ?? null,
+    sleep_end: (day.sleep && agreed(day.sleep, ({ end }) => end)) ?? null,
     time_in_bed_hours: stages ? hours(stages.total_in_bed_time_milli) : null,
     asleep_hours: sleep && day.sleep ? round(asleepHours(day.sleep)) : null,
     light_hours: stages ? hours(stages.total_light_sleep_time_milli) : null,
@@ -131,29 +123,20 @@ export function dayValues(day: CycleDay, completeness: DailyCompleteness): DayVa
     sleep_need_debt_hours: need ? hours(need.need_from_sleep_debt_milli) : null,
     sleep_need_recent_strain_hours: need ? hours(need.need_from_recent_strain_milli) : null,
     sleep_need_recent_nap_hours: need ? hours(need.need_from_recent_nap_milli) : null,
-    sleep_need_hours: need
-      ? hours(
-          need.baseline_milli +
-            need.need_from_sleep_debt_milli +
-            need.need_from_recent_strain_milli +
-            need.need_from_recent_nap_milli
-        )
-      : null,
+    sleep_need_hours: needed ? hours(needed.total) : null,
     sleep_performance_pct: sleep?.sleep_performance_percentage ?? null,
     sleep_efficiency_pct: sleep?.sleep_efficiency_percentage ?? null,
     sleep_consistency_pct: sleep?.sleep_consistency_percentage ?? null,
     respiratory_rate: sleep?.respiratory_rate ?? null,
     sleep_cycles: stages?.sleep_cycle_count ?? null,
     disturbances: stages?.disturbance_count ?? null,
-    naps: completeness.sleep ? day.naps.length : null,
-    nap_hours: completeness.sleep
-      ? hours(day.naps.reduce((total, nap) => total + span(nap), 0))
-      : null,
+    naps: sleepsKnown ? day.naps.length : null,
+    nap_hours: sleepsKnown ? hours(day.naps.reduce((total, nap) => total + span(nap), 0)) : null,
     day_strain: cycle?.strain ?? null,
     energy_kj: cycle?.kilojoule ?? null,
     energy_kcal: cycle ? Math.round(cycle.kilojoule / KJ_PER_KCAL) : null,
-    average_heart_rate: cycle?.average_heart_rate ?? null,
-    max_heart_rate: cycle?.max_heart_rate ?? null,
+    average_heart_rate: pulse?.average_heart_rate ?? null,
+    max_heart_rate: pulse?.max_heart_rate ?? null,
     steps: day.cycle?.step_count ?? null,
     workouts: workoutsKnown ? day.workouts.length : null,
     workout_minutes: workoutsKnown

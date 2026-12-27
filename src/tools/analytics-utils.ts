@@ -1,8 +1,15 @@
 import { z } from "zod";
+import { RequestLimitError } from "../api/errors.js";
 import { offsetSchema } from "../api/record-schemas.js";
 import type { Sleep } from "../api/types.js";
-import type { WhoopClient } from "../api/client.js";
-import { fetchAllPages, ABSOLUTE_MAX_RECORDS } from "../api/pagination.js";
+import type { WhoopClient, WhoopGetOptions } from "../api/client.js";
+import { fetchAllPages, ABSOLUTE_MAX_RECORDS, pageReader } from "../api/pagination.js";
+import {
+  sortRecords,
+  type RecordSchema,
+  type Remainder,
+  type SortedRecords,
+} from "./record-versions.js";
 
 export const DISCLAIMER = "Statistical observation from your data, not medical advice.";
 export const DAY_MS = 86_400_000;
@@ -65,10 +72,34 @@ export function exclude(quality: SourceQuality, reason: string, count = 1): void
   if (count > 0) quality.exclusions[reason] = (quality.exclusions[reason] ?? 0) + count;
 }
 
+/** Take back what exclude counted, for records that turn out not to matter. */
+export function discount(quality: SourceQuality, reason: string, count: number): void {
+  const left = (quality.exclusions[reason] ?? 0) - count;
+  if (left > 0) quality.exclusions[reason] = left;
+  else delete quality.exclusions[reason];
+}
+
 /** Why a record without a usable score is left out. */
 export function unscoredReason(record: { score_state: string }): "pending" | "unscored" {
   return record.score_state === "PENDING_SCORE" ? "pending" : "unscored";
 }
+
+/** What to say of a source of which older records exist than could be read. */
+export function unreadHistory(name: string): string {
+  return `${name}: not all of the history could be read, so days may be missing.`;
+}
+
+/** What to say of figures that contradict each other, of one record and of several. */
+const CONTRADICTIONS: Record<string, [string, string]> = {
+  invalid_need: [
+    "record has a need for sleep that contradicts itself, which was left out.",
+    "records have a need for sleep that contradicts itself, which was left out.",
+  ],
+  invalid_heart_rate: [
+    "record has heart rates that contradict each other, which were left out.",
+    "records have heart rates that contradict each other, which were left out.",
+  ],
+};
 
 /** One plain sentence per source that is not whole. WHOOP's own error text stays out. */
 export function sourceWarnings(sources: Record<string, SourceQuality>): string[] {
@@ -87,8 +118,11 @@ export function sourceWarnings(sources: Record<string, SourceQuality>): string[]
       sentences.push(
         `${name}: WHOOP's answer did not match its documented format, so its values are missing.`
       );
-    if (quality.truncated)
-      sentences.push(`${name}: not all of the history could be read, so days may be missing.`);
+    for (const [reason, [one, several]] of Object.entries(CONTRADICTIONS)) {
+      const count = quality.exclusions[reason] ?? 0;
+      if (count) sentences.push(`${name}: ${count} ${count === 1 ? one : several}`);
+    }
+    if (quality.truncated) sentences.push(unreadHistory(name));
     return sentences;
   });
 }
@@ -128,94 +162,125 @@ export function observedPeriod(timestamps: string[]): { start: string; end: stri
   return sorted.length ? { start: sorted[0]!, end: sorted[sorted.length - 1]! } : null;
 }
 
-export function parseRecords<T>(
-  records: unknown[],
-  schema: z.ZodType<T>,
-  quality: SourceQuality
-): T[] {
-  const parsed: T[] = [];
-  for (const record of records) {
-    const result = schema.safeParse(record);
-    if (result.success) parsed.push(result.data);
-    else exclude(quality, "invalid");
-  }
-  if (!parsed.length && records.length) quality.status = "invalid";
-  return parsed;
-}
-
-export interface AnalyticsSource<T> {
-  records: T[];
+export interface AnalyticsSource<T> extends SortedRecords<T> {
   quality: SourceQuality;
-  /** Why the request failed, for a tool that cannot answer without it. */
+  /** Why a request failed, for a tool that cannot answer without it. */
   error?: unknown;
 }
 
-export async function loadAnalyticsSource<T>(
-  client: WhoopClient,
-  endpoint: string,
-  period: { start: string; end: string },
-  schema: z.ZodType<T>
-): Promise<AnalyticsSource<T>> {
-  const query = new URLSearchParams({ ...period, limit: "25" });
-  const pageSchema = z.object({
-    records: z.array(z.unknown()),
-    // WHOOP sends null on the last page, contrary to its docs' omitted field.
-    next_token: z.string().max(4096).nullish(),
-  });
-  const validatedClient: WhoopClient = {
-    get: async <Result>(path: string): Promise<Result> =>
-      pageSchema.parse(await client.get<unknown>(path)) as Result,
-  };
-  try {
-    const result = await fetchAllPages<unknown>(validatedClient, `${endpoint}?${query}`, {
-      maxRecords: ABSOLUTE_MAX_RECORDS,
-    });
-    const quality = sourceQuality(result.records.length, result.truncated);
-    const records = parseRecords(result.records, schema, quality);
-    return { records, quality };
-  } catch (error: unknown) {
-    return {
-      records: [],
-      quality: {
-        ...sourceQuality(),
-        status: error instanceof z.ZodError ? "invalid" : "fetch_failed",
-      },
-      error,
-    };
-  }
+/** A source without records, by default because nobody asked for it. */
+export function nothingRead(quality: Partial<SourceQuality> = {}): AnalyticsSource<never> {
+  return { records: [], lost: [], places: [], quality: { ...sourceQuality(), ...quality } };
+}
+
+/** A source that was asked in vain, so that anything may be missing. */
+function unreadable(status: "fetch_failed" | "invalid", error?: unknown): AnalyticsSource<never> {
+  return { ...nothingRead({ status }), lost: [{}], error };
 }
 
 const PAGE_SIZE = 25;
 
-/** The newest page of a collection, from the cache that the resources share. */
-export async function loadNewestPage<T>(
+/** How to read a collection: from where, and what of its records can be used. */
+interface Reading<T> {
+  path: string;
+  schema: RecordSchema<T>;
+  /** To keep a record that breaks the format in nothing but its measurements. */
+  remainder?: Remainder<T> | undefined;
+  options?: WhoopGetOptions;
+  /**
+   * For the newest records only: whether what was read is enough, asked after every page
+   * that is not the last. When a further page then fails, what was read before it stays.
+   */
+  isEnough?: (source: AnalyticsSource<T>) => boolean;
+}
+
+/** Read a collection page by page, up to the most that one answer may rest on. */
+async function readSource<T extends object>(
+  client: WhoopClient,
+  { path, schema, remainder, options, isEnough }: Reading<T>
+): Promise<AnalyticsSource<T>> {
+  const validated = pageReader(client, options);
+  const judge = (read: unknown[], truncated: boolean): AnalyticsSource<T> => {
+    const sorted = sortRecords(read, schema, remainder);
+    const quality = sourceQuality(read.length, truncated);
+    exclude(quality, "invalid", sorted.lost.length);
+    if (!sorted.records.length && read.length) quality.status = "invalid";
+    return { ...sorted, quality };
+  };
+  let soFar: AnalyticsSource<T> | undefined;
+  const untilEnough = isEnough && {
+    interPageDelayMs: 0,
+    isEnough: (read: unknown[]) => isEnough((soFar = judge(read, true))),
+  };
+  try {
+    const { records, truncated } = await fetchAllPages<unknown>(validated, path, {
+      maxRecords: ABSOLUTE_MAX_RECORDS,
+      ...untilEnough,
+    });
+    return judge(records, truncated);
+  } catch (error: unknown) {
+    if (error instanceof RequestLimitError) throw error;
+    const status = error instanceof z.ZodError ? "invalid" : "fetch_failed";
+    if (!soFar) return unreadable(status, error);
+    return { ...soFar, quality: { ...soFar.quality, status }, error };
+  }
+}
+
+/** Every record of a period. */
+export async function loadAnalyticsSource<T extends object>(
+  client: WhoopClient,
+  endpoint: string,
+  period: { start: string; end: string },
+  schema: RecordSchema<T>,
+  remainder?: Remainder<T>
+): Promise<AnalyticsSource<T>> {
+  const query = new URLSearchParams({ ...period, limit: String(PAGE_SIZE) });
+  return readSource(client, { path: `${endpoint}?${query}`, schema, remainder });
+}
+
+/**
+ * Whether a source holds all versions of the records that began at a time or later:
+ * WHOOP lists the newest first, so it does once an older one was read. While no record
+ * tells its time, only the last page shows that there is nothing more.
+ *
+ * @param time - By default that of the newest record
+ */
+export function reachesBack(
+  { places, quality }: Pick<AnalyticsSource<unknown>, "places" | "quality">,
+  time?: number
+): boolean {
+  const starts = places.map(({ start }) => Date.parse(start));
+  const since = time ?? Math.max(...starts);
+  return !quality.truncated || starts.some((start) => start < since);
+}
+
+/**
+ * The newest records of a collection, from the cache that the resources share: one page,
+ * and further ones only until it is enough, up to the same limit as for a period.
+ */
+export async function loadNewest<T extends object>(
   client: WhoopClient,
   endpoint: string,
   ttlMs: number,
-  schema: z.ZodType<T>
+  reading: Pick<Reading<T>, "schema" | "remainder" | "isEnough">
 ): Promise<AnalyticsSource<T>> {
-  try {
-    const page = await client.get<{ records?: unknown; next_token?: string | null } | undefined>(
-      `${endpoint}?limit=${PAGE_SIZE}`,
-      { cache: true, ttlMs }
-    );
-    const read: unknown = page?.records;
-    if (!Array.isArray(read))
-      return { records: [], quality: { ...sourceQuality(), status: "invalid" } };
-    const truncated = Boolean(page?.next_token) || read.length > PAGE_SIZE;
-    const quality = sourceQuality(read.length, truncated);
-    return { records: parseRecords(read.slice(0, PAGE_SIZE), schema, quality), quality };
-  } catch (error: unknown) {
-    return { records: [], quality: { ...sourceQuality(), status: "fetch_failed" }, error };
-  }
+  return readSource(client, {
+    isEnough: (source) => reachesBack(source),
+    ...reading,
+    path: `${endpoint}?limit=${PAGE_SIZE}`,
+    options: { cache: true, ttlMs },
+  });
 }
 
 export function finishQuality(quality: SourceQuality, records: { updated_at: string }[]): void {
   quality.records_used = records.length;
   quality.source_updated_at =
     observedPeriod(records.map((record) => record.updated_at))?.end ?? null;
+  // Unlike single records, an answer that could not be read says nothing of any day.
+  const unread =
+    quality.status === "fetch_failed" || (quality.status === "invalid" && !quality.records_fetched);
   if (records.length) quality.status = "available";
-  else if (quality.status !== "fetch_failed" && quality.status !== "invalid") {
+  else if (!unread) {
     quality.status =
       quality.exclusions.pending || quality.exclusions.open_cycle
         ? "pending"
@@ -223,6 +288,8 @@ export function finishQuality(quality: SourceQuality, records: { updated_at: str
           ? "calibrating"
           : quality.exclusions.unscored
             ? "unscored"
-            : "missing";
+            : quality.exclusions.invalid
+              ? "invalid"
+              : "missing";
   }
 }

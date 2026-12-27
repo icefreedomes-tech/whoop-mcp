@@ -13,7 +13,8 @@ const PASSWORD = "synthetic-password-for-test";
 
 async function start(
   enabled = true,
-  connections = createConnectionStore()
+  connections = createConnectionStore(),
+  trustProxy: number | false = false
 ): Promise<{
   base: string;
   provider: ReturnType<typeof createOAuthApp>["provider"];
@@ -28,6 +29,7 @@ async function start(
     client: { clientId: "legacy", redirectUris: [LEGACY] },
     deviceAuth: enabled,
     connections,
+    trustProxy,
   });
   const server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -170,6 +172,59 @@ describe("Device authorization (RFC 8628)", () => {
         404
       );
     } finally {
+      await ctx.stop();
+    }
+  });
+
+  it("keeps the slower pace it has asked for", async () => {
+    const ctx = await start();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const init = await post(ctx.base, "/device_authorization", { client_id: CLIENT });
+      const { device_code, interval } = (await init.json()) as {
+        device_code: string;
+        interval: number;
+      };
+      expect(interval).toBe(5);
+      const answerAt = async (second: number): Promise<string> => {
+        clock.mockReturnValue(now + second * 1000);
+        const body = { client_id: CLIENT, grant_type: GRANT, device_code };
+        return ((await (await post(ctx.base, "/token", body)).json()) as { error: string }).error;
+      };
+      expect(await answerAt(0)).toBe("authorization_pending");
+      expect(await answerAt(1)).toBe("slow_down"); // from now on every ten seconds
+      expect(await answerAt(11)).toBe("authorization_pending");
+      expect(await answerAt(17)).toBe("slow_down"); // fifteen
+      expect(await answerAt(31)).toBe("slow_down");
+    } finally {
+      clock.mockRestore();
+      await ctx.stop();
+    }
+  });
+
+  it("holds 128 open requests and no more until some of them expire", async () => {
+    const ctx = await start(true, createConnectionStore(), 1);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    // Each from an address of its own, so that the limit of requests is not what refuses.
+    const ask = (caller: number): Promise<Response> =>
+      fetch(`${ctx.base}/device_authorization`, {
+        method: "POST",
+        headers: { "x-forwarded-for": `192.0.2.${caller}` },
+        body: new URLSearchParams({ client_id: CLIENT }),
+      });
+    try {
+      const answers = await Promise.all(Array.from({ length: 128 }, (_, caller) => ask(caller)));
+      expect(answers.every(({ status }) => status === 200)).toBe(true);
+      const refused = await ask(200);
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toEqual({ error: "temporarily_unavailable" });
+
+      clock.mockReturnValue(now + 600_001);
+      expect((await ask(201)).status).toBe(200);
+    } finally {
+      clock.mockRestore();
       await ctx.stop();
     }
   });

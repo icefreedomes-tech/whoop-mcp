@@ -7,25 +7,23 @@
  */
 
 import { z } from "zod";
+import { RequestLimitError } from "../api/errors.js";
 import { WhoopApiError, type WhoopClient } from "../api/client.js";
 import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY } from "../api/endpoints.js";
-import {
-  cycleRecordSchema,
-  recoveryRecordSchema,
-  sleepRecordSchema,
-  workoutRecordSchema,
-} from "../api/record-schemas.js";
+import { recoveryRecordSchema } from "../api/record-schemas.js";
 import { DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   asleepHours,
   DAY_MS,
   dataQualitySchema,
+  exclude,
   HOUR_MS,
-  loadNewestPage,
+  loadNewest,
   localDay,
   observedPeriod,
-  parseRecords,
+  reachesBack,
   sourceQualitySchema,
+  unreadHistory,
   type SourceQuality,
 } from "./analytics-utils.js";
 import {
@@ -39,8 +37,15 @@ import {
   type SleepRecord,
   type WorkoutRecord,
 } from "./daily-rows.js";
-import { DAY_RULE, latestOffset, loadNewestPages } from "./day-history.js";
-import { completeSource, recoveryZone, round } from "./day-values.js";
+import {
+  DAY_RULE,
+  latestOffset,
+  loadNewestPages,
+  loadNewestSleeps,
+  RECORDS_USED,
+} from "./day-history.js";
+import { recoveryZone, round } from "./day-values.js";
+import { isBroken, isDisputed } from "./record-versions.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -125,7 +130,8 @@ type RecordedNight = TodaySnapshot["last_recorded_night"];
 const LIMITATIONS = [
   DAY_RULE,
   "Recovery and sleep are only of a night known to have ended today. When the latest night is another one, it stands in last_recorded_night under its own date: an earlier night, one dated a day ahead after a journey west across the date line, or one whose sleep could not be read, so that its day is an estimate (date_estimated). A source with records of such nights only is stale. Latest workout may be historical.",
-  "Of two nights that ended today it shows the later one, which opened the current cycle; the tools over several days tell such a day by its longer sleep.",
+  "Of two nights that ended today it shows the later one, which opened the current cycle; the tools over several days tell such a day by the longest sleep that has or can still get a score.",
+  RECORDS_USED,
   "Fetch time and cache status are not available from the client.",
   "Workout recording coverage: raw values at or below 1 use the observed fraction convention; values above 1 use the documented percentage scale. A value of 1 is ambiguous in the documentation.",
 ];
@@ -134,9 +140,26 @@ const LIMITATIONS = [
 // Loading
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether enough recoveries were read. They tell no time or place, so one that names its
+ * cycle is enough: those of the cycles on show are asked for one by one (see cyclesToAsk).
+ */
+function tellsCycle({
+  records,
+  lost,
+  quality,
+}: Pick<RecordSources["recovery"], "records" | "lost" | "quality">): boolean {
+  return (
+    !quality.truncated || records.length > 0 || lost.some(({ cycle_id }) => cycle_id !== undefined)
+  );
+}
+
 async function loadSources(client: WhoopClient): Promise<RecordSources> {
   const [recovery, others] = await Promise.all([
-    loadNewestPage(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, recoveryRecordSchema),
+    loadNewest(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, {
+      schema: recoveryRecordSchema,
+      isEnough: tellsCycle,
+    }),
     loadNewestPages(client),
   ]);
   return { recovery, ...others };
@@ -151,23 +174,33 @@ interface RecordedDays {
   today: string;
   /** Cycles that have begun with their main sleeps and recoveries, newest first. */
   days: CycleDay[];
+  /** Whether every sleep of the cycles on show was read, however many older ones were not. */
+  complete: boolean;
 }
 
 function recordedDays(sources: RecordSources, now: Date): RecordedDays {
   keepCurrent(sources, now);
-  const { recovery, sleep, cycle, workout } = sources;
-  const records = {
-    cycles: cycle.records,
-    sleeps: sleep.records,
-    recoveries: recovery.records,
-    workouts: workout.records,
-  };
-  // The latest night is on the first page, so unread older pages do not matter.
-  const sleepsComplete = completeSource({ ...sleep.quality, truncated: false });
-  return {
-    today: localDay(now.toISOString(), latestOffset(records)),
-    days: joinByCycle(records, now, sleepsComplete),
-  };
+  const { sleep } = sources;
+  const today = localDay(now.toISOString(), latestOffset([sources], now));
+  const daysWhen = (truncated: boolean): CycleDay[] =>
+    joinByCycle({ ...sources, sleep: { ...sleep, quality: { ...sleep.quality, truncated } } }, now);
+  // Unread older pages matter only to a cycle that began before all that was read.
+  const isWhole = (day: CycleDay): boolean => reachesBack(sleep, startOf(day));
+  const unsure = daysWhen(true);
+  const days = daysWhen(false).map((day, at) => (isWhole(day) ? day : (unsure[at] ?? day)));
+  const shown = shownDays({ days, today });
+  const complete = shown.some(isNight) ? shown.every(isWhole) : reachesBack(sleep, -Infinity);
+  return { today, days, complete };
+}
+
+/** When a cycle began, or its night if that is all that is known of it. */
+function startOf({ cycle, sleep }: CycleDay): number {
+  const starts = [cycle, sleep].flatMap((record) => (record ? Date.parse(record.start) : []));
+  return Math.min(...starts);
+}
+
+function isNight(day: CycleDay): boolean {
+  return !!(day.sleep ?? day.recovery);
 }
 
 /**
@@ -175,18 +208,54 @@ function recordedDays(sources: RecordSources, now: Date): RecordedDays {
  * Every night keeps the date it has in the other tools. The cycle open now may
  * have no night.
  */
-function chooseNights({ days, today }: RecordedDays): { current?: CycleDay; other?: CycleDay } {
-  const nights = days.filter((day) => day.sleep ?? day.recovery);
+function chooseNights({ days, today }: Pick<RecordedDays, "days" | "today">): {
+  current?: CycleDay;
+  other?: CycleDay;
+} {
+  const nights = days.filter(isNight);
   const current = nights.find((night) => night.date === today && !night.dateEstimated);
   return { current, other: nights[0] === current ? undefined : nights[0] };
 }
 
-/** Cycles on show whose recovery was not on the first page. */
-function cyclesWithoutRecovery(recorded: RecordedDays): number[] {
+/** The cycles of which something is shown: that of today, or else the newest, and the other night's. */
+function shownDays(recorded: Pick<RecordedDays, "days" | "today">): CycleDay[] {
   const { current, other } = chooseNights(recorded);
-  const shown = [current ?? recorded.days[0], other];
-  const ids = shown.flatMap((day) => (day && !day.recovery ? [day.cycleId] : []));
-  return [...new Set(ids)];
+  return [...new Set([current ?? recorded.days[0], other])].flatMap((day) => day ?? []);
+}
+
+/**
+ * The recorded days, with older sleeps read when versions of a few of them filled the
+ * first page and left out a night on show. When those cannot be read, what was read stays.
+ */
+async function readNights(
+  client: WhoopClient,
+  sources: RecordSources,
+  now: Date
+): Promise<RecordedDays> {
+  const recorded = recordedDays(sources, now);
+  if (recorded.complete || sources.sleep.error) return recorded;
+  sources.sleep = await loadNewestSleeps(
+    client,
+    (source) => recordedDays({ ...sources, sleep: source }, now).complete
+  );
+  return recordedDays(sources, now);
+}
+
+/**
+ * Cycles on show whose recovery was not on the first page, or of which a later version
+ * may stand on the next one, since the page holds no other cycle. One of which versions
+ * contradict each other is not asked for: the other tools could not follow that answer.
+ */
+function cyclesToAsk(
+  { records, lost, quality }: RecordSources["recovery"],
+  days: CycleDay[]
+): number[] {
+  const ids = new Set(days.map((day) => day.cycleId));
+  const isCut = quality.truncated && records.every(({ cycle_id }) => ids.has(cycle_id));
+  const disputed = lost.filter(isDisputed).map(({ cycle_id }) => cycle_id);
+  return days
+    .filter(({ recovery, cycleId }) => (isCut || !recovery) && !disputed.includes(cycleId))
+    .map(({ cycleId }) => cycleId);
 }
 
 /**
@@ -213,6 +282,7 @@ async function addRecoveries(
           // Not counted as excluded: the page may have held the same broken record.
         } else quality.status = "invalid";
       } catch (error: unknown) {
+        if (error instanceof RequestLimitError) throw error;
         const none = error instanceof WhoopApiError && error.statusCode === 404;
         if (!none) quality.status = "fetch_failed";
       }
@@ -226,9 +296,10 @@ async function completeDays(
   sources: RecordSources,
   now: Date
 ): Promise<RecordedDays> {
-  const recorded = recordedDays(sources, now);
-  if (sources.recovery.error) return recorded;
-  const missing = cyclesWithoutRecovery(recorded);
+  const recorded = await readNights(client, sources, now);
+  // When not even the first page could be read, single ones cannot be either.
+  if (sources.recovery.error && !sources.recovery.quality.truncated) return recorded;
+  const missing = cyclesToAsk(sources.recovery, shownDays(recorded));
   if (!missing.length) return recorded;
   await addRecoveries(client, sources.recovery, missing);
   return recordedDays(sources, now);
@@ -256,18 +327,20 @@ function stateOf(record: Scorable): SourceQuality["status"] {
  * @param passedOver - The source has records, but none is of today
  */
 function settle<T extends Scorable>(
-  chosen: unknown,
-  schema: z.ZodType<T>,
+  record: T | undefined,
   quality: SourceQuality,
   passedOver = false
 ): T | undefined {
-  if (!chosen) {
+  if (!record) {
     // A source that failed or broke its format says so itself.
     if (passedOver && quality.status === "missing") quality.status = "stale";
     return undefined;
   }
-  const [record] = parseRecords([chosen], schema, quality);
-  if (!record) return undefined;
+  if (isBroken(record)) {
+    exclude(quality, "invalid");
+    quality.status = "invalid";
+    return undefined;
+  }
   quality.source_updated_at = record.updated_at;
   quality.status = stateOf(record);
   quality.records_used = quality.status === "available" ? 1 : 0;
@@ -275,11 +348,11 @@ function settle<T extends Scorable>(
 }
 
 function settleRecovery(
-  chosen: unknown,
+  chosen: RecoveryRecord | undefined,
   quality: SourceQuality,
   passedOver = false
 ): RecoveryRecord | undefined {
-  const record = settle(chosen, recoveryRecordSchema, quality, passedOver);
+  const record = settle(chosen, quality, passedOver);
   if (record?.score?.user_calibrating) quality.status = "calibrating";
   return record;
 }
@@ -331,7 +404,7 @@ function nightSection(night: CycleDay | undefined, sources: RecordSources): Reco
     sleep: sources.sleep.quality,
   });
   const recovery = recoverySection(settleRecovery(night.recovery, quality.recovery));
-  const sleep = sleepSection(settle(night.sleep, sleepRecordSchema, quality.sleep));
+  const sleep = sleepSection(settle(night.sleep, quality.sleep));
   return {
     date: night.date,
     date_estimated: night.dateEstimated,
@@ -378,7 +451,8 @@ function describeNight({ recovery, sleep }: Pick<TodaySnapshot, "recovery" | "sl
 
 function summarize(
   sections: Pick<TodaySnapshot, "recovery" | "sleep" | "strain" | "last_recorded_night">,
-  sources: Record<string, SourceQuality>
+  sources: Record<string, SourceQuality>,
+  unread: string[]
 ): string {
   const { strain, last_recorded_night: other } = sections;
   const parts = describeNight(sections);
@@ -396,7 +470,7 @@ function summarize(
     .filter(([, quality]) => quality.status !== "available")
     .map(([name, quality]) => `${name}: ${quality.status}`);
   if (unavailable.length) sentences.push(unavailable.join(", "));
-  return sentences.join(". ");
+  return [...sentences, ...unread].join(". ");
 }
 
 // ---------------------------------------------------------------------------
@@ -414,20 +488,23 @@ export async function getToday(
   now: Date = new Date()
 ): Promise<TodaySnapshot> {
   const sources = await loadSources(client);
-  const { recovery, sleep, cycle, workout } = sources;
-  if ([recovery, sleep, cycle].every(({ quality }) => quality.status === "fetch_failed"))
-    throw cycle.error;
+  if (
+    [sources.recovery, sources.sleep, sources.cycle].every(
+      ({ quality }) => quality.status === "fetch_failed"
+    )
+  )
+    throw sources.cycle.error;
 
   const recorded = await completeDays(client, sources, now);
+  const { recovery, sleep, cycle, workout } = sources;
   const newest = recorded.days[0]?.cycle;
   const open = newest && isCurrentCycle(newest, now) ? newest : undefined;
   const { current, other } = chooseNights(recorded);
   const last_recorded_night = nightSection(other, sources);
 
-  const cycleNow = settle(open, cycleRecordSchema, cycle.quality, cycle.records.length > 0);
+  const cycleNow = settle(open, cycle.quality, cycle.records.length > 0);
   const night = settle(
     current?.sleep,
-    sleepRecordSchema,
     sleep.quality,
     sleep.records.some((record) => !record.nap)
   );
@@ -436,7 +513,7 @@ export async function getToday(
     recovery.quality,
     other?.recovery !== undefined
   );
-  const workoutNow = settle(latestWorkout(workout.records), workoutRecordSchema, workout.quality);
+  const workoutNow = settle(latestWorkout(workout.records), workout.quality);
 
   const sections = {
     recovery: recoverySection(recoveryNow),
@@ -444,6 +521,15 @@ export async function getToday(
     last_recorded_night,
     strain: strainSection(cycleNow, workoutNow),
   };
+  const isRead = {
+    recovery: tellsCycle(recovery),
+    sleep: recorded.complete,
+    cycle: reachesBack(cycle),
+    workout: reachesBack(workout),
+  };
+  const unread = Object.entries(isRead).flatMap(([name, whole]) =>
+    whole ? [] : unreadHistory(name)
+  );
   const qualities = {
     recovery: recovery.quality,
     sleep: sleep.quality,
@@ -454,7 +540,7 @@ export async function getToday(
     timestamp: now.toISOString(),
     date: recorded.today,
     ...sections,
-    summary: summarize(sections, qualities),
+    summary: summarize(sections, qualities, unread),
     data_quality: {
       evaluated_at: now.toISOString(),
       requested_period: {
@@ -467,7 +553,7 @@ export async function getToday(
       ]),
       sources: qualities,
       method_version: "today-4",
-      limitations: LIMITATIONS,
+      limitations: [...LIMITATIONS, ...unread],
     },
   };
 }

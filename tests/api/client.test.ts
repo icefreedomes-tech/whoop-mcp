@@ -81,7 +81,7 @@ describe("createWhoopClient", () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         "https://test.whoop.api/v2/user/profile/basic",
-        expect.objectContaining({ method: "GET" })
+        expect.objectContaining({ method: "GET", redirect: "manual" })
       );
     });
 
@@ -1254,6 +1254,24 @@ describe("createWhoopClient - cache integration", () => {
     await client.get("/v2/recovery?start=a&limit=1", { cache: true });
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the answers to different queries of one path apart", async () => {
+    const { MemoryCache } = await import("../../src/cache/memory-cache.js");
+    mockFetch.mockImplementation((url: string) =>
+      Promise.resolve(jsonOk({ value: new URL(url).searchParams.get("limit") }))
+    );
+    const client = createWhoopClient({
+      accessToken: TEST_TOKEN,
+      baseUrl: TEST_BASE_URL,
+      cache: new MemoryCache(),
+    });
+
+    for (const limit of ["1", "25", "1", "25"])
+      expect(await client.get(`/v2/recovery?limit=${limit}`, { cache: true })).toEqual({
+        value: limit,
+      });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
   it("deduplicates concurrent identical requests (stampede prevention)", async () => {

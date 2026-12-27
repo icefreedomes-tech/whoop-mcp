@@ -258,3 +258,66 @@ describe("trendDirection", () => {
     expect(trendDirection(10, 0.7)).toBe("improving");
   });
 });
+
+describe("a series of one repeated value", () => {
+  // Decimals whose sums are off by a rounding error, and lengths at which they are.
+  const SERIES = [58.4021, 45.123456, 58.406, 61.333333, 42.1, 58.405, 0.1, 33.7].flatMap((value) =>
+    [3, 7, 14, 28, 29, 30, 180].map((length): [number, number] => [value, length])
+  );
+
+  it.each(SERIES)("has that value as its mean and no spread: %d, %i times", (value, length) => {
+    const values = Array.from({ length }, () => value);
+
+    expect(mean(values)).toBe(value);
+    expect(standardDeviation(values)).toBe(0);
+    expect(linearRegression(values)).toEqual({ slope: 0, r2: 0 });
+    expect(detectAnomalies(values)).toEqual([]);
+  });
+});
+
+describe("a value exactly two deviations from the mean", () => {
+  // One value among four equal others lies exactly there, whatever the values are.
+  const PAIRS = Array.from({ length: 60 }, (_, base) => base + 30).flatMap((base) =>
+    [-9, -1, 1, 2, 7, 13].flatMap((step) =>
+      [1, 0.7331].map((scale): [number, number] => [base * scale, (base + step) * scale])
+    )
+  );
+
+  it("is no anomaly, on whichever side its rounding error falls", () => {
+    const found = PAIRS.filter(
+      ([base, other]) => detectAnomalies([base, base, other, base, base]).length > 0
+    );
+
+    expect(found).toEqual([]);
+  });
+
+  it("is one as soon as it lies further: among five equal others", () => {
+    for (const [base, other] of PAIRS)
+      expect(detectAnomalies([base, base, other, base, base, base])).toMatchObject([
+        { index: 2, value: other },
+      ]);
+  });
+});
+
+describe("a fit exactly at the limit of confidence", () => {
+  // Whole numbers whose R\u00B2 is exactly two fifths; as a fraction it can be a little more.
+  it.each([[[50, 45, 48, 45]], [[50, 47, 50, 45]], [[50, 48, 46, 48]], [[50, 52, 50, 48]]])(
+    "is no trend: %j",
+    (values) => {
+      const { slope, r2 } = linearRegression(values);
+
+      expect(r2).toBeCloseTo(0.4, 12);
+      expect(trendDirection(slope, r2)).toBe("stable");
+    }
+  );
+
+  it("is one as soon as it is better", () => {
+    expect(trendDirection(1, 0.4001)).toBe("improving");
+    expect(trendDirection(-1, 0.4001)).toBe("declining");
+  });
+
+  it("counts a slope of exactly a thousandth, which is not near zero", () => {
+    expect(trendDirection(0.001, 0.9)).toBe("improving");
+    expect(trendDirection(0.000_999, 0.9)).toBe("stable");
+  });
+});

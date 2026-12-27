@@ -287,13 +287,15 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
 
   /**
    * Return the codeChallenge stored when the authorization began.
-   * Used by the SDK's PKCE verifier check.
+   * Used by the SDK's PKCE verifier check. A spent code has one too, so that
+   * only whoever holds its verifier is taken at their word that it came again.
    */
   async challengeForAuthorizationCode(
     _client: OAuthClientInformationFull,
     authorizationCode: string
   ): Promise<string> {
-    const record = this._authCodes.peek(authorizationCode);
+    const record =
+      this._authCodes.peek(authorizationCode) ?? this._authCodes.spent(authorizationCode);
     if (!record) {
       throw new InvalidGrantError("Invalid or expired authorization code");
     }
@@ -313,6 +315,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   ): Promise<OAuthTokens> {
     const record = this._authCodes.peek(authorizationCode);
     if (!record) {
+      await this._endReplayed(client, authorizationCode);
       throw new InvalidGrantError("Invalid, expired, or already-consumed authorization code");
     }
 
@@ -336,11 +339,23 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     // code is given back when its connection could not be stored.
     this._authCodes.consume(authorizationCode);
     try {
-      return await this._connect(client, record.scopes, record.resource);
+      const made = await this._connect(client, record.scopes, record.resource);
+      this._authCodes.keepConnection(authorizationCode, made.connection);
+      return made.tokens;
     } catch (error: unknown) {
       this._authCodes.release(authorizationCode);
       throw error;
     }
+  }
+
+  /** A code that comes twice was stolen once: what was made with it ends (RFC 6749, 4.1.2). */
+  private async _endReplayed(client: OAuthClientInformationFull, code: string): Promise<void> {
+    const spent = this._authCodes.spent(code);
+    if (!spent || spent.clientId !== client.client_id) return;
+    await this._connections.close(spent.connection);
+    this._logger?.warn("oauth authorization code used again, its connection has ended", {
+      agent: agentOf(client).name,
+    });
   }
 
   /**
@@ -437,7 +452,7 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
   async issueDeviceTokens(): Promise<OAuthTokens> {
     if (!this.deviceEnabled || !this._resourceUrl) throw new Error("Device authorization disabled");
     const client = this._clientsStore.getClient(DEVICE_CLIENT_ID)!;
-    return this._connect(client, ["mcp"], this._resourceUrl.href);
+    return (await this._connect(client, ["mcp"], this._resourceUrl.href)).tokens;
   }
 
   /**
@@ -486,10 +501,11 @@ export class OAuthConnectorProvider implements OAuthServerProvider {
     client: OAuthClientInformationFull,
     scopes: string[],
     resource: string | undefined
-  ): Promise<OAuthTokens> {
+  ): Promise<{ connection: string; tokens: OAuthTokens }> {
     const refresh = nextRefreshToken();
     const connection = await this._connections.open(agentOf(client), refresh);
-    return this._issueTokens({ clientId: client.client_id, scopes, resource, connection, refresh });
+    const grant = { clientId: client.client_id, scopes, resource, connection, refresh };
+    return { connection, tokens: await this._issueTokens(grant) };
   }
 
   private async _issueTokens({ refresh, ...grant }: Grant): Promise<OAuthTokens> {

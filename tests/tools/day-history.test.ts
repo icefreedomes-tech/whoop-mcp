@@ -3,7 +3,7 @@
  * which records belong to a day, and what is said when some are missing.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { WhoopClient } from "../../src/api/client.js";
 import {
   averageOf,
@@ -16,9 +16,11 @@ import {
   type DayHistory,
   type DayRange,
   type DaySource,
+  type HistoryDay,
   type HistoryRequest,
 } from "../../src/tools/day-history.js";
 import { addDays } from "../../src/tools/analytics-utils.js";
+import { byMainSleep, type SleepRecord } from "../../src/tools/daily-rows.js";
 import { resolveDateExpression } from "../../src/tools/date-utils.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import {
@@ -114,6 +116,86 @@ describe("the day a cycle belongs to", () => {
     ]);
     const { data_quality } = evidence(loaded, "test-1");
     expect(data_quality.sources.cycle?.exclusions.second_cycle_same_day).toBe(1);
+  });
+
+  describe("when WHOOP opened two cycles on it", () => {
+    /** The night of the 14th in this state, and four hours of the afternoon with a score. */
+    function nightInState(score_state: "PENDING_SCORE" | "UNSCORABLE"): WhoopWorld {
+      const world = secondSleepWorld();
+      const night = world.sleeps.find((sleep) => sleep.cycle_id === -5001)!;
+      Object.assign(night, { score_state, score: null });
+      return world;
+    }
+    const the14th = (loaded: DayHistory): HistoryDay | undefined =>
+      daysInRange(loaded).find((day) => day.date === "2026-04-14");
+
+    it("waits for the longer sleep while WHOOP is still scoring it", async () => {
+      const loaded = await history(nightInState("PENDING_SCORE"), { days: 2 });
+
+      expect(the14th(loaded)?.values).toMatchObject({
+        cycle_id: -5001,
+        asleep_hours: null,
+        sleep_need_hours: null,
+        day_strain: 8.0731,
+      });
+      expect(evidence(loaded, "test-1").data_quality.sources).toMatchObject({
+        cycle: { exclusions: { second_cycle_same_day: 1 } },
+        sleep: { records_used: 1, exclusions: { pending: 1 } },
+      });
+    });
+
+    it("is told by the scored sleep when WHOOP will never score the longer one", async () => {
+      const loaded = await history(nightInState("UNSCORABLE"), { days: 2 });
+
+      expect(the14th(loaded)?.values).toMatchObject({ cycle_id: -4999, asleep_hours: 3.77 });
+    });
+
+    it("is not held up by a shorter sleep that waits for its score", async () => {
+      const world = secondSleepWorld();
+      const afternoon = world.sleeps.find((sleep) => sleep.cycle_id === -4999)!;
+      Object.assign(afternoon, { score_state: "PENDING_SCORE", score: null });
+
+      expect(the14th(await history(world, { days: 2 }))?.values).toMatchObject({
+        cycle_id: -5001,
+        asleep_hours: 6.88,
+      });
+    });
+
+    // Without its sleep the cycle of the afternoon counts for the 15th, as does the next night.
+    it.each([
+      ["by the one whose sleep is known", [-4999], 7.23],
+      ["by the later one when neither sleep is known", [-4999, -5000], null],
+    ])("is told %s", async (_, unknown, asleep_hours) => {
+      const world = secondSleepWorld();
+      world.sleeps = world.sleeps.filter((sleep) => !unknown.includes(sleep.cycle_id));
+
+      const loaded = await history(world, { days: 2 });
+
+      expect(loaded.days.map((day) => [day.date, day.cycleId]).slice(0, 3)).toEqual([
+        ["2026-04-15", -5000],
+        ["2026-04-15", -4999],
+        ["2026-04-14", -5001],
+      ]);
+      const [today, yesterday] = daysInRange(loaded);
+      expect(today?.values).toMatchObject({ cycle_id: -5000, asleep_hours });
+      expect(yesterday?.values).toMatchObject({ cycle_id: -5001, asleep_hours: 6.88 });
+    });
+
+    it("measures sleeps by their length, as within one cycle", async () => {
+      const world = secondSleepWorld();
+      const night = world.sleeps.find((sleep) => sleep.cycle_id === -5001)!;
+      // Six hours of it awake: less sleep than in the afternoon, but still the night.
+      Object.assign(night.score!.stage_summary, {
+        total_light_sleep_time_milli: 3_600_000,
+        total_slow_wave_sleep_time_milli: 0,
+        total_rem_sleep_time_milli: 0,
+      });
+
+      expect(the14th(await history(world, { days: 2 }))?.values).toMatchObject({
+        cycle_id: -5001,
+        asleep_hours: 1,
+      });
+    });
   });
 });
 
@@ -606,10 +688,15 @@ describe("requests", () => {
   });
 
   /** What is asked of WHOOP for some days; whole pages are the ones get_today shares. */
-  async function asked(request: Partial<HistoryRequest>): Promise<string[]> {
-    const get = vi.fn().mockResolvedValue({ records: [], next_token: null });
+  async function asked(
+    request: Partial<HistoryRequest>,
+    { world = regularWorld(), now = GOLDEN_NOW }: { world?: WhoopWorld; now?: Date } = {}
+  ): Promise<string[]> {
+    vi.setSystemTime(now);
+    const whoop = createFakeWhoop(world);
+    const get = vi.fn((path: string) => whoop.get(path)) as unknown as WhoopClient["get"] & Mock;
     const rangeFor = (localNow: Date): DayRange => lastDays(localNow, 7);
-    await loadDayHistory({ get }, { rangeFor, ...request }, GOLDEN_NOW);
+    await loadDayHistory({ get }, { rangeFor, ...request }, now);
     return get.mock.calls
       .map(([path]) => String(path))
       .map((path) => (path.includes("start=") ? path.split("?")[0]! : path))
@@ -625,6 +712,36 @@ describe("requests", () => {
     expect(await asked({ sources: ["workout"] })).toEqual([
       "/v2/activity/sleep",
       "/v2/activity/workout",
+      "/v2/cycle",
+    ]);
+  });
+
+  it("ask for the newest pages when the days that were read are after the last record", async () => {
+    const world = regularWorld();
+    world.cycles[0]!.end = "2026-04-15T21:00:00.000Z";
+    const now = new Date("2026-05-20T12:00:00.000Z");
+
+    expect(new Set(await asked({}, { world, now }))).toEqual(
+      new Set([
+        "/v2/activity/sleep",
+        "/v2/activity/sleep?limit=25",
+        "/v2/activity/workout?limit=25",
+        "/v2/cycle",
+        "/v2/cycle?limit=25",
+      ])
+    );
+  });
+
+  it("ask where the person is for a named day that has come only in some places", async () => {
+    const today = { start: "2026-04-15", end: "2026-04-15" };
+    const yesterday = { start: "2026-04-14", end: "2026-04-14" };
+    const now = new Date("2026-04-15T09:00:00.000Z");
+
+    expect(await asked({ rangeFor: () => today }, { now })).toContain(
+      "/v2/activity/workout?limit=25"
+    );
+    expect(await asked({ rangeFor: () => yesterday }, { now })).toEqual([
+      "/v2/activity/sleep",
       "/v2/cycle",
     ]);
   });
@@ -670,5 +787,38 @@ describe("requests", () => {
     const loaded = await history(bandOffWorld(), { days: 7 });
 
     expect(pointsOf(daysInRange(loaded), "day_strain")).toEqual([]);
+  });
+});
+
+describe("the main sleep of several", () => {
+  const night = regularWorld().sleeps[0]!;
+  const sleep = (id: string, from: number, to: number, score_state = "SCORED"): SleepRecord =>
+    ({
+      ...night,
+      id,
+      score_state,
+      start: `2026-04-15T0${from}:00:00.000Z`,
+      end: `2026-04-15T0${to}:00:00.000Z`,
+    }) as SleepRecord;
+
+  it("is the longest that can have a score, then the one that ended last, then by id", () => {
+    const inOrder = [
+      sleep("f", 0, 7, "PENDING_SCORE"),
+      sleep("e", 2, 8),
+      sleep("a", 1, 7),
+      sleep("b", 1, 7),
+      sleep("c", 0, 9, "UNSCORABLE"),
+      undefined,
+    ];
+
+    for (let turn = 0; turn < inOrder.length; turn++) {
+      const turned = [...inOrder.slice(turn), ...inOrder.slice(0, turn)];
+      for (const listed of [turned, [...turned].reverse()]) {
+        // sort() keeps undefined at the end by itself, so the sleeps are wrapped
+        const sorted = listed.map((value) => ({ value }));
+        sorted.sort((left, right) => byMainSleep(left.value, right.value));
+        expect(sorted.map(({ value }) => value?.id)).toEqual(inOrder.map((value) => value?.id));
+      }
+    }
   });
 });

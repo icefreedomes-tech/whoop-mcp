@@ -58,6 +58,50 @@ function withLevels(before: number, after: number): WhoopWorld {
   return world;
 }
 
+/** The regular account that sleeps so many hours in every night of each week. */
+function withSleep(before: number, after: number): WhoopWorld {
+  const world = regularWorld();
+  const mainSleeps = world.sleeps.filter((sleep) => !sleep.nap);
+  mainSleeps.forEach((sleep, night) => {
+    const asleep = Math.round((night < 3 ? after : before) * 3_600_000);
+    Object.assign(sleep.score!.stage_summary, {
+      total_in_bed_time_milli: asleep,
+      total_awake_time_milli: 0,
+      total_light_sleep_time_milli: asleep,
+      total_slow_wave_sleep_time_milli: 0,
+      total_rem_sleep_time_milli: 0,
+    });
+  });
+  return world;
+}
+
+describe("a change of five percent", () => {
+  it.each([
+    [8, 8.4],
+    [8, 7.6],
+    [6.8, 7.14],
+    [7, 7.35],
+    [6.2, 5.89],
+    [5.6, 5.88],
+  ])("exactly reads as none: %d to %d hours", async (before, after) => {
+    const { sleep } = await compare(withSleep(before, after));
+
+    expect(sleep).toMatchObject({ period_a_avg_hours: before, period_b_avg_hours: after });
+    expect(Math.abs(sleep.change_pct!)).toBeCloseTo(5, 9);
+    expect(sleep.direction).toBe("unchanged");
+  });
+
+  it.each([
+    [8, 8.41, "improved"],
+    [8, 7.59, "declined"],
+    [6.8, 7.15, "improved"],
+    [8, 8.39, "unchanged"],
+    [8, 7.61, "unchanged"],
+  ])("is where a change begins: %d to %d hours", async (before, after, direction) => {
+    expect((await compare(withSleep(before, after))).sleep.direction).toBe(direction);
+  });
+});
+
 describe("compare_periods bounds", () => {
   it("are dates, both included, with a whole number of days", async () => {
     const { period_a, period_b } = await compare(regularWorld());
@@ -94,6 +138,7 @@ describe("compare_periods bounds", () => {
 
   it.each<[string, Bounds, Bounds, string]>([
     ["overlap", LAST_WEEK, ["2026-04-10", "2026-04-15"], "overlap"],
+    ["share one day in reverse order", ["2026-04-12", "2026-04-15"], LAST_WEEK, "overlap"],
     ["share one day", LAST_WEEK, ["2026-04-12", "2026-04-15"], "overlap"],
     ["end before they start", LAST_WEEK, ["2026-04-15", "2026-04-13"], "before start"],
   ])("are refused before any request when they %s", async (_, a, b, message) => {

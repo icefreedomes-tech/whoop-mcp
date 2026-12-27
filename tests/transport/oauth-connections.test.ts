@@ -135,6 +135,21 @@ function client(base: string, provider: ReturnType<typeof createOAuthApp>["provi
   };
 }
 
+describe("the life of a token", () => {
+  it("is a day for access and thirty days for its renewal", async () => {
+    const server = await start(createConnectionStore());
+    const { access_token, refresh_token } = await server.connect(CLAUDE);
+    const lifeOf = (token: string): number => {
+      const { iat, exp } = JSON.parse(
+        Buffer.from(token.split(".")[1]!, "base64url").toString()
+      ) as { iat: number; exp: number };
+      return exp - iat;
+    };
+    expect(lifeOf(access_token)).toBe(86_400);
+    expect(lifeOf(refresh_token)).toBe(2_592_000);
+  });
+});
+
 describe("refresh tokens", () => {
   it("work once, also when the server restarts in between", async () => {
     const written: string[] = [];
@@ -314,6 +329,36 @@ describe("an authorization code", () => {
     disk.full = false;
     expect((await server.redeem(CLAUDE, grant)).status).toBe(200);
     expect((await server.redeem(CLAUDE, grant)).status).toBe(400);
+  });
+
+  it("ends the connection made with it when it is sent again, and no other", async () => {
+    const connections = createConnectionStore();
+    const server = await start(connections);
+    const other = await server.connect(CLAUDE);
+    const grant = await server.code(CLAUDE);
+    const tokens = (await (await server.redeem(CLAUDE, grant)).json()) as Tokens;
+    expect(await server.lets(tokens.access_token)).toBe(true);
+
+    const replay = await server.redeem(CLAUDE, grant);
+    expect(replay.status).toBe(400);
+    expect(await replay.json()).toMatchObject({ error: "invalid_grant" });
+
+    expect(await server.lets(tokens.access_token)).toBe(false);
+    expect((await server.refresh(CLAUDE, tokens.refresh_token)).status).toBe(400);
+    expect(await server.lets(other.access_token)).toBe(true);
+    expect(connections.list()).toHaveLength(1);
+  });
+
+  it("ends nothing when it is sent again without its verifier or by another agent", async () => {
+    const server = await start(createConnectionStore());
+    const codex = await server.register("Codex");
+    const grant = await server.code(CLAUDE);
+    const { access_token } = (await (await server.redeem(CLAUDE, grant)).json()) as Tokens;
+
+    const guessed = { ...grant, code_verifier: randomBytes(32).toString("base64url") };
+    expect((await server.redeem(CLAUDE, guessed)).status).toBe(400);
+    expect((await server.redeem(codex, grant)).status).toBe(400);
+    expect(await server.lets(access_token)).toBe(true);
   });
 
   it("is taken once while its connection is still being stored", async () => {

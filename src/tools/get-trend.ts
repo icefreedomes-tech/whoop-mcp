@@ -21,7 +21,14 @@ import {
   type DaySource,
 } from "./day-history.js";
 import type { DayMetric } from "./day-values.js";
-import { detectAnomalies, mean, median, standardDeviation, trendDirection } from "./stats-utils.js";
+import {
+  detectAnomalies,
+  exceeds,
+  mean,
+  median,
+  standardDeviation,
+  trendDirection,
+} from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -121,8 +128,8 @@ function directionFor(
 }
 
 function confidenceFor(r2: number): Trend["confidence"] {
-  if (r2 > 0.7) return "high";
-  if (r2 > 0.4) return "medium";
+  if (exceeds(r2, 0.7)) return "high";
+  if (exceeds(r2, 0.4)) return "medium";
   return "low";
 }
 
@@ -172,6 +179,8 @@ export interface GetTrendParams {
 
 const DEFAULT_DAYS = 30;
 
+const STATISTICS_RULE = "Statistics need two measured days: one value has no spread.";
+
 /**
  * Analyze one metric over the last days, today included.
  *
@@ -193,6 +202,7 @@ export async function getTrend(
     now
   );
   const points = pointsOf(daysInRange(history), value);
+  const { data_quality, ...rest } = trendEvidence(history, "trend-3");
 
   return {
     metric,
@@ -201,6 +211,10 @@ export async function getTrend(
     dates: points.map((point) => point.date),
     values: points.map((point) => point.value),
     ...analyze(points, polarity),
-    ...trendEvidence(history, "trend-3"),
+    ...rest,
+    data_quality: {
+      ...data_quality,
+      limitations: [...data_quality.limitations, STATISTICS_RULE],
+    },
   };
 }

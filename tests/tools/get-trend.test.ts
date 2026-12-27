@@ -109,9 +109,10 @@ describe("get_trend series", () => {
   });
 
   it("reads only the collections the metric needs", async () => {
-    const get = vi.fn(createFakeWhoop(regularWorld()).get);
+    const client = createFakeWhoop(regularWorld());
+    const get = vi.spyOn(client, "get");
 
-    await getTrend({ get }, { metric: "steps", days: 7 });
+    await getTrend(client, { metric: "steps", days: 7 });
     expect(get.mock.calls.some(([path]) => path.startsWith("/v2/recovery"))).toBe(false);
   });
 });
@@ -191,6 +192,18 @@ describe("get_trend direction", () => {
 
     expect(result.values).toEqual([50, 52, 60, 62]);
     expect(result.trend?.slope).toBeCloseTo(2);
+  });
+});
+
+describe("get_trend confidence", () => {
+  // Whole numbers that fit a line to exactly 0.4 and 0.7; computed, a little more comes out.
+  it.each<[number[], Partial<NonNullable<TrendAnalysis["trend"]>>]>([
+    [[50, 45, 48, 45], { confidence: "low", direction: "stable" }],
+    [[50, 48, 50, 52, 55], { confidence: "medium" }],
+  ])("does not rise at the limit itself: %j", async (scores, expected) => {
+    const { trend: found } = await trend(withScores(scores), "recovery", scores.length);
+
+    expect(found).toMatchObject(expected);
   });
 });
 

@@ -639,55 +639,105 @@ describe("HTTP Server", () => {
   // ---------------------------------------------------------------------------
 
   describe("SSE re-auth sweep", () => {
-    it("closes an active SSE connection when validateBearerToken returns false", async () => {
-      let valid = true;
-      const result = await createHttpServer({
-        ...defaultOptions,
-        sseReauthIntervalMs: 25, // fast for test
-        validateBearerToken: () => valid,
-      });
-      server = result.server;
-      cleanup = result.close;
+    const authorization = "Bearer test-token-abc123";
+    const accept = "application/json, text/event-stream";
 
-      const addr = server.address();
-      if (!addr || typeof addr === "string") throw new Error("no port");
-
-      // Open an SSE connection (GET /mcp). Don't await — we want it open.
-      const sseDone = new Promise<void>((resolve) => {
-        const req = http.request(
-          {
-            hostname: "127.0.0.1",
-            port: addr.port,
-            path: "/mcp",
-            method: "GET",
-            headers: {
-              authorization: "Bearer test-token-abc123",
-              accept: "text/event-stream",
-            },
+    /** Opens the standing stream of a session, as clients do after they initialize. */
+    async function openStream(): Promise<{ response: http.IncomingMessage; ended: () => boolean }> {
+      const initialized = await request(server, "/mcp", {
+        method: "POST",
+        headers: { authorization, accept, "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
           },
-          (res) => {
-            res.on("data", () => {});
-            res.on("end", resolve);
-            res.on("close", resolve);
-          }
-        );
-        req.on("error", () => resolve());
-        req.end();
+        }),
       });
+      const session = String(initialized.headers["mcp-session-id"]);
+      const { port } = server.address() as { port: number };
+      const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
+        http
+          .get(
+            {
+              hostname: "127.0.0.1",
+              port,
+              path: "/mcp",
+              headers: { authorization, accept: "text/event-stream", "mcp-session-id": session },
+            },
+            resolve
+          )
+          .on("error", reject);
+      });
+      let over = false;
+      response.on("close", () => (over = true)).resume();
+      return { response, ended: () => over };
+    }
 
-      // Wait for connection to register
-      await new Promise((r) => setTimeout(r, 50));
+    it("ends an open stream once its token no longer counts, and not before", async () => {
+      const token = { counts: true };
+      const checks = vi.fn(() => token.counts);
+      ({ server, close: cleanup } = await createHttpServer({
+        ...defaultOptions,
+        sseReauthIntervalMs: 25,
+        validateBearerToken: checks,
+      }));
+      const { response, ended } = await openStream();
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toContain("text/event-stream");
 
-      // Invalidate the token — sweep should close the connection
-      valid = false;
+      // The sweep has looked at the stream several times and left it open.
+      const before = checks.mock.calls.length;
+      await vi.waitFor(() => expect(checks.mock.calls.length).toBeGreaterThan(before + 3));
+      expect(ended()).toBe(false);
 
-      // sse re-auth runs on 25 ms interval; allow up to ~250 ms
-      await Promise.race([
-        sseDone,
-        new Promise<void>((_, rej) =>
-          setTimeout(() => rej(new Error("SSE not closed in time")), 1000)
-        ),
-      ]);
+      token.counts = false;
+      await vi.waitFor(() => expect(ended()).toBe(true));
+    });
+  });
+
+  describe("refused tokens", () => {
+    const refusals = async (token: string | undefined, times: number): Promise<number[]> =>
+      Promise.all(
+        Array.from({ length: times }, async () => {
+          const headers = token === undefined ? {} : { authorization: `Bearer ${token}` };
+          return (await request(server, "/mcp", { method: "POST", headers })).status;
+        })
+      );
+
+    it("leave a line a minute in the log at most, with their number and no token", async () => {
+      const warn = vi.fn();
+      const logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
+      ({ server, close: cleanup } = await createHttpServer({ ...defaultOptions, logger }));
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      try {
+        expect(await refusals("a-wrong-token", 12)).toEqual(Array(12).fill(401));
+        expect(warn.mock.calls).toEqual([["mcp token refused", { refused: 1 }]]);
+
+        clock.mockReturnValue(now + 59_999);
+        await refusals("a-wrong-token", 1);
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        clock.mockReturnValue(now + 60_000);
+        await refusals("a-wrong-token", 1);
+        expect(warn.mock.calls.slice(1)).toEqual([["mcp token refused", { refused: 13 }]]);
+        expect(JSON.stringify(warn.mock.calls)).not.toContain("a-wrong-token");
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("are none where a client only asks how to sign in", async () => {
+      const warn = vi.fn();
+      const logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
+      ({ server, close: cleanup } = await createHttpServer({ ...defaultOptions, logger }));
+      expect(await refusals(undefined, 2)).toEqual([401, 401]);
+      expect(warn).not.toHaveBeenCalled();
     });
   });
 });

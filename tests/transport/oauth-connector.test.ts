@@ -144,6 +144,24 @@ describe("OAuthConnectorProvider", () => {
     });
   });
 
+  describe("allowsRedirect", () => {
+    it("needs an address that is both allowed and registered for this client", () => {
+      const [mine, other] = ["https://claude.ai/api/mcp/callback", "https://claude.com/callback"];
+      const allowedOnly = makeProvider({
+        redirectUris: [mine],
+        allowedRedirectUris: [mine, other],
+      });
+      const registeredOnly = makeProvider({
+        redirectUris: [mine, other],
+        allowedRedirectUris: [mine],
+      });
+      for (const { provider, client } of [allowedOnly, registeredOnly]) {
+        expect(provider.allowsRedirect(client.clientId, mine)).toBe(true);
+        expect(provider.allowsRedirect(client.clientId, other)).toBe(false);
+      }
+    });
+  });
+
   describe("challengeForAuthorizationCode", () => {
     it("returns the codeChallenge for a valid code", async () => {
       const { provider, client } = makeProvider();

@@ -28,7 +28,9 @@ export class InvalidDateExpression extends Error {
 
 /** Resolved date range from a date expression */
 export interface DateRange {
+  /** The first moment of the range. */
   start: string;
+  /** The first moment after it, as WHOOP reads an `end`; a time that was given stays as it is. */
   end: string;
 }
 
@@ -90,12 +92,10 @@ function startOfDayUTC(date: Date): string {
   return d.toISOString();
 }
 
-/** Format a Date as ISO 8601 end-of-day UTC (23:59:59.999Z) */
+/** The first moment after the day, in UTC: an end is left out, so only this one takes in all of it */
 function endOfDayUTC(date: Date): string {
-  const d = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 23, 59, 59, 999)
-  );
-  return d.toISOString();
+  const next = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+  return new Date(next).toISOString();
 }
 
 /** Start of the first of so many dates that end with the given one, which counts as well */

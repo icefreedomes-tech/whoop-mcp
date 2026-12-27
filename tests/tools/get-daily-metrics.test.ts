@@ -121,6 +121,17 @@ function clientFor(
 }
 
 describe("getDailyMetrics", () => {
+  it("counts a workout on a shared cycle boundary exactly once", async () => {
+    const world = regularWorld();
+    const start = world.cycles[0]!.start;
+    expect(world.cycles[1]!.end).toBe(start);
+    world.workouts = [
+      { ...world.workouts[0]!, start, end: new Date(Date.parse(start) + 60_000).toISOString() },
+    ];
+    const { days } = await getDailyMetrics(createFakeWhoop(world), { days: 2 }, GOLDEN_NOW);
+    expect(days.map((day) => day.workouts)).toEqual([1, 0]);
+  });
+
   // Regression for the calendar's day shift: grouping by calendar date put a
   // cycle that starts at 22:00 on the previous day's row, away from the sleep
   // and recovery WHOOP links to it. Rows must follow the cycle.
@@ -150,6 +161,47 @@ describe("getDailyMetrics", () => {
 
     expect(result.days[0]!.out_of_norm).toEqual({ hrv_rmssd_milli: "low" });
     expect(result.norms.hrv_rmssd_milli?.samples).toBe(30);
+  });
+
+  it.each([58.4021, 45.123456, 58.406, 58.405, 61.333333])(
+    "never flags a value that is the same every day: %d",
+    async (hrv) => {
+      const always = Object.fromEntries(Array.from({ length: 40 }, (_, day) => [day, { hrv }]));
+
+      const result = await getDailyMetrics(clientFor(40, always), { days: 7 }, NOW);
+
+      expect(result.days.map((day) => day.out_of_norm.hrv_rmssd_milli)).toEqual(
+        Array(7).fill(undefined)
+      );
+      expect(result.norms.hrv_rmssd_milli).toMatchObject({ sd: 0, samples: 30 });
+      expect(result.days[0]?.hrv_rmssd_milli).toBe(hrv);
+    }
+  );
+
+  describe("judges a value at the edge of its norm as precisely as the norm is told", () => {
+    // Thirty days whose bounds have more decimals than the two that are shown.
+    const HISTORIES = Array.from({ length: 12 }, (_, turn) =>
+      Array.from({ length: 30 }, (_, day) => 50 + ((day * 7) % 11) + turn * 0.0013)
+    );
+
+    it.each(HISTORIES.map((history, turn) => [turn, history] as const))(
+      "history %i",
+      async (_, history) => {
+        const mean = history.reduce((sum, value) => sum + value, 0) / 30;
+        const spread = Math.sqrt(history.reduce((sum, value) => sum + (value - mean) ** 2, 0) / 30);
+        const [low, high] = [mean - 2 * spread, mean + 2 * spread];
+        const flagOf = async (today: number): Promise<string | undefined> => {
+          const days = Object.fromEntries([today, ...history].map((hrv, day) => [day, { hrv }]));
+          const result = await getDailyMetrics(clientFor(31, days), { days: 1 }, NOW);
+          return result.days[0]!.out_of_norm.hrv_rmssd_milli;
+        };
+
+        expect(await flagOf(high - 0.0001)).toBeUndefined();
+        expect(await flagOf(low + 0.0001)).toBeUndefined();
+        expect(await flagOf(high + 0.011)).toBe("high");
+        expect(await flagOf(low - 0.011)).toBe("low");
+      }
+    );
   });
 
   it("does not judge a metric with fewer than 14 prior days", async () => {

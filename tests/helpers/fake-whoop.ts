@@ -93,6 +93,13 @@ function found<T>(record: T | undefined): T {
   return record;
 }
 
+/** A single record is asked for as it is now, also while a page still lists an earlier version. */
+function latest<T extends { updated_at: string }>(versions: T[]): T {
+  return found(
+    versions.sort((left, right) => Date.parse(right.updated_at) - Date.parse(left.updated_at))[0]
+  );
+}
+
 /** Answer one GET, or throw the error the real client would throw. */
 function answer(world: WhoopWorld, path: string, now: Date): unknown {
   const url = new URL(path, "http://whoop.test");
@@ -100,7 +107,10 @@ function answer(world: WhoopWorld, path: string, now: Date): unknown {
     throw new WhoopApiError(500, "Internal Server Error", null);
 
   const sleepOf = (recovery: Recovery): Span =>
-    found(world.sleeps.find((sleep) => sleep.id === recovery.sleep_id));
+    found(
+      world.sleeps.find((sleep) => sleep.id === recovery.sleep_id) ??
+        world.cycles.find((cycle) => cycle.id === recovery.cycle_id)
+    );
   const itself = (record: Span): Span => record;
 
   switch (url.pathname) {
@@ -130,15 +140,15 @@ function singleRecord(world: WhoopWorld, path: string): unknown {
   const activity = /^\/v2\/activity\/(sleep|workout)\/([^/]+)$/.exec(path);
   if (activity) {
     const records: Array<Sleep | Workout> = activity[1] === "sleep" ? world.sleeps : world.workouts;
-    return found(records.find((entry) => entry.id === activity[2]));
+    return latest(records.filter((entry) => entry.id === activity[2]));
   }
   const cycle = /^\/v2\/cycle\/(-?\d+)(?:\/(sleep|recovery))?$/.exec(path);
   const id = Number(cycle?.[1]);
   if (cycle?.[2] === "sleep")
-    return found(world.sleeps.find((entry) => entry.cycle_id === id && !entry.nap));
+    return latest(world.sleeps.filter((entry) => entry.cycle_id === id && !entry.nap));
   if (cycle?.[2] === "recovery")
-    return found(world.recoveries.find((entry) => entry.cycle_id === id));
-  return found(world.cycles.find((entry) => entry.id === id));
+    return latest(world.recoveries.filter((entry) => entry.cycle_id === id));
+  return latest(world.cycles.filter((entry) => entry.id === id));
 }
 
 /** Create a client whose answers come from the given world. */

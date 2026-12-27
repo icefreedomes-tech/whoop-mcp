@@ -7,6 +7,12 @@ import {
   PROFILE_TTL_MS,
 } from "../../src/resources/index.js";
 import type { WhoopClient } from "../../src/api/client.js";
+import { regularWorld } from "../helpers/golden-worlds.js";
+
+const world = regularWorld();
+const recovery = world.recoveries[0]!;
+const sleep = world.sleeps[0]!;
+const cycle = world.cycles[0]!;
 
 // ---------------------------------------------------------------------------
 // RESOURCE_DEFINITIONS tests
@@ -50,16 +56,53 @@ describe("RESOURCE_DEFINITIONS", () => {
     expect(profileDef!.ttlMs).toBe(PROFILE_TTL_MS);
   });
 
+  it.each(Object.entries({ recovery, sleep, cycle }))(
+    "finds the latest valid %s past empty and broken pages",
+    async (name, record) => {
+      const def = RESOURCE_DEFINITIONS.find((d) => d.uri.endsWith(`/${name}/latest`))!;
+      const cursor = "a+b/ &z=%?#";
+      const get = vi
+        .fn()
+        .mockResolvedValueOnce({ records: [], next_token: cursor })
+        .mockResolvedValueOnce({ records: [{ unusable: true }], next_token: "more" })
+        .mockResolvedValueOnce({ records: [record], next_token: "unused" });
+      expect(await def.fetch({ get })).toEqual(record);
+      expect(get).toHaveBeenCalledTimes(3);
+      const second = new URL(get.mock.calls[1]![0] as string, "https://example.test");
+      expect(second.searchParams.get("nextToken")).toBe(cursor);
+      expect(get.mock.calls[1]![1]).toEqual({ cache: true, ttlMs: def.ttlMs });
+    }
+  );
+
+  it.each(["loop", "cap", "invalid", "error", "malformed"])(
+    "never reports missing data on %s",
+    async (failure) => {
+      const def = RESOURCE_DEFINITIONS.find((d) => d.name === "Latest Cycle")!;
+      let calls = 0;
+      const get = vi.fn().mockImplementation(async () => {
+        calls++;
+        if (failure === "error" && calls > 1) throw new Error("offline");
+        if (failure === "invalid") return { records: [{ id: 1 }] };
+        if (failure === "malformed") return { records: "bad", next_token: "more" };
+        return { records: [], next_token: failure === "loop" ? "again" : String(calls) };
+      });
+      await expect(def.fetch({ get })).rejects.toThrow();
+      expect(calls).toBe(
+        failure === "cap" ? 20 : ["invalid", "malformed"].includes(failure) ? 1 : 2
+      );
+    }
+  );
+
   describe("recovery latest fetcher", () => {
     const def = RESOURCE_DEFINITIONS.find((d) => d.uri === "whoop://v2/user/recovery/latest")!;
 
     it("returns first record from recovery endpoint", async () => {
       const mockClient: WhoopClient = {
-        get: vi.fn().mockResolvedValue({ records: [{ recovery_score: 85 }] }),
+        get: vi.fn().mockResolvedValue({ records: [recovery] }),
       };
 
       const result = await def.fetch(mockClient);
-      expect(result).toEqual({ recovery_score: 85 });
+      expect(result).toEqual(recovery);
       expect(mockClient.get).toHaveBeenCalledWith("/v2/recovery?limit=1", {
         cache: true,
         ttlMs: DYNAMIC_TTL_MS,
@@ -81,11 +124,11 @@ describe("RESOURCE_DEFINITIONS", () => {
 
     it("returns first record from sleep endpoint", async () => {
       const mockClient: WhoopClient = {
-        get: vi.fn().mockResolvedValue({ records: [{ id: "sleep-1" }] }),
+        get: vi.fn().mockResolvedValue({ records: [sleep] }),
       };
 
       const result = await def.fetch(mockClient);
-      expect(result).toEqual({ id: "sleep-1" });
+      expect(result).toEqual(sleep);
       expect(mockClient.get).toHaveBeenCalledWith("/v2/activity/sleep?limit=1", {
         cache: true,
         ttlMs: DYNAMIC_TTL_MS,
@@ -107,11 +150,11 @@ describe("RESOURCE_DEFINITIONS", () => {
 
     it("returns first record from cycle endpoint", async () => {
       const mockClient: WhoopClient = {
-        get: vi.fn().mockResolvedValue({ records: [{ id: 200 }] }),
+        get: vi.fn().mockResolvedValue({ records: [cycle] }),
       };
 
       const result = await def.fetch(mockClient);
-      expect(result).toEqual({ id: 200 });
+      expect(result).toEqual(cycle);
       expect(mockClient.get).toHaveBeenCalledWith("/v2/cycle?limit=1", {
         cache: true,
         ttlMs: CYCLE_TTL_MS,
@@ -184,7 +227,7 @@ describe("registerResources", () => {
       registerResource: vi.fn(),
     };
     const mockClient: WhoopClient = {
-      get: vi.fn().mockResolvedValue({ records: [{ recovery_score: 85 }] }),
+      get: vi.fn().mockResolvedValue({ records: [recovery] }),
     };
 
     registerResources(mockServer, mockClient);
@@ -203,7 +246,7 @@ describe("registerResources", () => {
         {
           uri: "whoop://v2/user/recovery/latest",
           mimeType: "application/json",
-          text: JSON.stringify({ recovery_score: 85 }, null, 2),
+          text: JSON.stringify(recovery, null, 2),
         },
       ],
     });
@@ -216,9 +259,6 @@ describe("registerResources", () => {
     const mockClient: WhoopClient = {
       get: vi.fn().mockRejectedValue(new Error("API timeout")),
     };
-
-    // Suppress stderr output during this test
-    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     registerResources(mockServer, mockClient);
 
@@ -239,21 +279,20 @@ describe("registerResources", () => {
         },
       ],
     });
-
-    stderrSpy.mockRestore();
   });
 
-  it("resource read logs errors to stderr", async () => {
+  it("a failed read leaves one line in the log, with the resource and no text of the error", async () => {
     const mockServer = {
       registerResource: vi.fn(),
     };
     const mockClient: WhoopClient = {
-      get: vi.fn().mockRejectedValue(new Error("timeout")),
+      get: vi.fn().mockRejectedValue(new Error("timeout of /v2/recovery?start=2026-04-15")),
     };
 
+    const warn = vi.fn();
     const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    registerResources(mockServer, mockClient);
+    registerResources(mockServer, mockClient, { warn });
 
     const recoveryCall = mockServer.registerResource.mock.calls.find(
       (c: unknown[]) => c[1] === "whoop://v2/user/recovery/latest"
@@ -261,7 +300,10 @@ describe("registerResources", () => {
     const callback = recoveryCall![3] as (uri: URL) => Promise<unknown>;
     await callback(new URL("whoop://v2/user/recovery/latest"));
 
-    expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining("Resource read failed"));
+    expect(warn.mock.calls).toEqual([
+      ["resource read failed", { resource: "whoop://v2/user/recovery/latest" }],
+    ]);
+    expect(stderrSpy).not.toHaveBeenCalled();
 
     stderrSpy.mockRestore();
   });

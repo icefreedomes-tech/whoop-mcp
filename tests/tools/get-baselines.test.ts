@@ -17,11 +17,13 @@ describe("getBaselines", () => {
     const collections: Record<string, unknown[]> = {
       "/v2/activity/sleep": Array.from({ length: 40 }, (_, index) => sleepFixture(index)),
       "/v2/cycle": Array.from({ length: 40 }, (_, index) => cycleFixture(index)),
+      "/v2/activity/workout": [],
       "/v2/recovery": Array.from({ length: 40 }, (_, index) => recoveryFixture(index)),
     };
     const client = {
       get: async (path: string): Promise<unknown> => {
         const records = collections[path.split("?")[0]!]!;
+        if (!records.length) return { records, next_token: null };
         return path.includes("nextToken=")
           ? { records: records.slice(25), next_token: null }
           : { records: records.slice(0, 25), next_token: "page-2" };
@@ -51,6 +53,44 @@ describe("getBaselines", () => {
     expect(result.data_quality.sources.recovery?.cache_status).toBe("unknown");
     expect(result.disclaimer).toContain("not medical advice");
   });
+  it.each([58.4021, 45.123456, 58.405, 42.1])(
+    "knows a constant baseline by its values, not by the error of their sum: %d",
+    async (value) => {
+      const recoveries = Array.from({ length: 31 }, (_, index) => {
+        const recovery = recoveryFixture(index);
+        recovery.score!.hrv_rmssd_milli = value;
+        return recovery;
+      });
+      const client = analyticsClient(31, { "/v2/recovery": { records: recoveries } });
+
+      const { metrics } = await getBaselines(client, {}, ANALYTICS_NOW);
+
+      expect(metrics.hrv).toMatchObject({
+        mean: value,
+        median: value,
+        std_dev: 0,
+        p10: value,
+        p90: value,
+        latest_percentile: 50,
+        constant_baseline: true,
+      });
+    }
+  );
+
+  it("does not call a baseline constant for one value that differs in the last digit", async () => {
+    const recoveries = Array.from({ length: 31 }, (_, index) => {
+      const recovery = recoveryFixture(index);
+      recovery.score!.hrv_rmssd_milli = index === 5 ? 58.4022 : 58.4021;
+      return recovery;
+    });
+    const client = analyticsClient(31, { "/v2/recovery": { records: recoveries } });
+
+    const { metrics } = await getBaselines(client, {}, ANALYTICS_NOW);
+
+    expect(metrics.hrv?.constant_baseline).toBe(false);
+    expect(metrics.hrv?.std_dev).toBeGreaterThan(0);
+  });
+
   it("keeps a night with a null respiratory rate and skips only that metric", async () => {
     const sleeps = Array.from({ length: 20 }, (_, index) => sleepFixture(index));
     sleeps[5]!.score!.respiratory_rate = null;

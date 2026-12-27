@@ -24,10 +24,30 @@ describe.each(["CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-instructions.md"
     expect(paths.filter((path) => !existsSync(path))).toEqual([]);
   });
 
+  it("names functions that exist", () => {
+    const sources = globSync(["src/**/*.ts", "tests/**/*.ts"]);
+    const code = sources.map((path) => readFileSync(path, "utf-8")).join("\n");
+    const functions = all(/`([a-z]+[A-Z]\w*)(?:\(\))?`/g);
+    const examples = ["camelCase"];
+    const claimed = functions.filter((name) => !examples.includes(name));
+    expect(claimed.filter((name) => !new RegExp(`\\b${name}\\b`).test(code))).toEqual([]);
+  });
+
   it("names every runtime dependency", () => {
     const missing = Object.keys(dependencies).filter((name) => !text.includes(`\`${name}\``));
     expect(missing).toEqual([]);
   });
+});
+
+it("CLAUDE.md names every class that is not an error", () => {
+  const rule = /^- Functional style.*$/m.exec(readFileSync("CLAUDE.md", "utf-8"))?.[0] ?? "";
+  const classes = globSync("src/**/*.ts").flatMap((path) =>
+    [...readFileSync(path, "utf-8").matchAll(/^(?:export )?class (\w+)\b(?! extends Error)/gm)].map(
+      (match) => match[1]!
+    )
+  );
+  expect(classes).not.toEqual([]);
+  expect(classes.filter((name) => !rule.includes(`\`${name}\``))).toEqual([]);
 });
 
 it("CLAUDE.md names every tool", () => {
@@ -119,4 +139,21 @@ describe("README.md", () => {
     const headings = [...text.matchAll(/^#+ (.+?)\r?$/gm)].map((match) => anchor(match[1]!));
     expect(sent.filter((name) => !headings.includes(name))).toEqual([]);
   });
+});
+
+it("keeps the governance guide and optional Probot checks in sync with CI", () => {
+  const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+  const names = [...workflow.matchAll(/^    name: (.+?)\r?$/gm)].map((m) => m[1]!);
+  const values = (key: string): string[] =>
+    new RegExp(key + String.raw`: \[([^\]]+)\]`).exec(workflow)![1]!.split(", ");
+  const matrix = values("os").flatMap((os) =>
+    values("node-version").map((node) => names[0] + " (" + os + ", " + node + ")")
+  );
+  const expected = [...matrix, ...names.slice(1)].sort();
+  const settings = readFileSync(".github/settings.yml", "utf8");
+  const guide = readFileSync("docs/github-governance.md", "utf8")
+    .split("Require status checks")[1]!
+    .split("- Require branches")[0]!;
+  expect([...guide.matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort()).toEqual(expected);
+  expect([...settings.matchAll(/- context: "([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(expected);
 });

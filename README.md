@@ -9,7 +9,7 @@
 [![Read only](https://img.shields.io/badge/WHOOP%20API-read--only-20c77a?style=flat-square&labelColor=111719)](#privacy-and-security)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20HTTPS-20c77a?style=flat-square&labelColor=111719)](https://modelcontextprotocol.io/)
 
-[Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [Tools](#all-20-tools) · [Cloud deployment](#cloud-deployment) · [Privacy](#privacy-and-security)
+[Why MCP](#why-whoop-mcp) · [Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [Tools](#all-20-tools) · [Cloud deployment](#cloud-deployment) · [Privacy](#privacy-and-security)
 
 ![Illustrative health dashboard using synthetic test fixtures, not a real member account](images/readme-demo.svg)
 
@@ -21,14 +21,37 @@ WHOOP MCP is an independent, open-source, read-only [Model Context Protocol](htt
 
 This is a maintained fork of [the original WHOOP MCP project](https://github.com/shashankswe2020-ux/whoop-mcp). It is not an official WHOOP product and does not imply WHOOP endorsement. Install from this repository to use its changes. The upstream npm package and registry listing belong to the upstream project and may not contain this fork's code.
 
-## Why this project?
+## Why WHOOP MCP?
 
-| Understand your data | Control your connection | Trust the result |
+The [official WHOOP API](https://developer.whoop.com/api/) is the source of the measurements. If you are building a single application and only need a few raw readings, using the API directly may be all you need. WHOOP MCP is for people who want to work with those readings across compatible AI assistants, without building and maintaining the same data and authorization logic in each one.
+
+```text
+Your WHOOP account
+        |
+   WHOOP API v2
+        |
+  Your WHOOP MCP server
+   /         |         \
+Local      Remote     Optional private
+assistant  MCP client  cloud adapter
+```
+
+| What you need | Direct WHOOP API | WHOOP MCP |
 |---|---|---|
-| A daily snapshot and an expanded metrics table | Run locally or deploy on infrastructure you control | Separate missing data from measured zero |
-| Personal baselines, sleep debt and comparisons | Authorize each remote agent separately | Count completed activity cycles correctly |
-| Recovery, sleep stages, workouts and steps | Revoke an individual OAuth connection | Show sample sizes and partial-data limitations |
-| 20 tools, 5 prompts, 4 resources | Read-only WHOOP access; no invented write tools | Tests use invented accounts, not member data |
+| Read your data | Implement REST calls and OAuth in your application | 12 direct read and lookup tools |
+| Understand your day | Join sleep, recovery, physiological cycles and workouts yourself | 8 analytical tools for daily metrics, trends, comparisons, baselines and sleep debt |
+| Compare periods | Handle date boundaries, pagination, missing records and calculation rules in your code | Shared analytics, documented assumptions, sample sizes and data-quality indicators |
+| Connect multiple assistants | Build or configure access separately for each application | One owner-controlled server, individual revocable OAuth grants for remote clients |
+| Limit exposure | Design the data and access policy yourself | Read-only WHOOP access; optional aggregate mode exposes five analytical tools and no raw-record tools or resources |
+
+**What this means in practice (synthetic examples, not real member data):**
+
+- **Missing is not zero.** If the latest sleep has no score yet, a missing recovery measurement is not a recovery of 0%.
+- **A day is not necessarily a calendar day.** If a completed physiological cycle has strain 11.4 and the current open cycle has strain 6.2, the current value can be shown as provisional without treating it as a final daily total.
+- **Sleep deficit and sleep debt are different.** Compare a night's measured sleep with its need separately from WHOOP's reported accumulated debt.
+- **One definition across assistants.** Use server-side calculations for the same period rather than having each assistant independently interpret the raw records.
+
+The connector does not unlock private WHOOP endpoints, create new sensor measurements, or replace the WHOOP app. It adds reusable tools and analytical interpretation on top of the authorized API. The assistant still interprets the results; the project does not provide medical advice.
 
 Personal baselines are calculated from your own records. An unfinished cycle can contain scored sleep and recovery, but its strain and steps are not treated as final totals in averages. Strain scores are nonlinear and are never summed or reported as percentage changes in effort.
 
@@ -142,11 +165,11 @@ MCP Inspector installation and UI are separate from this project.
 | Tool | Purpose |
 |---|---|
 | `get_today` | Today's recovery, sleep, current cycle and latest workout |
-| `get_daily_metrics` | Daily recovery, sleep, activity, steps and personal norms |
-| `get_calendar` | Local-day calendar for up to 90 days |
+| `get_daily_metrics` | Recovery, sleep, activity and steps, one row per WHOOP cycle, the main ones judged against personal norms |
+| `get_calendar` | Local-day calendar for up to 90 days, one row per day |
 | `get_weekly_summary` | Weekly sensor summaries with sample counts |
-| `compare_periods` | Compare two date ranges; strain changes in points |
-| `get_trend` | Describe the trend in a selected metric, 7 to 90 days |
+| `compare_periods` | Compare two date ranges, both bounds included, though an end given as exactly midnight closes the day before; strain changes in points |
+| `get_trend` | Describe a selected metric over 7 to 90 days: statistics from two measured days on, a trend from four |
 | `get_baselines` | Personal distributions over 14 to 180 days |
 | `get_sleep_debt` | Nightly deficits, standing debt and sleep clock consistency |
 
@@ -172,9 +195,19 @@ MCP Inspector installation and UI are separate from this project.
 
 </details>
 
-Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements. A night whose day is only an estimate, because its sleep cannot be read, is marked `date_estimated`, and `get_today` never gives it as today's.
+Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. A date or an expression as `end` takes in its whole last day; a time is used as given, and WHOOP leaves out that very moment. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements. `records_used` in their `data_quality` counts scored records only: steps, naps and the length of workouts can come from a record that still waits for its score. A night whose day is only an estimate, because its sleep cannot be read, is marked `date_estimated`, and `get_today` never gives it as today's.
 
-Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources; a value other than `1`, `true`, `0` or `false` stops the server. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. In this mode a figure that rests on fewer than four measured days, nights or scored workouts is null, and only the number of them is told. That reduces what is shown; it is not anonymity: the highest and lowest values are still values of one day, average, median and spread of a few days taken together can give back the value of each, and somebody who asks about overlapping periods can work out more than either answer tells.
+Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources; a value other than `1`, `true`, `0` or `false` stops the server. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. Figures based on fewer than four measured days, nights or scored workouts are null. Counts remain visible. A week with no workouts has zero workout energy. A week with only unscored workouts has unknown energy. Aggregate mode does not guarantee anonymity. Extremes can reveal a single measurement and overlapping periods can reveal more.
+
+The three `latest` resources return the first record that passes the record schema in WHOOP order. They follow cursors past empty pages and invalid items, up to 20 pages. A repeated cursor, a failed read or only invalid items without a usable result means the resource is unavailable. An empty collection with no further cursor means no data.
+
+Tools use the most recent usable recorded offset to determine the local day. If a separate read for this offset fails, check `warnings` and `data_quality` before relying on the dates. Equivalent ISO instants and zero offsets agree. Trends and summaries use the same recovery fallback if a disputed sleep has no agreed wake day.
+
+### WHOOP request limits
+
+[WHOOP's default limits](https://developer.whoop.com/docs/developing/rate-limiting/) are 100 requests per minute and 10,000 per 24 hours per app. Configure the local rolling limits and warning percentage in [request-limits.json](src/api/request-limits.json) before building. The server and setup count every outgoing GET attempt, including retries and failed requests. As a precaution they also count token exchanges. WHOOP does not specify whether those share the same quota. Cache hits and callers waiting for the same in-flight read consume no extra attempts. Redirects are never followed.
+
+The server logs a warning at 80% by default, at most once per window. At the limit it refuses further requests before sending. Tools report `request_limit` in `_meta.reason`. A damaged or inaccessible ledger also stops requests. Keep the private `whoop-usage-*.json` files in the server data directory across restarts. Each file uses a hash of the app ID in its name and stores only attempt and warning times. Processes sharing this directory coordinate locally. Separate machines or volumes do not share counters, so other clients can still cause WHOOP to return 429.
 
 ## Cloud deployment
 
@@ -197,23 +230,25 @@ The included [Dockerfile](Dockerfile) provides the HTTP transport and runs as th
 | `WHOOP_CLIENT_SECRET` | Your application secret |
 | `WHOOP_REDIRECT_URI` | `https://your-mcp.example/callback` |
 | `MCP_TRANSPORT` | `http` |
-| `MCP_AUTH_TOKEN` | Strong owner/admin bearer secret (at least 32 random bytes recommended); **do not share with ordinary agents** |
+| `MCP_AUTH_TOKEN` | Strong owner/admin bearer secret (at least 32 random bytes recommended; the log warns of one shorter than 32 characters, without showing it); **do not share with ordinary agents** |
 | `MCP_CONNECTOR_PASSWORD` | Separate strong password for the human's agent consent page (at least 12 characters) |
 | `PUBLIC_URL` | `https://your-mcp.example` |
 | `ALLOWED_REDIRECT_URIS` | Exact static redirect allowlist; for Claude web: `https://claude.ai/api/mcp/auth_callback` |
-| `MCP_TRUST_PROXY` | `1` only behind a trusted reverse proxy |
+| `MCP_TRUST_PROXY` | `1` only behind a trusted reverse proxy; default `0` |
 | `CALLBACK_HOST` | `0.0.0.0` for the first-run WHOOP callback on a host or in a container |
 | `CALLBACK_TIMEOUT_MS` | Optional first-run authorization timeout in whole milliseconds; e.g. `900000`. Another form, such as `5m`, stops the server |
 | `MCP_PORT` | HTTP serving port, also for the first-run callback; default is the platform-provided `PORT`, then `3000` |
 | `MCP_HOST` | Address the HTTP server listens on; default `0.0.0.0` |
 | `MCP_ALLOWED_ORIGINS` | Optional exact origins for additional trusted clients, never a wildcard |
 | `MCP_DYNAMIC_REDIRECT_URIS` | Optional exact trusted hosted OAuth callback URIs |
-| `MCP_DYNAMIC_CLIENTS` / `MCP_DEVICE_AUTH` | Defaults enabled when the connector supports them; disable only if intentional |
+| `MCP_DYNAMIC_CLIENTS` / `MCP_DEVICE_AUTH` | On by default with the connector; `0` turns one off. Without dynamic clients there is no device authorization either |
 | `MCP_OAUTH_CLIENT_ID` | Optional name of the static client; default `whoop-mcp-connector` |
-| `MCP_JWT_SECRET` | Optional separate strong signing key; persist across deployments |
+| `MCP_JWT_SECRET` | Optional separate strong signing key of at least 32 characters; persist across deployments |
 | `LOG_LEVEL` / `LOG_FORMAT` | `debug`, `info` (default), `warn` or `error` / `json` (default) or `pretty` |
 
 Every remote agent uses the URL `https://your-mcp.example/mcp`. Grant each client its own OAuth connection, rather than distributing the owner/admin bearer secret.
+
+A switch (`MCP_TRUST_PROXY`, `MCP_DYNAMIC_CLIENTS`, `MCP_DEVICE_AUTH`, `WHOOP_MCP_DISABLE_RESOURCES`) takes `1` or `true`, `0` or `false`; any other word stops the server at its start.
 
 ### Connect supported remote clients
 
@@ -237,7 +272,7 @@ The connector has been tested with a separate owner-private ChatGPT Sites-hosted
 1. Deploy your own WHOOP MCP server with HTTPS and complete its WHOOP authorization first. Confirm the `/health` endpoint responds.
 2. Create an owner-only hosted adapter with server-side tools. Configure your own HTTPS MCP endpoint as its upstream; permit only that endpoint, not arbitrary supplied URLs. Never use another person's server or the global owner/admin key.
 3. Implement independent device authorization using the flow below. Expose a start-connection tool and a finish-connection tool; the owner opens the verification link and enters the connector password directly on their server. Keep device codes and tokens server-side.
-4. Discover tools with MCP `initialize` and `tools/list`, and offer and call only the documented read-only tools that your server has; in the aggregate privacy mode it has five. A failed call names its kind in `_meta.reason`. Propagate the original tool arguments and structured responses rather than inventing measurements.
+4. Discover tools with MCP `initialize` and `tools/list`, and offer and call only the documented read-only tools that your server has; in the aggregate privacy mode it has five. A call that fails in the tool names its kind in `_meta.reason`; arguments that do not fit the input schema are refused before the tool runs, with error `-32602` in the text and no `_meta.reason`. Propagate the original tool arguments and structured responses rather than inventing measurements.
 5. Store each grant encrypted and bound to the authenticated owner; serialize refresh across concurrent requests. Never replay a refresh token after an uncertain result. Require reconnection when the grant is revoked or refresh cannot be confirmed. Do not retain health responses, log tokens, or expose a public route to the tools.
 6. Install the owner-private adapter in the supported client, authorize it, and test two sequential read calls, followed by another call after the access token naturally expires. Test with synthetic data before connecting a real account.
 

@@ -48,6 +48,7 @@ vi.mock("../src/auth/token-store.js", () => ({
   }),
 }));
 
+vi.mock("../src/api/request-budget.js", () => ({ requestBudget: () => async () => {} }));
 const mockCreateWhoopClient = vi.fn();
 
 vi.mock("../src/api/client.js", () => ({
@@ -340,6 +341,7 @@ describe("main() entry point", () => {
       expect(mockCreateWhoopClient).toHaveBeenCalledWith(
         expect.objectContaining({
           accessToken: "my-access-token-123",
+          reserveRequest: expect.any(Function),
         })
       );
     });
@@ -805,10 +807,10 @@ describe("main() entry point", () => {
       );
     });
 
-    it("MCP_TRUST_PROXY=1 enables trustProxy on the HTTP server", async () => {
+    it.each(["1", "true"])("MCP_TRUST_PROXY=%s enables trustProxy", async (word) => {
       process.env.MCP_TRANSPORT = "http";
       process.env.MCP_AUTH_TOKEN = "tok";
-      process.env.MCP_TRUST_PROXY = "1";
+      process.env.MCP_TRUST_PROXY = word;
       setupHappyPath();
       setupHttpHappyPath();
 

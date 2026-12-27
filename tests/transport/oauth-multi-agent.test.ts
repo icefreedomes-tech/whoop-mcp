@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { createConnectionStore } from "../../src/transport/connections.js";
+import { DynamicClientsStore } from "../../src/transport/oauth-clients.js";
 import { createOAuthApp } from "../../src/transport/oauth-connector.js";
 
 const PUBLIC_URL = "https://mcp.example.com";
@@ -254,4 +255,36 @@ it("does not display an unregistered destination as a trusted callback", async (
   } finally {
     await ctx.stop();
   }
+});
+
+describe("the callback of a registered agent", () => {
+  const hosted = ["https://one.example/cb", "https://two.example/cb"];
+  const store = new DynamicClientsStore(SECRET, hosted);
+  const idWith = (redirect: string): string =>
+    store.registerClient({ redirect_uris: [redirect], token_endpoint_auth_method: "none" })
+      .client_id;
+
+  it("may change nothing but the port on the same computer", () => {
+    const id = idWith(REGISTERED_LOOPBACK);
+    expect(store.allowsRedirect(id, REGISTERED_LOOPBACK)).toBe(true);
+    expect(store.allowsRedirect(id, LIVE_LOOPBACK)).toBe(true);
+    for (const other of [
+      "http://127.0.0.1:49152/callback/other",
+      "http://localhost:49152/callback/demo",
+      "https://127.0.0.1:49152/callback/demo",
+    ])
+      expect(store.allowsRedirect(id, other), other).toBe(false);
+  });
+
+  it("is not that of another agent, though the server allows both", () => {
+    const id = idWith(hosted[0]!);
+    expect(store.allowsRedirect(id, hosted[0]!)).toBe(true);
+    expect(store.allowsRedirect(id, hosted[1]!)).toBe(false);
+    expect(store.allowsRedirect(id, "https://one.example:8443/cb")).toBe(false);
+  });
+
+  it("counts no more once the server allows it no more", () => {
+    const id = idWith(hosted[0]!);
+    expect(new DynamicClientsStore(SECRET, []).allowsRedirect(id, hosted[0]!)).toBe(false);
+  });
 });

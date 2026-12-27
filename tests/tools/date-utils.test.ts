@@ -67,7 +67,7 @@ describe("resolveDateExpression", () => {
   it("resolves an ISO 8601 date-only string to its full UTC day", () => {
     expect(resolveDateExpression("2026-01-15")).toEqual({
       start: "2026-01-15T00:00:00.000Z",
-      end: "2026-01-15T23:59:59.999Z",
+      end: "2026-01-16T00:00:00.000Z",
     });
   });
 
@@ -112,13 +112,13 @@ describe("resolveDateExpression", () => {
   it('resolves "today" to current day UTC boundaries', () => {
     const result = resolveDateExpression("today");
     expect(result.start).toBe("2026-03-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "Today" (case-insensitive)', () => {
     const result = resolveDateExpression("Today");
     expect(result.start).toBe("2026-03-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -128,7 +128,7 @@ describe("resolveDateExpression", () => {
   it('resolves "yesterday" to previous day UTC boundaries', () => {
     const result = resolveDateExpression("yesterday");
     expect(result.start).toBe("2026-03-14T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-14T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-15T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -138,31 +138,31 @@ describe("resolveDateExpression", () => {
   it('resolves "last 7 days" to seven dates, today included', () => {
     const result = resolveDateExpression("last 7 days");
     expect(result.start).toBe("2026-03-09T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 1 days" to today', () => {
     const result = resolveDateExpression("last 1 days");
     expect(result.start).toBe("2026-03-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 1 day" (singular) to today', () => {
     const result = resolveDateExpression("last 1 day");
     expect(result.start).toBe("2026-03-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "Last 30 Days" (case-insensitive)', () => {
     const result = resolveDateExpression("Last 30 Days");
     expect(result.start).toBe("2026-02-14T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 365 days" (maximum allowed)', () => {
     const result = resolveDateExpression("last 365 days");
     expect(result.start).toBe("2025-03-16T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('throws for "last 366 days" (exceeds 365 limit)', () => {
@@ -186,7 +186,7 @@ describe("resolveDateExpression", () => {
     // 2026-03-15 is a Sunday, so Monday of this week is 2026-03-09
     const result = resolveDateExpression("this week");
     expect(result.start).toBe("2026-03-09T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "this week" when today is Monday', () => {
@@ -194,7 +194,7 @@ describe("resolveDateExpression", () => {
     vi.setSystemTime(new Date("2026-03-09T10:00:00.000Z"));
     const result = resolveDateExpression("this week");
     expect(result.start).toBe("2026-03-09T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-09T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-10T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -205,7 +205,7 @@ describe("resolveDateExpression", () => {
     // 2026-03-15 is Sunday. Last week: Mon 2026-03-02 to Sun 2026-03-08
     const result = resolveDateExpression("last week");
     expect(result.start).toBe("2026-03-02T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-08T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-09T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -215,7 +215,7 @@ describe("resolveDateExpression", () => {
   it('resolves "this month" to 1st of month to today end-of-day', () => {
     const result = resolveDateExpression("this month");
     expect(result.start).toBe("2026-03-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -226,14 +226,14 @@ describe("resolveDateExpression", () => {
     // Current: March 2026 → Last month: Feb 2026 (28 days, non-leap)
     const result = resolveDateExpression("last month");
     expect(result.start).toBe("2026-02-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-02-28T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-01T00:00:00.000Z");
   });
 
   it('resolves "last month" correctly for January (wraps to December)', () => {
     vi.setSystemTime(new Date("2026-01-15T12:00:00.000Z"));
     const result = resolveDateExpression("last month");
     expect(result.start).toBe("2025-12-01T00:00:00.000Z");
-    expect(result.end).toBe("2025-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-01-01T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -245,7 +245,7 @@ describe("resolveDateExpression", () => {
     vi.setSystemTime(new Date("2024-03-15T12:00:00.000Z"));
     const result = resolveDateExpression("last month");
     expect(result.start).toBe("2024-02-01T00:00:00.000Z");
-    expect(result.end).toBe("2024-02-29T23:59:59.999Z");
+    expect(result.end).toBe("2024-03-01T00:00:00.000Z");
   });
 
   it('"last 365 days" starting from Feb 29 leap year works', () => {
@@ -253,7 +253,7 @@ describe("resolveDateExpression", () => {
     const result = resolveDateExpression("last 365 days");
     // The 365th date back from 2024-02-29, itself the first, is 2023-03-02
     expect(result.start).toBe("2023-03-02T00:00:00.000Z");
-    expect(result.end).toBe("2024-02-29T23:59:59.999Z");
+    expect(result.end).toBe("2024-03-01T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -264,26 +264,26 @@ describe("resolveDateExpression", () => {
     const result = resolveDateExpression("last 2 weeks");
     expect(result).toEqual(resolveDateExpression("last 14 days"));
     expect(result.start).toBe("2026-03-02T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 1 week" (singular)', () => {
     const result = resolveDateExpression("last 1 week");
     expect(result.start).toBe("2026-03-09T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "Last 4 Weeks" (case-insensitive)', () => {
     const result = resolveDateExpression("Last 4 Weeks");
     expect(result.start).toBe("2026-02-16T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 52 weeks" (maximum)', () => {
     const result = resolveDateExpression("last 52 weeks");
     // 52 * 7 = 364 dates, the last of them 2026-03-15
     expect(result.start).toBe("2025-03-17T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('throws for "last 53 weeks" (exceeds 52 limit)', () => {
@@ -303,25 +303,25 @@ describe("resolveDateExpression", () => {
     // 2026-03-15 → 3 months back = 2025-12-15
     const result = resolveDateExpression("last 3 months");
     expect(result.start).toBe("2025-12-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 1 month" (singular)', () => {
     const result = resolveDateExpression("last 1 month");
     expect(result.start).toBe("2026-02-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "Last 6 Months" (case-insensitive)', () => {
     const result = resolveDateExpression("Last 6 Months");
     expect(result.start).toBe("2025-09-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "last 12 months" (maximum)', () => {
     const result = resolveDateExpression("last 12 months");
     expect(result.start).toBe("2025-03-15T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('throws for "last 13 months" (exceeds 12 limit)', () => {
@@ -342,14 +342,14 @@ describe("resolveDateExpression", () => {
     // So the correct behavior: start from 2026-03-31, subtract 1 month → 2026-02-28 (last valid day)
     // We'll clamp to last day of the target month
     expect(result.start).toBe("2026-02-28T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-04-01T00:00:00.000Z");
   });
 
   it('"last 1 month" on Jan 31 wraps to Dec 31', () => {
     vi.setSystemTime(new Date("2026-01-31T12:00:00.000Z"));
     const result = resolveDateExpression("last 1 month");
     expect(result.start).toBe("2025-12-31T00:00:00.000Z");
-    expect(result.end).toBe("2026-01-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-02-01T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -360,34 +360,34 @@ describe("resolveDateExpression", () => {
     // 2026-03-15 is in Q1 → start = Jan 1
     const result = resolveDateExpression("this quarter");
     expect(result.start).toBe("2026-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   it('resolves "this quarter" in Q2 (May)', () => {
     vi.setSystemTime(new Date("2026-05-20T12:00:00.000Z"));
     const result = resolveDateExpression("this quarter");
     expect(result.start).toBe("2026-04-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-05-20T23:59:59.999Z");
+    expect(result.end).toBe("2026-05-21T00:00:00.000Z");
   });
 
   it('resolves "this quarter" in Q3 (August)', () => {
     vi.setSystemTime(new Date("2026-08-01T12:00:00.000Z"));
     const result = resolveDateExpression("this quarter");
     expect(result.start).toBe("2026-07-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-08-01T23:59:59.999Z");
+    expect(result.end).toBe("2026-08-02T00:00:00.000Z");
   });
 
   it('resolves "this quarter" in Q4 (November)', () => {
     vi.setSystemTime(new Date("2026-11-10T12:00:00.000Z"));
     const result = resolveDateExpression("this quarter");
     expect(result.start).toBe("2026-10-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-11-10T23:59:59.999Z");
+    expect(result.end).toBe("2026-11-11T00:00:00.000Z");
   });
 
   it('resolves "This Quarter" (case-insensitive)', () => {
     const result = resolveDateExpression("This Quarter");
     expect(result.start).toBe("2026-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-15T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-16T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -398,28 +398,28 @@ describe("resolveDateExpression", () => {
     // 2026-03-15 is Q1 → last quarter is Q4 2025 (Oct 1 – Dec 31)
     const result = resolveDateExpression("last quarter");
     expect(result.start).toBe("2025-10-01T00:00:00.000Z");
-    expect(result.end).toBe("2025-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-01-01T00:00:00.000Z");
   });
 
   it('resolves "last quarter" from Q2 → Q1', () => {
     vi.setSystemTime(new Date("2026-05-20T12:00:00.000Z"));
     const result = resolveDateExpression("last quarter");
     expect(result.start).toBe("2026-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-03-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-04-01T00:00:00.000Z");
   });
 
   it('resolves "last quarter" from Q3 → Q2', () => {
     vi.setSystemTime(new Date("2026-08-01T12:00:00.000Z"));
     const result = resolveDateExpression("last quarter");
     expect(result.start).toBe("2026-04-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-06-30T23:59:59.999Z");
+    expect(result.end).toBe("2026-07-01T00:00:00.000Z");
   });
 
   it('resolves "last quarter" from Q4 → Q3', () => {
     vi.setSystemTime(new Date("2026-11-10T12:00:00.000Z"));
     const result = resolveDateExpression("last quarter");
     expect(result.start).toBe("2026-07-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-09-30T23:59:59.999Z");
+    expect(result.end).toBe("2026-10-01T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -429,20 +429,20 @@ describe("resolveDateExpression", () => {
   it('resolves "last year" to full previous calendar year', () => {
     const result = resolveDateExpression("last year");
     expect(result.start).toBe("2025-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2025-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-01-01T00:00:00.000Z");
   });
 
   it('resolves "Last Year" (case-insensitive)', () => {
     const result = resolveDateExpression("Last Year");
     expect(result.start).toBe("2025-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2025-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-01-01T00:00:00.000Z");
   });
 
   it('"last year" from Jan 1 2026 still returns 2025', () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     const result = resolveDateExpression("last year");
     expect(result.start).toBe("2025-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2025-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-01-01T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------
@@ -452,31 +452,31 @@ describe("resolveDateExpression", () => {
   it('resolves "2026-05" to full May 2026', () => {
     const result = resolveDateExpression("2026-05");
     expect(result.start).toBe("2026-05-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-05-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-06-01T00:00:00.000Z");
   });
 
   it('resolves "2026-02" to full February (non-leap)', () => {
     const result = resolveDateExpression("2026-02");
     expect(result.start).toBe("2026-02-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-02-28T23:59:59.999Z");
+    expect(result.end).toBe("2026-03-01T00:00:00.000Z");
   });
 
   it('resolves "2024-02" to full February (leap year)', () => {
     const result = resolveDateExpression("2024-02");
     expect(result.start).toBe("2024-02-01T00:00:00.000Z");
-    expect(result.end).toBe("2024-02-29T23:59:59.999Z");
+    expect(result.end).toBe("2024-03-01T00:00:00.000Z");
   });
 
   it('resolves "2026-12" to full December', () => {
     const result = resolveDateExpression("2026-12");
     expect(result.start).toBe("2026-12-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2027-01-01T00:00:00.000Z");
   });
 
   it('resolves "2026-01" to full January', () => {
     const result = resolveDateExpression("2026-01");
     expect(result.start).toBe("2026-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2026-01-31T23:59:59.999Z");
+    expect(result.end).toBe("2026-02-01T00:00:00.000Z");
   });
 
   it('does not match invalid month "2026-13"', () => {
@@ -503,13 +503,13 @@ describe("resolveDateExpression", () => {
   it('accepts "2010-01" (lower bound)', () => {
     const result = resolveDateExpression("2010-01");
     expect(result.start).toBe("2010-01-01T00:00:00.000Z");
-    expect(result.end).toBe("2010-01-31T23:59:59.999Z");
+    expect(result.end).toBe("2010-02-01T00:00:00.000Z");
   });
 
   it('accepts "2099-12" (upper bound)', () => {
     const result = resolveDateExpression("2099-12");
     expect(result.start).toBe("2099-12-01T00:00:00.000Z");
-    expect(result.end).toBe("2099-12-31T23:59:59.999Z");
+    expect(result.end).toBe("2100-01-01T00:00:00.000Z");
   });
 
   // -------------------------------------------------------------------------

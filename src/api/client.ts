@@ -7,7 +7,7 @@
  */
 
 import * as endpoints from "./endpoints.js";
-import { WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
+import { RequestLimitError, WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
 export { WhoopApiError, WhoopAuthError, WhoopNetworkError } from "./errors.js";
 import { reasonOf } from "../auth/private-file.js";
 import type { Logger } from "../logging/logger.js";
@@ -20,6 +20,8 @@ import { MemoryCache, DEFAULT_TTL_MS } from "../cache/memory-cache.js";
 /** Options for creating a WHOOP API client */
 export interface WhoopClientOptions {
   accessToken: string;
+  /** Reserve one actual outbound attempt, including retries, after cache lookup. */
+  reserveRequest?: () => Promise<void>;
   /** Override base URL — useful for testing. Defaults to WHOOP_API_BASE_URL. */
   baseUrl?: string;
   /** Gets the access token that WHOOP refused with 401 and returns a good one. */
@@ -84,11 +86,6 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Parse the Retry-After header as seconds.
- * Returns the delay in milliseconds (capped at MAX_RETRY_AFTER_MS),
- * or null if the header is missing/unparseable.
- */
 /** WHOOP documents the reset time as seconds until the active rate window clears. */
 function parseWhoopRateReset(response: Response): number | null {
   const header = response.headers.get("X-RateLimit-Reset");
@@ -97,6 +94,11 @@ function parseWhoopRateReset(response: Response): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 }
 
+/**
+ * Parse the Retry-After header as seconds.
+ * Returns the delay in milliseconds (capped at MAX_RETRY_AFTER_MS),
+ * or null if the header is missing/unparseable.
+ */
 function parseRetryAfter(response: Response): number | null {
   const header = response.headers.get("retry-after");
   if (header === null) {
@@ -193,10 +195,12 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
 
   async function doFetch(path: string, accessToken: string): Promise<Response> {
     const endpoint = endpointOf(path);
+    if (options.reserveRequest) await options.reserveRequest();
     const startedAt = Date.now();
     try {
       const res = await fetch(`${baseUrl}${path}`, {
         method: "GET",
+        redirect: "manual",
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
@@ -307,6 +311,7 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
           try {
             await refreshOnce(options.onTokenRefresh, endpoint);
           } catch (refreshError: unknown) {
+            if (refreshError instanceof RequestLimitError) throw refreshError;
             throw new WhoopAuthError(refreshError);
           }
         }

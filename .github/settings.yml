@@ -15,5 +15,6 @@ branches:
           - context: "Test, Lint & Build (ubuntu-latest, 24.x)"
           - context: "Test, Lint & Build (windows-latest, 22.x)"
           - context: "Test, Lint & Build (windows-latest, 24.x)"
+          - context: "Docker Image"
       enforce_admins: true
       restrictions: null

@@ -11,6 +11,9 @@ import {
   parsePrivacyMode,
   parseResourcesDisabled,
   parseTransport,
+  parseTrustProxy,
+  shortSecrets,
+  shortSecretWarning,
 } from "../config.js";
 
 import type { PrivacyMode } from "../privacy.js";
@@ -54,10 +57,10 @@ function accepted<T>(setting: () => T): T | undefined {
  * refuses here, it refuses there. Nothing listens and nothing is sent.
  */
 async function connectorState(env: NodeJS.ProcessEnv): Promise<"on" | "off" | "invalid"> {
-  const settings = parseConnector(env);
-  if (!settings) return "off";
   const { createOAuthApp } = await import("../transport/oauth-connector.js");
   try {
+    const settings = parseConnector(env);
+    if (!settings) return "off";
     createOAuthApp({ ...settings, jwtSecret: new Uint8Array(32) }).close();
     return "on";
   } catch {
@@ -100,7 +103,8 @@ export async function runDoctor(
       transport === "stdio" ||
       (transport !== undefined &&
         Boolean(env.MCP_AUTH_TOKEN?.trim()) &&
-        accepted(() => parsePort(env)) !== undefined),
+        accepted(() => parsePort(env)) !== undefined &&
+        accepted(() => parseTrustProxy(env)) !== undefined),
     connector_configuration: connector !== "invalid",
     logging_configuration:
       accepted(() => parseLogLevel(env)) !== undefined &&
@@ -126,6 +130,7 @@ export async function runDoctor(
     checks,
     transport: transport ?? "invalid",
     connector,
+    short_secrets: transport === "stdio" ? [] : shortSecrets(env),
     privacy_mode: privacyMode ?? "invalid",
     resources,
     scope_status: "unknown",
@@ -143,6 +148,7 @@ export async function runDoctor(
           ),
           `privacy mode: ${report.privacy_mode}, resources: ${resources}`,
           `connector: ${connector}`,
+          ...report.short_secrets.map(shortSecretWarning),
           report.next_step,
         ].join("\n")
   );

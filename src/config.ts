@@ -40,14 +40,41 @@ export function parsePrivacyMode(env: Env): PrivacyMode {
   );
 }
 
-/** Another word is refused: taken for "no", it would leave the resources open unnoticed. */
-export function parseResourcesDisabled(env: Env): boolean {
-  const raw = (env.WHOOP_MCP_DISABLE_RESOURCES ?? "").trim().toLowerCase();
+/** Another word is refused: taken for either, it would open a door or shut one unnoticed. */
+function parseSwitch(name: string, value: string | undefined, byDefault: boolean): boolean {
+  const raw = (value ?? "").trim().toLowerCase();
+  if (raw === "") return byDefault;
   if (raw === "1" || raw === "true") return true;
-  if (raw === "" || raw === "0" || raw === "false") return false;
-  throw new Error(
-    `Invalid WHOOP_MCP_DISABLE_RESOURCES: "${env.WHOOP_MCP_DISABLE_RESOURCES}". Must be 1 or 0.`
-  );
+  if (raw === "0" || raw === "false") return false;
+  throw new Error(`Invalid ${name}: "${value}". Must be 1 or 0.`);
+}
+
+export function parseResourcesDisabled(env: Env): boolean {
+  return parseSwitch("WHOOP_MCP_DISABLE_RESOURCES", env.WHOOP_MCP_DISABLE_RESOURCES, false);
+}
+
+/** Whether a reverse proxy in front of the server tells who is calling. */
+export function parseTrustProxy(env: Env): boolean {
+  return parseSwitch("MCP_TRUST_PROXY", env.MCP_TRUST_PROXY, false);
+}
+
+/** As many characters as a key for HS256 has bytes at the least (RFC 7518, 3.2). */
+const LONG_SECRET = 32;
+
+/**
+ * The secrets that are set and could be guessed for being short. The server starts with
+ * them all the same, so that nobody is locked out by a new version.
+ */
+export function shortSecrets(env: Env): string[] {
+  return ["MCP_AUTH_TOKEN", "MCP_JWT_SECRET"].filter((name) => {
+    const secret = env[name];
+    return !!secret && secret.length < LONG_SECRET;
+  });
+}
+
+/** What to say of such a secret. */
+export function shortSecretWarning(name: string): string {
+  return `${name} has fewer than ${LONG_SECRET} characters. Use a long random one.`;
 }
 
 /** Two minutes for a person to authorize, unless `CALLBACK_TIMEOUT_MS` says otherwise. */
@@ -136,8 +163,8 @@ export function parseConnector(env: Env): ConnectorSettings | undefined {
       clientName: "WHOOP MCP Connector",
       redirectUris,
     },
-    dynamicClients: env.MCP_DYNAMIC_CLIENTS !== "false",
-    deviceAuth: env.MCP_DEVICE_AUTH !== "false",
+    dynamicClients: parseSwitch("MCP_DYNAMIC_CLIENTS", env.MCP_DYNAMIC_CLIENTS, true),
+    deviceAuth: parseSwitch("MCP_DEVICE_AUTH", env.MCP_DEVICE_AUTH, true),
     dynamicRedirectUris: parseAllowedRedirectUris(env.MCP_DYNAMIC_REDIRECT_URIS),
   };
 }

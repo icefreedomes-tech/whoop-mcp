@@ -129,6 +129,7 @@ describe("exchangeCodeForTokens", () => {
     const [url, options] = mockFetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(WHOOP_TOKEN_URL);
     expect(options.method).toBe("POST");
+    expect(options.redirect).toBe("manual");
     expect(options.headers).toEqual(
       expect.objectContaining({
         "Content-Type": "application/x-www-form-urlencoded",

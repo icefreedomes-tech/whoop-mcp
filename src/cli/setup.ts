@@ -23,6 +23,7 @@ import { parseEnv } from "node:util";
 
 import { checkSignInSettings } from "../auth/callback-server.js";
 import { authenticate } from "../auth/oauth.js";
+import { requestBudget } from "../api/request-budget.js";
 import type { OAuthConfig } from "../auth/oauth.js";
 import { createTokenKeeper } from "../auth/token-keeper.js";
 import { loadTokens, openTokenFiles } from "../auth/token-store.js";
@@ -71,7 +72,7 @@ export interface SetupOptions {
  *   --client-id=<value> | --client-id <value>
  *   --client-secret=<value> | --client-secret <value>
  *   --client=<claude-desktop|claude-code|codex|copilot>
- *   --verify
+ *   --verify | --verify=<true|false>
  *   --config-path=<value>   (test hook)
  */
 export function parseSetupArgs(argv: readonly string[]): SetupOptions {
@@ -114,9 +115,15 @@ export function parseSetupArgs(argv: readonly string[]): SetupOptions {
         out.client = v;
         break;
       }
-      case "--verify":
-        out.verify = true;
+      case "--verify": {
+        const isBare = inlineValue === undefined && (argv[i + 1]?.startsWith("--") ?? true);
+        const given = isBare ? "true" : valueAt();
+        if (given !== "true" && given !== "false") {
+          throw new Error(`Invalid --verify value: "${given}". Must be "true" or "false".`);
+        }
+        out.verify = given === "true";
         break;
+      }
       case "--config-path":
         out.configPath = valueAt();
         break;
@@ -270,7 +277,9 @@ const DEFAULT_DEPS: SetupDeps = {
 /** Fetch the profile as the server would: it renews a sign-in that WHOOP no longer accepts. */
 async function defaultFetchProfile(accessToken: string, config: OAuthConfig): Promise<unknown> {
   const onTokenRefresh = createTokenRefresh(config, keeper);
-  return getProfile(createWhoopClient({ accessToken, onTokenRefresh }));
+  return getProfile(
+    createWhoopClient({ accessToken, onTokenRefresh, reserveRequest: config.reserveRequest })
+  );
 }
 
 /**
@@ -571,6 +580,7 @@ async function verifyCredentials(
   let accepted = false;
   const config: OAuthConfig = {
     clientId: env.WHOOP_CLIENT_ID,
+    reserveRequest: requestBudget(env.WHOOP_CLIENT_ID, logger),
     clientSecret: env.WHOOP_CLIENT_SECRET,
     redirectUri: env.WHOOP_REDIRECT_URI,
     onAccepted: () => (accepted = true),

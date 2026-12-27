@@ -84,7 +84,7 @@ async function linesOfAStart(env: Record<string, string>): Promise<string[]> {
 // Railway takes a plain line on stderr for an error, so five of them hid the real ones.
 it.each([
   ["stdio", {}],
-  ["http", { MCP_AUTH_TOKEN: "test-bearer-token-32chars-aaaa", MCP_PORT: "0" }],
+  ["http", { MCP_AUTH_TOKEN: "an-invented-token-of-32-characters", MCP_PORT: "0" }],
 ])(
   "starts over %s without a line that reads as an error",
   async (transport, env) => {

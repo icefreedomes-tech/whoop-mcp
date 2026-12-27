@@ -13,6 +13,7 @@ export { safeTokenCompare } from "./bearer-auth.js";
 import { CallRefusedError, createCallQueue } from "./call-queue.js";
 import { createMcpSessions, type SessionOptions } from "./mcp-sessions.js";
 import { createOriginCheck } from "./origins.js";
+import { createRefusalLog } from "./refusal-log.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Logger } from "../logging/logger.js";
 
@@ -366,6 +367,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   }
 
   const sessions = createMcpSessions(createMcpServer, options);
+  const noteRefusal = createRefusalLog(logger);
   const acceptsOrigin = createOriginCheck(
     publicUrl ? [...allowedOrigins, new URL(publicUrl).origin] : allowedOrigins,
     logger
@@ -452,13 +454,15 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
       const token = extractBearerToken(req);
       const holder = await holderOf(token);
       if (!token || holder === undefined) {
+        // Without a token a client only asks how to sign in.
+        if (token) noteRefusal();
         sendUnauthorized(res);
         return;
       }
 
       // Clients such as claude.ai report a rejected request as a failed tool
       // call, and the response body is gone by the time anyone investigates.
-      // Log protocol metadata only; unauthenticated noise is skipped above.
+      // Log protocol metadata only; refused tokens are only counted above.
       let parsedBody: unknown = undefined;
       const arrivingSessionId = sessionIdOf(req);
       const sessionKnownOnArrival =

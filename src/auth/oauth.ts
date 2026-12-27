@@ -38,6 +38,8 @@ import { subscribe } from "node:diagnostics_channel";
 export interface OAuthConfig {
   clientId: string;
   clientSecret: string;
+  /** Shared with the application's API client. */
+  reserveRequest?: () => Promise<void>;
   /** Override the default redirect URI. Default: WHOOP_REDIRECT_URI */
   redirectUri?: string;
   /** Token storage directory. Default: ~/.whoop-mcp/ */
@@ -158,10 +160,13 @@ async function requestTokens(
     client_id: config.clientId,
     client_secret: config.clientSecret,
   });
+  // A local refusal is certain. Keep it outside the one-shot exchange's network catch.
+  if (config.reserveRequest) await config.reserveRequest();
   let response: Response;
   try {
     response = await fetch(WHOOP_TOKEN_URL, {
       method: "POST",
+      redirect: "manual",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
       signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
@@ -352,8 +357,11 @@ export async function authenticate(
 
   logger.info("Cached tokens expired, attempting refresh...");
   try {
-    const tokens = await keeper.renew(existing.access_token, async (refreshToken) =>
-      toOAuthTokens(await refreshAccessToken(refreshToken, config))
+    const { reserveRequest, ...credentials } = config;
+    const tokens = await keeper.renew(
+      existing.access_token,
+      async (refreshToken) => toOAuthTokens(await refreshAccessToken(refreshToken, credentials)),
+      reserveRequest
     );
     logger.info("Token refresh successful.");
     return tokens.access_token;

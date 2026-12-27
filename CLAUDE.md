@@ -21,15 +21,16 @@ The HTTP connector supports DCR (public PKCE and client_secret_post) without cha
 the legacy Claude client. Dynamic registrations are signed, public metadata, and require
 password consent, PKCE and a resource-bound mcp grant. Native loopback ports may vary;
 ChatGPT callbacks are restricted to official paths. Other hosted callbacks belong in
-MCP_DYNAMIC_REDIRECT_URIS, not the static Claude allowlist. Set MCP_DYNAMIC_CLIENTS=false
+MCP_DYNAMIC_REDIRECT_URIS, not the static Claude allowlist. Set MCP_DYNAMIC_CLIENTS=0
 to disable dynamic registration and device grants. Desktop MCP is not proof of hosted Dot access.
 For a callback-free cloud client, RFC 8628 device authorization at /device_authorization
-and /device requires the connector password and a one-time grant. MCP_DEVICE_AUTH=false
-disables only the device client; keep credentials and device codes out of logs.
+and /device requires the connector password and a one-time grant. MCP_DEVICE_AUTH=0
+disables only the device client; keep credentials and device codes out of logs. Every switch is read by
+`parseSwitch` in `src/config.ts`: `1` or `true`, `0` or `false`, and any other word stops the server.
 Each approval is a connection (`src/transport/connections.ts`), stored in `connections.json` beside
 `tokens.json` and never in it. Its id is a claim of both tokens and the holder of the MCP sessions.
 A change counts only once it is written. Only MCP_AUTH_TOKEN opens `/connections`.
-A refresh token used twice ends its connection. A connector token without a connection opens nothing.
+A refresh token used twice ends its connection, and so does an authorization code that comes again with its verifier. A connector token without a connection opens nothing.
 `/mcp` answers 403 to an Origin that `src/transport/origins.ts` does not accept; none is fine.
 WHOOP tokens: only `invalid_grant` and an unknown outcome ask for a new sign-in. A refresh token is sent once:
 `tokens.sent` holds its digest until the outcome is known, and no 5xx tells it. No lock, no request; a running holder keeps
@@ -57,21 +58,23 @@ node dist/index.js   # Run MCP server (production)
 - `src/index.ts`: startup, authentication and transport selection.
 - `src/config.ts`: how environment variables are read; `doctor` asks the same functions, so a rule is never copied there.
 - `src/server.ts`: 20 tool registrations, five prompts and four resources; privacy policy.
-- `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet; `renewTokens` is the one rule for a renewal), token lock (one process at a time renews), token refresh (for the client of the server and of `setup`), private files and local callback.
+- `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet; its `renew` is the one rule for a renewal), token lock (one process at a time renews), token refresh (for the client of the server and of `setup`), private files and local callback.
 - `src/transport/`: stdio, HTTP, call queue, MCP sessions, bearer auth, OAuth connector, connections, DCR, device grants and JWT helpers.
-- `src/api/`: client, errors, endpoints, types, record schemas and pagination.
+- `src/api/` contains the client, errors, endpoints, types, record schemas, pagination and request budget. Both server and setup use `src/api/request-limits.json`. Reserve each WHOOP GET and token exchange before sending, including retries. Share one persistent data directory per app. Independent hosts cannot coordinate through local files.
 - `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, statistics and output-contract helpers. The rules of a day live in one place: `daily-rows` joins records into days, `day-values` turns a day into figures, `day-history` loads and chooses days. A tool about days asks them and never dates a record itself; its output schema stands in its own file.
 - `src/cache/`, `src/cli/`, `src/logging/`, `src/prompts/`, `src/resources/` and `src/privacy.ts`: support modules.
 - `tests/`: mirrors implementation, plus MCP integration and regression tests.
 - `adapters/dot-bridge/`: optional, separately deployed ChatGPT Sites adapter in plain JavaScript, with its own tests (`npm --prefix adapters/dot-bridge test`). It holds a copy of the tool names, descriptions and input schemas; `tests/adapters/dot-bridge.test.ts` fails when they differ from the server and runs a connection against the real connector. Never commit its `.openai/hosting.json`, `bridge.config.local.json` or `dist/`.
 
 Aggregate mode exposes only weekly summary, comparison, trend, baselines and sleep debt, and
-`src/tools/aggregate-minimum.ts` leaves out figures of fewer than four measured days. A trend needs
+`src/tools/aggregate-minimum.ts` withholds figures based on fewer than four measured days, nights or scored workouts. Counts remain visible. A week with no workouts has zero workout energy. With only unscored workouts it is null. A trend needs
 four too; both are this server's own rules, never to be presented as WHOOP's. A period in an
 answer is the one asked for, never the first and last measured day.
 Keep recovery fields null when unavailable and preserve other valid measurements. Cycle IDs can be
 negative; do not constrain v2 cycle lookups to positive integers. The daily metrics contract keeps
 wake dates unchanged and returns a recent open cycle outside a default date range as `current_cycle`.
+
+Keep day selection consistent across trends and summaries even when sleep versions conflict. Equivalent instants and zero offsets agree. Report failures of sources used only to choose the local day. Latest resources follow cursors past empty pages and invalid items within the shared page bound.
 
 ## Code Conventions
 
@@ -86,7 +89,7 @@ wake dates unchanged and returns a recent open cycle outside a default date rang
 - Explicit return types on all exported functions
 - Zod for tool input validation (MCP SDK convention)
 - One tool per file; its input schema is registered in `src/server.ts`
-- Functional style — no classes except where SDK requires
+- Functional style: no new classes except errors and where the SDK requires one (`OAuthConnectorProvider`, `ConnectorClientsStore`). `MemoryCache`, `DynamicClientsStore`, `DeviceGrantStore` and `AuthCodeStore` are older and stay as they are
 - Named exports (no default exports)
 - Errors throw typed errors, never return error codes
 - Report through the logger, not `console.error`: hosting platforms show a plain line on stderr as an error. Plain lines are for what a person has to act on

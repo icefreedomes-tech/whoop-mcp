@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
+import { sleepNeed, type SleepNeed } from "../api/contradictions.js";
 import {
   asleepHours,
   dataQualitySchema,
@@ -16,13 +17,13 @@ import {
   HOUR_MS,
   localTime,
   periodSchema,
+  warningsOf,
 } from "./analytics-utils.js";
 import type { SleepRecord } from "./daily-rows.js";
 import {
   daysInRange,
-  daysSince,
+  daysAsked,
   evidence,
-  lastDays,
   loadDayHistory,
   type DayHistory,
 } from "./day-history.js";
@@ -71,13 +72,9 @@ export type SleepDebtReport = z.infer<typeof sleepDebtOutputSchema>;
 
 type Night = z.infer<typeof nightSchema>;
 
-/** Sleep WHOOP says was needed that night, without the debt it carries over. */
-function neededMilli({ sleep_needed: need }: SleepScore): number {
-  return need.baseline_milli + need.need_from_recent_strain_milli + need.need_from_recent_nap_milli;
-}
-
-function nightOf({ date, sleep, score }: ScoredNight): Night {
-  const needed = neededMilli(score) / HOUR_MS;
+/** A night against the sleep it needed, without the debt it carried over. */
+function nightOf({ date, sleep, need }: ScoredNight): Night {
+  const needed = need.ofTheDay / HOUR_MS;
   const achieved = asleepHours(sleep);
   return {
     date,
@@ -87,18 +84,21 @@ function nightOf({ date, sleep, score }: ScoredNight): Night {
   };
 }
 
-type SleepScore = NonNullable<SleepRecord["score"]>;
 interface ScoredNight {
   date: string;
   sleep: SleepRecord;
-  score: SleepScore;
+  need: SleepNeed;
 }
 
-/** The scored main sleep of each day, newest first. */
-function scoredNights(history: DayHistory): ScoredNight[] {
-  return daysInRange(history).flatMap(({ date, sleep }) =>
-    sleep?.score_state === "SCORED" && sleep.score ? [{ date, sleep, score: sleep.score }] : []
+/** The scored main sleep of each day, newest first, and how many were left out for their need. */
+function scoredNights(history: DayHistory): { nights: ScoredNight[]; invalidNeeds: number } {
+  const scored = daysInRange(history).flatMap(({ date, sleep }) =>
+    sleep?.score_state === "SCORED" && sleep.score
+      ? [{ date, sleep, need: sleepNeed(sleep.score.sleep_needed) }]
+      : []
   );
+  const nights = scored.flatMap(({ need, ...night }) => (need ? [{ ...night, need }] : []));
+  return { nights, invalidNeeds: scored.length - nights.length };
 }
 
 /** How regular the local bed and wake times are, and how far weekends shift them. */
@@ -134,7 +134,7 @@ function debtEvidence(
   used: ScoredNight[],
   invalidNeeds: number
 ): ReturnType<typeof evidence> {
-  const { data_quality, ...rest } = evidence(history, "sleep-debt-2");
+  const { data_quality } = evidence(history, "sleep-debt-2");
   const quality = data_quality.sources.sleep;
   if (quality) {
     const naps = daysInRange(history).reduce((count, day) => count + day.naps.length, 0);
@@ -146,7 +146,7 @@ function debtEvidence(
     );
   }
   const limitations = [...data_quality.limitations, ...LIMITATIONS];
-  return { ...rest, data_quality: { ...data_quality, limitations } };
+  return { ...warningsOf(data_quality.sources), data_quality: { ...data_quality, limitations } };
 }
 
 /**
@@ -163,18 +163,17 @@ export async function getSleepDebt(
   const history = await loadDayHistory(
     client,
     {
-      rangeFor: (localNow) => (start ? daysSince(start, days, localNow) : lastDays(localNow, days)),
+      rangeFor: daysAsked(start, days),
       essential: "sleep",
     },
     now
   );
 
-  const scored = scoredNights(history);
-  const used = scored.filter(({ score }) => neededMilli(score) >= 0);
+  const { nights: used, invalidNeeds } = scoredNights(history);
   const nights = used.map(nightOf);
   const sufficient = nights.length >= 3;
   const debts = nights.map((night) => night.debt_hours);
-  const support = debtEvidence(history, used, scored.length - used.length);
+  const support = debtEvidence(history, used, invalidNeeds);
   const truncated = support.data_quality.sources.sleep?.truncated ?? false;
   return {
     period: history.range,
@@ -182,9 +181,7 @@ export async function getSleepDebt(
     status: sufficient ? "available" : "insufficient_data",
     total_debt_hours: sufficient ? debts.reduce((total, debt) => total + debt, 0) : null,
     avg_nightly_debt_hours: sufficient ? mean(debts) : null,
-    standing_debt_hours: used[0]
-      ? used[0].score.sleep_needed.need_from_sleep_debt_milli / HOUR_MS
-      : null,
+    standing_debt_hours: used[0] ? used[0].need.owing / HOUR_MS : null,
     standing_debt_date: used[0]?.date ?? null,
     consistency: sufficient
       ? consistencyOf(used.map((night) => night.sleep))

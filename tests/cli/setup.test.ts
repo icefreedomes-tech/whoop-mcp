@@ -152,6 +152,30 @@ describe("parseSetupArgs", () => {
     expect(() => parseSetupArgs(["--client-id", "--verify"])).toThrow(/Missing value/);
   });
 
+  it.each([
+    [["--verify"], true],
+    [["--verify=true"], true],
+    [["--verify", "true"], true],
+    [["--verify=false"], false],
+    [["--verify", "false"], false],
+    [["--verify", "--client=codex"], true],
+  ])("reads whether to verify: %j", (argv, verify) => {
+    expect(parseSetupArgs(argv).verify).toBe(verify);
+  });
+
+  // A sign-in changes the saved tokens, so nobody may get one by a slip.
+  it.each([
+    [["--verify=no"]],
+    [["--verify="]],
+    [["--verify=0"]],
+    [["--verify", "no"]],
+    [["--verify", "0"]],
+    [["--verify", ""]],
+    [["--verify", "False", "--client=codex"]],
+  ])("rejects %j", (argv) => {
+    expect(() => parseSetupArgs(argv)).toThrow(/Invalid --verify value.*"true" or "false"/);
+  });
+
   it("captures --config-path", () => {
     expect(parseSetupArgs(["--config-path=/tmp/c.json"]).configPath).toBe("/tmp/c.json");
   });
@@ -436,7 +460,9 @@ describe("runSetup — non-interactive", () => {
     );
 
     const credentials = { clientId: "id", clientSecret: "secret" };
-    expect(authenticate).toHaveBeenCalledWith(expect.objectContaining(credentials));
+    expect(authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({ ...credentials, reserveRequest: expect.any(Function) })
+    );
     expect(fetchProfile).toHaveBeenCalledWith(
       "access-token-abc",
       expect.objectContaining(credentials)

@@ -20,6 +20,7 @@ import {
   type DayRange,
 } from "./day-history.js";
 import { round, type DayMetric } from "./day-values.js";
+import { exceeds } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -66,7 +67,7 @@ export const comparisonOutputSchema = z.object({
 
 export type PeriodComparison = z.infer<typeof comparisonOutputSchema>;
 
-/** Bounds as ISO 8601 dates or date-times, both days included. */
+/** Bounds as ISO 8601 dates or date-times, both days included; see daysBetween for midnight. */
 export interface ComparePeriodsParams {
   period_a_start: string;
   period_a_end: string;
@@ -132,7 +133,7 @@ function healthChange({
 }: Averages): Pick<PeriodComparison["recovery"], "change_pct" | "direction"> {
   if (a === null || b === null) return { change_pct: null, direction: null };
   const change_pct = percentChange(a, b);
-  const small = change_pct !== null && Math.abs(change_pct) <= UNCHANGED_THRESHOLD;
+  const small = change_pct !== null && !exceeds(Math.abs(change_pct), UNCHANGED_THRESHOLD);
   return { change_pct, direction: small ? "unchanged" : b > a ? "improved" : "declined" };
 }
 

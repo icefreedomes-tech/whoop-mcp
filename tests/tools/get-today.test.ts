@@ -359,7 +359,15 @@ describe("getToday", () => {
       "/v2/recovery": { records: [mockRecovery] },
       // The newest page is whole, and no sleep of the current cycle is on it.
       "/v2/activity/sleep": {
-        records: [{ ...mockSleep, id: "older", cycle_id: 1000 }],
+        records: [
+          {
+            ...mockSleep,
+            id: "older",
+            cycle_id: 1000,
+            start: "2026-03-13T22:30:00.000Z",
+            end: "2026-03-14T06:00:00.000Z",
+          },
+        ],
         next_token: "older pages",
       },
       "/v2/cycle": { records: [mockCycle] },
@@ -367,6 +375,30 @@ describe("getToday", () => {
     });
 
     expect((await getToday(client)).recovery).toBeNull();
+  });
+
+  it("tells the newest of several workouts, wherever WHOOP lists it", async () => {
+    const at = (hour: number): Workout => ({
+      ...mockWorkout,
+      id: `workout-${hour}`,
+      start: `2026-03-15T0${hour}:00:00.000Z`,
+      end: `2026-03-15T0${hour}:30:00.000Z`,
+    });
+    for (const hours of [
+      [7, 8, 9],
+      [9, 8, 7],
+      [8, 9, 7],
+    ]) {
+      const { strain } = await getToday(
+        createMockClient({
+          "/v2/recovery": { records: [mockRecovery] },
+          "/v2/activity/sleep": { records: [mockSleep] },
+          "/v2/cycle": { records: [mockCycle] },
+          "/v2/activity/workout": { records: hours.map(at) },
+        })
+      );
+      expect(strain?.last_workout?.occurred_at).toBe("2026-03-15T09:00:00.000Z");
+    }
   });
 
   it("ignores records from the future", async () => {

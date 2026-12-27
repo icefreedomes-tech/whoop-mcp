@@ -137,6 +137,8 @@ export interface AuthCodeRecord {
   expiresAt: number;
   consumed: boolean;
   resource?: string;
+  /** The connection that was made with it. */
+  connection?: string;
 }
 
 export interface AuthCodeInput {
@@ -204,6 +206,19 @@ export class AuthCodeStore {
     if (record.consumed) return null;
     record.consumed = true;
     return record;
+  }
+
+  /** Remember what was made with a consumed code, for the case that it comes again. */
+  keepConnection(code: string, connection: string): void {
+    const record = this.codes.get(code);
+    if (record) record.connection = connection;
+  }
+
+  /** A consumed code with which a connection was made, as long as it would have been good. */
+  spent(code: string): (AuthCodeRecord & { connection: string }) | null {
+    const record = this.codes.get(code);
+    if (!record?.consumed || !record.connection || record.expiresAt < Date.now()) return null;
+    return { ...record, connection: record.connection };
   }
 
   /** Make a consumed code good again: its exchange came to nothing. */

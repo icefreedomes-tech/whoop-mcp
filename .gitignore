@@ -25,6 +25,7 @@ coverage/
 
 # Tokens and agent connections, with their unfinished writes (never commit)
 .whoop-mcp/
+whoop-usage-*.json*
 tokens.json
 tokens.json.*.tmp
 connections.json

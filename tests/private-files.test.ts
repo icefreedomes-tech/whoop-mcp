@@ -6,6 +6,9 @@ const TEMPORARY = "0b8f7f0e-3d1c-4c55-9a53-6f0b7d1f2a11.tmp";
 
 /** Files with tokens, connections or settings of one person, as the code and the guides name them. */
 const PRIVATE_FILES = [
+  "whoop-usage-abc.json",
+  "whoop-usage-abc.json.lock",
+  `whoop-usage-abc.json.${TEMPORARY}`,
   "tokens.json",
   `tokens.json.${TEMPORARY}`,
   "connections.json",
@@ -42,6 +45,7 @@ describe("private files", () => {
     const rules = readFileSync(".dockerignore", "utf-8").split(/\r?\n/);
     expect(rules).toEqual(
       expect.arrayContaining([
+        "**/whoop-usage-*.json*",
         "**/tokens.json",
         "**/tokens.json.*.tmp",
         "**/connections.json",
