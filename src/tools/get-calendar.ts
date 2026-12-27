@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { addDays, dataQualitySchema, daysFrom } from "./analytics-utils.js";
+import { addDays, asleepHours, dataQualitySchema, daysFrom } from "./analytics-utils.js";
 import {
   averageOf,
   daysInRange,
@@ -19,6 +19,7 @@ import {
   type HistoryDay,
 } from "./day-history.js";
 import { dateEstimatedSchema, round, type DayMetric } from "./day-values.js";
+import { mean } from "./stats-utils.js";
 
 // ---------------------------------------------------------------------------
 // Contract
@@ -90,6 +91,14 @@ function average(days: HistoryDay[], metric: DayMetric): number | null {
   return exact === null ? null : round(exact, 1);
 }
 
+/** From the sleep itself, for the hours of a day are rounded, and rounding twice can miss a step. */
+function averageSleep(days: HistoryDay[]): number | null {
+  const hours = days.flatMap(({ sleep, values }) =>
+    sleep && values.asleep_hours !== null ? [asleepHours(sleep)] : []
+  );
+  return hours.length ? round(mean(hours), 1) : null;
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -121,7 +130,7 @@ export async function getCalendar(
     days: start ? grid : grid.reverse(),
     averages: {
       recovery: average(recorded, "recovery_score"),
-      sleep_hours: average(recorded, "asleep_hours"),
+      sleep_hours: averageSleep(recorded),
       strain: average(recorded, "day_strain"),
       steps: average(recorded, "steps"),
     },

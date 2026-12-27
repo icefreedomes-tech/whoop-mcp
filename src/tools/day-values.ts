@@ -64,9 +64,10 @@ export const dayValuesSchema = z.object({
 
 export type DayValues = z.infer<typeof dayValuesSchema>;
 
+/** A tie goes up, also one that binary fractions put a hair below it, as in 8.549999999999999. */
 export function round(input: number, places = 2): number {
   const factor = 10 ** places;
-  return Math.round(input * factor) / factor;
+  return Math.round(Number((input * factor).toPrecision(12))) / factor;
 }
 
 function hours(milli: number): number {

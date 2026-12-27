@@ -148,6 +148,29 @@ describe("get_calendar values", () => {
     expect(measured_days).toEqual({ recovery: 3, sleep_hours: 3, strain: 2, steps: 2 });
   });
 
+  it("averages are rounded once, not from days that are rounded already", async () => {
+    const world = regularWorld();
+    const nights = world.sleeps.filter((sleep) => !sleep.nap);
+    // Both nights are shown as 5.15 hours; on average they are 5.14525.
+    for (const [night, hours] of [5.1451, 5.1454].entries())
+      Object.assign(nights[night]!.score!.stage_summary, {
+        total_light_sleep_time_milli: hours * 3_600_000,
+        total_slow_wave_sleep_time_milli: 0,
+        total_rem_sleep_time_milli: 0,
+      });
+    const { days, averages } = await calendar(world, { days: 2 });
+    expect(days.map((day) => day.sleep_hours)).toEqual([5.15, 5.15]);
+    expect(averages.sleep_hours).toBe(5.1);
+  });
+
+  it("averages that lie halfway are rounded up, however the computer adds them", async () => {
+    const world = regularWorld();
+    // 25.65 / 3 = 8.55, which binary fractions make 8.549999999999999.
+    for (const [day, strain] of [11.95, 9.95, 3.75].entries())
+      world.cycles[day + 1]!.score!.strain = strain;
+    expect((await calendar(world, { days: 4 })).averages.strain).toBe(8.6);
+  });
+
   it("scores that WHOOP has not finished are null while steps already count", async () => {
     const [today] = (await calendar(pendingWorld(), { days: 1 })).days;
 
