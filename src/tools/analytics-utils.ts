@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RequestLimitError } from "../api/errors.js";
 import { offsetSchema } from "../api/record-schemas.js";
 import type { Sleep } from "../api/types.js";
 import type { WhoopClient, WhoopGetOptions } from "../api/client.js";
@@ -218,6 +219,7 @@ async function readSource<T extends object>(
     });
     return judge(records, truncated);
   } catch (error: unknown) {
+    if (error instanceof RequestLimitError) throw error;
     const status = error instanceof z.ZodError ? "invalid" : "fetch_failed";
     if (!soFar) return unreadable(status, error);
     return { ...soFar, quality: { ...soFar.quality, status }, error };

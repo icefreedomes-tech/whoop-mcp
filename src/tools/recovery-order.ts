@@ -9,7 +9,7 @@
 
 import type { WhoopClient } from "../api/client.js";
 import { ENDPOINT_SLEEP } from "../api/endpoints.js";
-import { WhoopApiError } from "../api/errors.js";
+import { RequestLimitError, WhoopApiError } from "../api/errors.js";
 import { sleepRecordSchema } from "../api/record-schemas.js";
 import type { Recovery } from "../api/types.js";
 import { DAY_MS, loadAnalyticsSource } from "./analytics-utils.js";
@@ -72,7 +72,10 @@ async function endsOfSleeps(
     }
   }
   // When WHOOP fails, the others stop as well: each more could take a minute to fail.
-  const stop = (): void => void missing.splice(0);
+  const stop = (error: unknown): void => {
+    missing.splice(0);
+    if (error instanceof RequestLimitError) throw error;
+  };
   await Promise.all(Array.from({ length: PARALLEL_READS }, () => askInTurn().catch(stop)));
   return ends;
 }

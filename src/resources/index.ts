@@ -22,6 +22,7 @@ import {
   recoveryRecordSchema,
   sleepRecordSchema,
 } from "../api/record-schemas.js";
+import { RequestLimitError } from "../api/errors.js";
 import type { Logger } from "../logging/logger.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -142,8 +143,11 @@ export function registerResources(
               },
             ],
           };
-        } catch {
-          const message = "Resource unavailable. Retry later or verify authorization.";
+        } catch (error: unknown) {
+          const message =
+            error instanceof RequestLimitError
+              ? error.message
+              : "Resource unavailable. Retry later or verify authorization.";
           logger?.warn("resource read failed", { resource: def.uri });
           return {
             contents: [

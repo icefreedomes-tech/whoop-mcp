@@ -11,7 +11,12 @@
  *   stored meanwhile is newer and stays.
  */
 
-import { blockedByFiles, WhoopNetworkError, WhoopTokenError } from "../api/errors.js";
+import {
+  blockedByFiles,
+  RequestLimitError,
+  WhoopNetworkError,
+  WhoopTokenError,
+} from "../api/errors.js";
 import type { Logger } from "../logging/logger.js";
 import { reasonOf } from "./private-file.js";
 import { isTokenExpired, type OAuthTokens, type TokenFiles } from "./token-store.js";
@@ -45,7 +50,7 @@ export interface TokenKeeper {
 /** Whether it is certain that WHOOP has not used the refresh token, or has refused it for good. */
 function isSettled(error: unknown): boolean {
   if (error instanceof WhoopTokenError) return error.kind !== "unknown";
-  return error instanceof WhoopNetworkError;
+  return error instanceof WhoopNetworkError || error instanceof RequestLimitError;
 }
 
 export function createTokenKeeper(

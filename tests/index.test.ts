@@ -340,6 +340,7 @@ describe("main() entry point", () => {
       expect(mockCreateWhoopClient).toHaveBeenCalledWith(
         expect.objectContaining({
           accessToken: "my-access-token-123",
+          reserveRequest: expect.any(Function),
         })
       );
     });

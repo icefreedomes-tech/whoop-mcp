@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { RequestLimitError } from "../api/errors.js";
 import { WhoopApiError, type WhoopClient } from "../api/client.js";
 import { ENDPOINT_CYCLE, ENDPOINT_RECOVERY } from "../api/endpoints.js";
 import { recoveryRecordSchema } from "../api/record-schemas.js";
@@ -281,6 +282,7 @@ async function addRecoveries(
           // Not counted as excluded: the page may have held the same broken record.
         } else quality.status = "invalid";
       } catch (error: unknown) {
+        if (error instanceof RequestLimitError) throw error;
         const none = error instanceof WhoopApiError && error.statusCode === 404;
         if (!none) quality.status = "fetch_failed";
       }

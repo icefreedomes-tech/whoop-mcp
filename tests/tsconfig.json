@@ -6,6 +6,6 @@
     "types": ["node"],
     "noUncheckedIndexedAccess": false
   },
-  "include": ["tools", "prompts", "helpers", "resources", "api/pagination.test.ts", "golden-responses.test.ts"],
+  "include": ["tools", "prompts", "helpers", "resources", "api/pagination.test.ts", "api/request-budget.test.ts", "golden-responses.test.ts"],
   "exclude": []
 }

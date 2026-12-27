@@ -38,6 +38,8 @@ import { subscribe } from "node:diagnostics_channel";
 export interface OAuthConfig {
   clientId: string;
   clientSecret: string;
+  /** Shared with the application's API client. */
+  reserveRequest?: () => Promise<void>;
   /** Override the default redirect URI. Default: WHOOP_REDIRECT_URI */
   redirectUri?: string;
   /** Token storage directory. Default: ~/.whoop-mcp/ */
@@ -158,6 +160,8 @@ async function requestTokens(
     client_id: config.clientId,
     client_secret: config.clientSecret,
   });
+  // A local refusal is certain. Keep it outside the one-shot exchange's network catch.
+  if (config.reserveRequest) await config.reserveRequest();
   let response: Response;
   try {
     response = await fetch(WHOOP_TOKEN_URL, {

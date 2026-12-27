@@ -31,6 +31,7 @@ import {
   shortSecretWarning,
 } from "./config.js";
 import { authenticate } from "./auth/oauth.js";
+import { requestBudget } from "./api/request-budget.js";
 import type { OAuthConfig } from "./auth/oauth.js";
 import { checkSignInSettings } from "./auth/callback-server.js";
 import { DATA_DIRECTORY } from "./auth/private-file.js";
@@ -221,8 +222,11 @@ export async function main(): Promise<void> {
     format: parseLogFormat(process.env),
   });
   checkSignInSettings(process.env);
+  const clientId = getRequiredEnv(process.env, "WHOOP_CLIENT_ID");
+  const reserveRequest = requestBudget(clientId, logger);
   const oauthConfig: OAuthConfig = {
-    clientId: getRequiredEnv(process.env, "WHOOP_CLIENT_ID"),
+    clientId,
+    reserveRequest,
     clientSecret: getRequiredEnv(process.env, "WHOOP_CLIENT_SECRET"),
     redirectUri: process.env.WHOOP_REDIRECT_URI || undefined,
   };
@@ -237,7 +241,7 @@ export async function main(): Promise<void> {
   // and the MCP resources; it is cleared whenever tokens are refreshed.
   const cache = new MemoryCache();
   const onTokenRefresh = createTokenRefresh(oauthConfig, keeper, () => cache.clear());
-  const client = createWhoopClient({ accessToken, onTokenRefresh, logger, cache });
+  const client = createWhoopClient({ accessToken, onTokenRefresh, logger, cache, reserveRequest });
 
   // 4. The MCP server with all WHOOP tools and resources.
   // An McpServer binds to exactly one transport, so HTTP builds one per

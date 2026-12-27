@@ -38,6 +38,7 @@ references/
 **/.env.*
 !.env.example
 **/.whoop-mcp/
+**/whoop-usage-*.json*
 **/tokens.json
 **/tokens.json.*.tmp
 **/connections.json

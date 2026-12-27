@@ -460,7 +460,9 @@ describe("runSetup — non-interactive", () => {
     );
 
     const credentials = { clientId: "id", clientSecret: "secret" };
-    expect(authenticate).toHaveBeenCalledWith(expect.objectContaining(credentials));
+    expect(authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({ ...credentials, reserveRequest: expect.any(Function) })
+    );
     expect(fetchProfile).toHaveBeenCalledWith(
       "access-token-abc",
       expect.objectContaining(credentials)

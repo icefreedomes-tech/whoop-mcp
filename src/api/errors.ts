@@ -3,6 +3,11 @@
  * assistant that decides what to do next, so it says what is known and no more.
  */
 
+/** A local refusal before contacting WHOOP. */
+export class RequestLimitError extends Error {
+  public override readonly name = "RequestLimitError";
+}
+
 /** Error thrown when the WHOOP API returns a non-2xx response */
 export class WhoopApiError extends Error {
   public override readonly name = "WhoopApiError";
@@ -81,6 +86,7 @@ export function blockedByFiles(reason: string): WhoopTokenError {
 /** Whether tokens could not be had now, but the authorization may be fine. */
 export function mayWorkLater(error: unknown): boolean {
   return (
+    error instanceof RequestLimitError ||
     error instanceof WhoopNetworkError ||
     (error instanceof WhoopTokenError && ["unavailable", "blocked"].includes(error.kind))
   );

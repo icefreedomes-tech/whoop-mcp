@@ -8,7 +8,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { WhoopClient } from "./api/client.js";
-import { WhoopApiError, WhoopNetworkError, WhoopAuthError } from "./api/errors.js";
+import {
+  RequestLimitError,
+  WhoopApiError,
+  WhoopNetworkError,
+  WhoopAuthError,
+} from "./api/errors.js";
 import { getProfile } from "./tools/get-profile.js";
 import { getBodyMeasurement } from "./tools/get-body-measurement.js";
 import { getRecoveryCollection } from "./tools/get-recovery.js";
@@ -166,6 +171,8 @@ const SIGN_IN_AGAIN =
   "The saved WHOOP sign-in can no longer be used, so its owner has to sign in again. If the server runs on their computer, run setup --verify there. If it runs on a host, restart the server and open the sign-in link that it writes to its log.";
 
 function failureOf(error: unknown): ToolFailure {
+  if (error instanceof RequestLimitError)
+    return { text: error.message, reason: { reason: "request_limit" } };
   if (error instanceof WhoopApiError) {
     const status = error.statusCode;
     return {
