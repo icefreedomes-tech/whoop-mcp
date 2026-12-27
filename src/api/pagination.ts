@@ -7,8 +7,10 @@
  * - Inter-page delay to respect rate limits (default 200ms)
  * - AbortSignal support for cancellation
  * - A cursor WHOOP has already handed out ends the reading, marked as truncated
+ * - A caller that needs only the newest records says when it has enough
  */
 
+import { canonicalJson } from "./canonical-json.js";
 import type { WhoopClient } from "./client.js";
 import type { PaginatedResponse } from "./types.js";
 
@@ -42,6 +44,8 @@ export interface FetchAllPagesOptions {
   interPageDelayMs?: number;
   /** AbortSignal for cancellation */
   signal?: AbortSignal;
+  /** Whether the records read so far are enough, asked after every page that has a next one */
+  isEnough?: (records: unknown[]) => boolean;
 }
 
 /** Result from fetchAllPages */
@@ -120,9 +124,10 @@ export async function fetchAllPages<T>(
     pagesFetched++;
 
     // Append new records up to maxRecords. A record that arrives between two
-    // requests shifts the pages, so one can be served twice.
+    // requests shifts the pages, so one can be served twice. Another version of a
+    // record is another record here; the same one with its keys in another order is not.
     const fresh = response.records.filter((record) =>
-      firstSeen(seenRecords, JSON.stringify(record))
+      firstSeen(seenRecords, canonicalJson(record))
     );
     const remaining = maxRecords - allRecords.length;
     if (fresh.length <= remaining) {
@@ -141,6 +146,10 @@ export async function fetchAllPages<T>(
     // No more pages
     if (!response.next_token) {
       return { records: allRecords, truncated: false };
+    }
+
+    if (options.isEnough?.(allRecords)) {
+      return { records: allRecords, truncated: true };
     }
 
     // A repeated cursor would serve the same pages until a cap: stop and say so

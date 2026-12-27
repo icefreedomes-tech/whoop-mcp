@@ -200,6 +200,50 @@ describe("fetchAllPages", () => {
     expect(await promise).toEqual({ records: makeRecords(1, 5), truncated: false });
   });
 
+  it("counts a record once though the next page writes its keys in another order", async () => {
+    const written = { id: 1, score: { stages: { deep: 1, rem: 2 }, strain: 3 }, parts: [1, 2] };
+    const again = { parts: [1, 2], score: { strain: 3, stages: { rem: 2, deep: 1 } }, id: 1 };
+    const newer = { ...again, score: { strain: 4, stages: { rem: 2, deep: 1 } } };
+    const turned = { ...written, parts: [2, 1] };
+    const pages = [
+      { records: [written], next_token: "a" },
+      { records: [again, newer, turned], next_token: null },
+    ];
+    const get = async <T>(): Promise<T> => pages.shift() as T;
+
+    const promise = fetchAllPages({ get }, "/v2/recovery", { maxRecords: 3 });
+    await vi.runAllTimersAsync();
+
+    expect(await promise).toEqual({ records: [written, newer, turned], truncated: false });
+  });
+
+  describe("told what is enough", () => {
+    const pages = [
+      { records: makeRecords(1, 3), next_token: "a" },
+      { records: makeRecords(4, 3), next_token: "b" },
+      { records: makeRecords(7, 3), next_token: null },
+    ];
+    const readUntil = async (
+      isEnough: (records: MockRecord[]) => boolean
+    ): Promise<[number, boolean, number]> => {
+      const { client, getMock } = createMockClient(pages);
+      const promise = fetchAllPages<MockRecord>(client, "/v2/recovery", { isEnough });
+      await vi.runAllTimersAsync();
+      const { records, truncated } = await promise;
+      return [records.length, truncated, getMock.mock.calls.length];
+    };
+
+    it("reads until then and says that there is more", async () => {
+      expect(await readUntil(() => true)).toEqual([3, true, 1]);
+      expect(await readUntil((records) => records.length > 3)).toEqual([6, true, 2]);
+    });
+
+    it("reads all when it never is, or only with the last page", async () => {
+      expect(await readUntil(() => false)).toEqual([9, false, 3]);
+      expect(await readUntil((records) => records.length === 9)).toEqual([9, false, 3]);
+    });
+  });
+
   it("treats next_token: null as the end of the collection", async () => {
     const { client, getMock } = createMockClient([
       { records: makeRecords(1, 10), next_token: "token_2" },
