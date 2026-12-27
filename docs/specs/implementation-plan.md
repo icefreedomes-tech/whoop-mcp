@@ -1,5 +1,8 @@
 # Implementation Plan: WHOOP MCP Server
 
+> History: written in April 2026 for the first version and left as it was. The server of today is
+> described in the [README](../../README.md) and the [changelog](../../CHANGELOG.md).
+
 > Spec: `docs/specs/whoop-mcp-server.md`
 > Created: 2026-04-10
 

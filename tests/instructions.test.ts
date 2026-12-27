@@ -24,10 +24,30 @@ describe.each(["CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-instructions.md"
     expect(paths.filter((path) => !existsSync(path))).toEqual([]);
   });
 
+  it("names functions that exist", () => {
+    const sources = globSync(["src/**/*.ts", "tests/**/*.ts"]);
+    const code = sources.map((path) => readFileSync(path, "utf-8")).join("\n");
+    const functions = all(/`([a-z]+[A-Z]\w*)(?:\(\))?`/g);
+    const examples = ["camelCase"];
+    const claimed = functions.filter((name) => !examples.includes(name));
+    expect(claimed.filter((name) => !new RegExp(`\\b${name}\\b`).test(code))).toEqual([]);
+  });
+
   it("names every runtime dependency", () => {
     const missing = Object.keys(dependencies).filter((name) => !text.includes(`\`${name}\``));
     expect(missing).toEqual([]);
   });
+});
+
+it("CLAUDE.md names every class that is not an error", () => {
+  const rule = /^- Functional style.*$/m.exec(readFileSync("CLAUDE.md", "utf-8"))?.[0] ?? "";
+  const classes = globSync("src/**/*.ts").flatMap((path) =>
+    [...readFileSync(path, "utf-8").matchAll(/^(?:export )?class (\w+)\b(?! extends Error)/gm)].map(
+      (match) => match[1]!
+    )
+  );
+  expect(classes).not.toEqual([]);
+  expect(classes.filter((name) => !rule.includes(`\`${name}\``))).toEqual([]);
 });
 
 it("CLAUDE.md names every tool", () => {

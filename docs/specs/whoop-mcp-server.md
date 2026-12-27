@@ -1,5 +1,8 @@
 # Spec: WHOOP MCP Server
 
+> History: written in April 2026 for the first version and left as it was. The server of today is
+> described in the [README](../../README.md) and the [changelog](../../CHANGELOG.md).
+
 ## Objective
 
 Build an industry-standard MCP (Model Context Protocol) server that wraps the WHOOP REST API, enabling AI assistants like Claude to query a user's health and fitness data — recovery, sleep, strain, workouts, cycles, and body measurements — through natural conversation.

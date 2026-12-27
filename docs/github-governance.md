@@ -19,6 +19,7 @@ This repository includes configuration and templates for dependency hygiene, iss
   - `Test, Lint & Build (ubuntu-latest, 24.x)`
   - `Test, Lint & Build (windows-latest, 22.x)`
   - `Test, Lint & Build (windows-latest, 24.x)`
+  - `Docker Image`
 - Require branches to be up to date before merge (`strict: true`)
 - No force push, and the branch cannot be deleted
 

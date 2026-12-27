@@ -60,8 +60,25 @@ the [changelog](../../CHANGELOG.md) says why.
   it was of the daytime, its cycle, its times when they are possible), and only the rest is taken
   from the version before.
 - Of versions written at the same time the sound one counts, for its figures and for the local time
-  alike. Two sound ones that differ contradict each other: neither is told, and the record counts
-  once as invalid. Records without an id that WHOOP could have given are no versions of each other.
+  alike. Of sound ones that differ only that holds on which all agree: the figures are left out, and
+  a field that they dispute (whether it was of the daytime, the cycle, a time, the offset) is
+  unknown, never the one of either. A day that rests on a disputed field is unknown as well. Of
+  disputed ends the earliest tells how late the person was seen there, for today's local time. The
+  record counts once as invalid. The order of the records, and of the keys in them, changes nothing.
+  Records without an id that WHOOP could have given are no versions of each other.
+- Two copies of a record are the same record whatever the order of their keys, and count once
+  against the limit of records of a reading.
+- `get_today` reads one page of each collection. It reads on only when that page holds nothing
+  older than the newest record, or not all of a night on show, because versions fill it: up to the
+  limit of the other tools, 500 records or 20 pages. When that is not enough or a page fails, what
+  was read stays and the answer says that history is missing.
+- Figures of one record that contradict each other are left out where they are used, and counted in
+  `warnings`: parts of a night that add up to more than its time in bed (a minute is allowed for
+  rounding), a need for sleep below zero, with or without the debt, an average heart rate above the
+  highest. Such a night is a broken one in every other respect: it stays the night of its day, and
+  the naps of its cycle are unknown. Of a sleep in the daytime only the times are told, so its
+  stages do not matter. No medical bound is applied, and the direct read tools give records as
+  WHOOP does.
 - A recovery that names a sleep of the daytime is never shown for the night, whatever else of
   that sleep or of its cycle is broken.
 - Aggregate mode leaves out every figure that rests on fewer than four measured days, nights or

@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `doctor` checks the redirect URI and the callback timeout, and `setup --verify` signs in with the settings that the client gets.
 
 ### Changed
+- An authorization code that comes a second time, from the same client and with its verifier, ends the connection made with it, as RFC 6749 (4.1.2) advises. It was only refused.
+- The log and `doctor` warn of an `MCP_AUTH_TOKEN` or `MCP_JWT_SECRET` shorter than 32 characters, without showing it. The server starts with it as before. Tokens that `/mcp` refuses leave one line a minute at most, with their number.
+- CI builds the Docker image and starts it once, and may only read the repository. Releases are created with GitHub's own command instead of an action of somebody else.
 - **Breaking:** a trend needs four measured days. With fewer, the direction is null in `get_trend` and `get_weekly_summary`; `get_trend` keeps the values, and from two measured days on their statistics. This is a rule of this server, not a WHOOP standard.
 - **Breaking:** in aggregate mode a figure that rests on fewer than four measured days, nights or scored workouts is null. The average of one day is the value of that day. README says why this is still not anonymity.
 - **Breaking:** a `CALLBACK_TIMEOUT_MS`, `WHOOP_MCP_DISABLE_RESOURCES` or `WHOOP_REDIRECT_URI` that cannot be understood stops the server, `setup` and `doctor`. `CALLBACK_TIMEOUT_MS=5m` was read as 5 ms.
@@ -148,7 +151,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `data_quality` counts a broken record as invalid only where its day is shown, or where nothing tells its day. A source is called invalid, not missing, when the days shown have only broken records of it.
 - Of two versions of a record the latest holds, whether or not it can be used, in every tool and in whatever order WHOOP lists them. A broken version was thrown away before the versions were compared: a broken latest one left the figures of the earlier one standing, while `get_today` said nothing, and a broken earlier one made the workouts of its day and week unknown.
 - What a broken latest version of a sleep still tells of itself holds as well: whether it was of the daytime, its cycle, and its times when they are possible. Only the rest is taken from the version before. A sleep corrected to one of the daytime, in a version with a broken time, brought its recovery back.
-- Of versions written at the same time the sound one counts, for its figures and for the local time by which today is told. When two sound ones differ, nothing says which holds: neither is told, and the record counts once as invalid. The one that WHOOP listed first was told.
+- Of versions written at the same time the sound one counts, for its figures and for the local time by which today is told. When sound ones differ, nothing says which holds: only what all of them agree on is told, and the record counts once as invalid. Its figures are left out, and a disputed kind of sleep, cycle, time or offset is unknown, together with the day that rests on it. The one that WHOOP listed first was told, or the one whose keys sorted first.
+- `get_today` finds the night when versions of a short sleep fill the first page. It reads further pages until it holds all of the newest records and of the nights on show, up to the limit of the other tools, and says when that was not enough or a page failed. On an ordinary account it asks for no more than before.
+- Figures of a record that contradict each other are left out by every analytical tool and named in `warnings`: more sleep than time in bed, a need for sleep below zero, an average heart rate above the highest. The direct read tools give the record as WHOOP does.
+- A record served twice with its keys in another order counts once against the limit of records.
+- The averages of `get_calendar` are rounded once. An average of sleep hours came from hours that were rounded already and could miss by a tenth, and a tie could be rounded down.
+- **Breaking:** `MCP_TRUST_PROXY`, `MCP_DYNAMIC_CLIENTS` and `MCP_DEVICE_AUTH` take `1`, `true`, `0` and `false` like `WHOOP_MCP_DISABLE_RESOURCES`, and any other word stops the server. `MCP_TRUST_PROXY=true` did not count, and `MCP_DEVICE_AUTH=0` turned nothing off. `doctor` finds such words.
+- A failed read of a resource is reported through the logger. It was a plain line, which hosting platforms show as an error.
 - Records are taken for versions of each other only by an id that WHOOP could have given. Two sleeps with an empty id passed for one.
 - An empty `start` is refused as an invalid date by `get_calendar`, `get_daily_metrics` and `get_sleep_debt`, as by the other tools. They answered for their default days.
 - `setup --verify=false` does not verify. It signed in like `--verify`. Any value other than `true` and `false` is refused, after a space as well.

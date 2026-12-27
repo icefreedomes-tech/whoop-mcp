@@ -84,11 +84,6 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Parse the Retry-After header as seconds.
- * Returns the delay in milliseconds (capped at MAX_RETRY_AFTER_MS),
- * or null if the header is missing/unparseable.
- */
 /** WHOOP documents the reset time as seconds until the active rate window clears. */
 function parseWhoopRateReset(response: Response): number | null {
   const header = response.headers.get("X-RateLimit-Reset");
@@ -97,6 +92,11 @@ function parseWhoopRateReset(response: Response): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 }
 
+/**
+ * Parse the Retry-After header as seconds.
+ * Returns the delay in milliseconds (capped at MAX_RETRY_AFTER_MS),
+ * or null if the header is missing/unparseable.
+ */
 function parseRetryAfter(response: Response): number | null {
   const header = response.headers.get("retry-after");
   if (header === null) {

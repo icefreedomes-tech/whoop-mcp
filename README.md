@@ -197,23 +197,25 @@ The included [Dockerfile](Dockerfile) provides the HTTP transport and runs as th
 | `WHOOP_CLIENT_SECRET` | Your application secret |
 | `WHOOP_REDIRECT_URI` | `https://your-mcp.example/callback` |
 | `MCP_TRANSPORT` | `http` |
-| `MCP_AUTH_TOKEN` | Strong owner/admin bearer secret (at least 32 random bytes recommended); **do not share with ordinary agents** |
+| `MCP_AUTH_TOKEN` | Strong owner/admin bearer secret (at least 32 random bytes recommended; the log warns of one shorter than 32 characters, without showing it); **do not share with ordinary agents** |
 | `MCP_CONNECTOR_PASSWORD` | Separate strong password for the human's agent consent page (at least 12 characters) |
 | `PUBLIC_URL` | `https://your-mcp.example` |
 | `ALLOWED_REDIRECT_URIS` | Exact static redirect allowlist; for Claude web: `https://claude.ai/api/mcp/auth_callback` |
-| `MCP_TRUST_PROXY` | `1` only behind a trusted reverse proxy |
+| `MCP_TRUST_PROXY` | `1` only behind a trusted reverse proxy; default `0` |
 | `CALLBACK_HOST` | `0.0.0.0` for the first-run WHOOP callback on a host or in a container |
 | `CALLBACK_TIMEOUT_MS` | Optional first-run authorization timeout in whole milliseconds; e.g. `900000`. Another form, such as `5m`, stops the server |
 | `MCP_PORT` | HTTP serving port, also for the first-run callback; default is the platform-provided `PORT`, then `3000` |
 | `MCP_HOST` | Address the HTTP server listens on; default `0.0.0.0` |
 | `MCP_ALLOWED_ORIGINS` | Optional exact origins for additional trusted clients, never a wildcard |
 | `MCP_DYNAMIC_REDIRECT_URIS` | Optional exact trusted hosted OAuth callback URIs |
-| `MCP_DYNAMIC_CLIENTS` / `MCP_DEVICE_AUTH` | Defaults enabled when the connector supports them; disable only if intentional |
+| `MCP_DYNAMIC_CLIENTS` / `MCP_DEVICE_AUTH` | On by default with the connector; `0` turns one off. Without dynamic clients there is no device authorization either |
 | `MCP_OAUTH_CLIENT_ID` | Optional name of the static client; default `whoop-mcp-connector` |
-| `MCP_JWT_SECRET` | Optional separate strong signing key; persist across deployments |
+| `MCP_JWT_SECRET` | Optional separate strong signing key of at least 32 characters; persist across deployments |
 | `LOG_LEVEL` / `LOG_FORMAT` | `debug`, `info` (default), `warn` or `error` / `json` (default) or `pretty` |
 
 Every remote agent uses the URL `https://your-mcp.example/mcp`. Grant each client its own OAuth connection, rather than distributing the owner/admin bearer secret.
+
+A switch (`MCP_TRUST_PROXY`, `MCP_DYNAMIC_CLIENTS`, `MCP_DEVICE_AUTH`, `WHOOP_MCP_DISABLE_RESOURCES`) takes `1` or `true`, `0` or `false`; any other word stops the server at its start.
 
 ### Connect supported remote clients
 
