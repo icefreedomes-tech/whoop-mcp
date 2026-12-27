@@ -78,7 +78,8 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
   {
     uri: "whoop://v2/user/recovery/latest",
     name: "Latest Recovery",
-    description: "Most recent recovery score including HRV, resting heart rate, and SpO2.",
+    description:
+      "First valid recovery in WHOOP order, including HRV, resting heart rate and SpO2 when scored.",
     mimeType: "application/json",
     ttlMs: DYNAMIC_TTL_MS,
     fetch: latest(ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, recoveryRecordSchema, "recovery"),
@@ -86,7 +87,8 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
   {
     uri: "whoop://v2/user/sleep/latest",
     name: "Latest Sleep",
-    description: "Most recent sleep record including stages, duration, and performance.",
+    description:
+      "First valid sleep in WHOOP order, including stages, duration and performance when scored.",
     mimeType: "application/json",
     ttlMs: DYNAMIC_TTL_MS,
     fetch: latest(ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema, "sleep"),
@@ -94,7 +96,7 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
   {
     uri: "whoop://v2/user/cycle/latest",
     name: "Latest Cycle",
-    description: "Most recent physiological cycle including strain and calorie data.",
+    description: "First valid cycle in WHOOP order, including strain and energy when scored.",
     mimeType: "application/json",
     ttlMs: CYCLE_TTL_MS,
     fetch: latest(ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema, "cycle"),

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A persistent per-app request budget covers data reads, retries and token exchanges in the same data directory.
+- Analytical tools agree on disputed cycle dates and equivalent ISO offsets, and report failures of the local date source. Latest resources follow cursors past empty pages and invalid items.
 - New README for this fork, with a synthetic illustration instead of screenshots, and a `SECURITY.md` that describes the remote connector. A test compares the settings, tools and links they name with the code.
 - Optional Dot Bridge in `adapters/dot-bridge/`: source, setup guide and synthetic tests of an owner-private ChatGPT Sites adapter that connects through the device authorization. No hosted instance and no address, key or project ID is included.
 - Every approved agent has its own connection, kept in `connections.json` beside the WHOOP tokens and apart from them. The owner lists connections at `GET /connections` and ends one with `DELETE /connections/{id}`; an agent ends its own at `/revoke` (RFC 7009). The other agents and the WHOOP authorization are not touched.

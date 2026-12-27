@@ -15,7 +15,7 @@ npm install
 ```bash
 npm test          # All tests pass
 npm run build     # TypeScript compiles
-npm run typecheck # No type errors
+npm run typecheck # Source and selected tests
 npm run lint      # No lint warnings
 ```
 
@@ -35,7 +35,7 @@ npm run lint      # No lint warnings
 | `npm test` | Run tests (Vitest) |
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run test:coverage` | Run tests with coverage report |
-| `npm run typecheck` | Type check of the source, and of the tests of the tools and prompts |
+| `npm run typecheck` | Type check of the source and selected tests listed in `tests/tsconfig.json` |
 | `npm run lint` | Lint (ESLint) |
 | `npm run lint:fix` | Lint + auto-fix |
 | `npm run format` | Format (Prettier) |

@@ -140,3 +140,20 @@ describe("README.md", () => {
     expect(sent.filter((name) => !headings.includes(name))).toEqual([]);
   });
 });
+
+it("keeps the governance guide and optional Probot checks in sync with CI", () => {
+  const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+  const names = [...workflow.matchAll(/^    name: (.+?)\r?$/gm)].map((m) => m[1]!);
+  const values = (key: string): string[] =>
+    new RegExp(key + String.raw`: \[([^\]]+)\]`).exec(workflow)![1]!.split(", ");
+  const matrix = values("os").flatMap((os) =>
+    values("node-version").map((node) => names[0] + " (" + os + ", " + node + ")")
+  );
+  const expected = [...matrix, ...names.slice(1)].sort();
+  const settings = readFileSync(".github/settings.yml", "utf8");
+  const guide = readFileSync("docs/github-governance.md", "utf8")
+    .split("Require status checks")[1]!
+    .split("- Require branches")[0]!;
+  expect([...guide.matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort()).toEqual(expected);
+  expect([...settings.matchAll(/- context: "([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(expected);
+});

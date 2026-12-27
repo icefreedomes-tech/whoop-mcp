@@ -60,19 +60,21 @@ node dist/index.js   # Run MCP server (production)
 - `src/server.ts`: 20 tool registrations, five prompts and four resources; privacy policy.
 - `src/auth/`: WHOOP OAuth, token store, token keeper (holds tokens that could not be written yet; its `renew` is the one rule for a renewal), token lock (one process at a time renews), token refresh (for the client of the server and of `setup`), private files and local callback.
 - `src/transport/`: stdio, HTTP, call queue, MCP sessions, bearer auth, OAuth connector, connections, DCR, device grants and JWT helpers.
-- `src/api/`: client, errors, endpoints, types, record schemas and pagination.
+- `src/api/` contains the client, errors, endpoints, types, record schemas, pagination and request budget. Both server and setup use `src/api/request-limits.json`. Reserve each WHOOP GET and token exchange before sending, including retries. Share one persistent data directory per app. Independent hosts cannot coordinate through local files.
 - `src/tools/`: 12 direct read tools (see API Reference below), eight analytical tools: `get_today`, `get_weekly_summary`, `compare_periods`, `get_trend`, `get_calendar`, `get_baselines`, `get_sleep_debt`, and `get_daily_metrics`. Shared analytics, date, statistics and output-contract helpers. The rules of a day live in one place: `daily-rows` joins records into days, `day-values` turns a day into figures, `day-history` loads and chooses days. A tool about days asks them and never dates a record itself; its output schema stands in its own file.
 - `src/cache/`, `src/cli/`, `src/logging/`, `src/prompts/`, `src/resources/` and `src/privacy.ts`: support modules.
 - `tests/`: mirrors implementation, plus MCP integration and regression tests.
 - `adapters/dot-bridge/`: optional, separately deployed ChatGPT Sites adapter in plain JavaScript, with its own tests (`npm --prefix adapters/dot-bridge test`). It holds a copy of the tool names, descriptions and input schemas; `tests/adapters/dot-bridge.test.ts` fails when they differ from the server and runs a connection against the real connector. Never commit its `.openai/hosting.json`, `bridge.config.local.json` or `dist/`.
 
 Aggregate mode exposes only weekly summary, comparison, trend, baselines and sleep debt, and
-`src/tools/aggregate-minimum.ts` leaves out figures of fewer than four measured days. A trend needs
+`src/tools/aggregate-minimum.ts` withholds figures based on fewer than four measured days, nights or scored workouts. Counts remain visible. A week with no workouts has zero workout energy. With only unscored workouts it is null. A trend needs
 four too; both are this server's own rules, never to be presented as WHOOP's. A period in an
 answer is the one asked for, never the first and last measured day.
 Keep recovery fields null when unavailable and preserve other valid measurements. Cycle IDs can be
 negative; do not constrain v2 cycle lookups to positive integers. The daily metrics contract keeps
 wake dates unchanged and returns a recent open cycle outside a default date range as `current_cycle`.
+
+Keep day selection consistent across trends and summaries even when sleep versions conflict. Equivalent instants and zero offsets agree. Report failures of sources used only to choose the local day. Latest resources follow cursors past empty pages and invalid items within the shared page bound.
 
 ## Code Conventions
 
