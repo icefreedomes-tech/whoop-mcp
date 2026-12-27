@@ -217,9 +217,6 @@ describe("registerResources", () => {
       get: vi.fn().mockRejectedValue(new Error("API timeout")),
     };
 
-    // Suppress stderr output during this test
-    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
     registerResources(mockServer, mockClient);
 
     const recoveryCall = mockServer.registerResource.mock.calls.find(
@@ -239,21 +236,20 @@ describe("registerResources", () => {
         },
       ],
     });
-
-    stderrSpy.mockRestore();
   });
 
-  it("resource read logs errors to stderr", async () => {
+  it("a failed read leaves one line in the log, with the resource and no text of the error", async () => {
     const mockServer = {
       registerResource: vi.fn(),
     };
     const mockClient: WhoopClient = {
-      get: vi.fn().mockRejectedValue(new Error("timeout")),
+      get: vi.fn().mockRejectedValue(new Error("timeout of /v2/recovery?start=2026-04-15")),
     };
 
+    const warn = vi.fn();
     const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    registerResources(mockServer, mockClient);
+    registerResources(mockServer, mockClient, { warn });
 
     const recoveryCall = mockServer.registerResource.mock.calls.find(
       (c: unknown[]) => c[1] === "whoop://v2/user/recovery/latest"
@@ -261,7 +257,10 @@ describe("registerResources", () => {
     const callback = recoveryCall![3] as (uri: URL) => Promise<unknown>;
     await callback(new URL("whoop://v2/user/recovery/latest"));
 
-    expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining("Resource read failed"));
+    expect(warn.mock.calls).toEqual([
+      ["resource read failed", { resource: "whoop://v2/user/recovery/latest" }],
+    ]);
+    expect(stderrSpy).not.toHaveBeenCalled();
 
     stderrSpy.mockRestore();
   });

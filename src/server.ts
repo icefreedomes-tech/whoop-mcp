@@ -608,7 +608,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   );
 
   if (!options?.disableResources && privacyMode === "standard") {
-    registerResources(server, client);
+    registerResources(server, client, options?.logger);
   }
 
   // -------------------------------------------------------------------------

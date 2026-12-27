@@ -14,6 +14,7 @@
  */
 
 import type { WhoopClient } from "../api/client.js";
+import type { Logger } from "../logging/logger.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 // ---------------------------------------------------------------------------
@@ -116,7 +117,11 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
  * Caching is delegated to the client's shared `MemoryCache`; this function is
  * stateless and registers read handlers only.
  */
-export function registerResources(server: McpServer, client: WhoopClient): void {
+export function registerResources(
+  server: McpServer,
+  client: WhoopClient,
+  logger?: Pick<Logger, "warn">
+): void {
   for (const def of RESOURCE_DEFINITIONS) {
     server.registerResource(
       def.name,
@@ -136,7 +141,7 @@ export function registerResources(server: McpServer, client: WhoopClient): void 
           };
         } catch {
           const message = "Resource unavailable. Retry later or verify authorization.";
-          console.error(`[whoop-mcp] Resource read failed for ${def.uri}`);
+          logger?.warn("resource read failed", { resource: def.uri });
           return {
             contents: [
               {
