@@ -155,6 +155,26 @@ describe("doctor", () => {
       checks: { privacy_configuration: false },
     });
   });
+  it("finds a word for the proxy that stops the server", async () => {
+    expect(await reportOn({ ...http, MCP_TRUST_PROXY: "true" })).toMatchObject({ ready: true });
+    expect(await reportOn({ ...http, MCP_TRUST_PROXY: "nope" })).toMatchObject({
+      ready: false,
+      checks: { transport_configuration: false },
+    });
+  });
+  it("names secrets that are short, with which the server starts all the same", async () => {
+    const long = "s".repeat(32);
+    expect(await reportOn({ ...http, MCP_AUTH_TOKEN: long })).toMatchObject({ short_secrets: [] });
+    const report = await reportOn({ ...http, MCP_AUTH_TOKEN: long, MCP_JWT_SECRET: "tiny-key" });
+    expect(report).toMatchObject({ ready: true, short_secrets: ["MCP_JWT_SECRET"] });
+    expect(JSON.stringify(report)).not.toContain("tiny-key");
+
+    const deps = dependencies({ env: { ...http, MCP_AUTH_TOKEN: "tiny-key" } });
+    await runDoctor([], deps);
+    expect(vi.mocked(deps.write).mock.calls[0]![0]).toContain(
+      "MCP_AUTH_TOKEN has fewer than 32 characters. Use a long random one."
+    );
+  });
   it.each([
     { WHOOP_REDIRECT_URI: "http://localhost:3000/other" },
     { WHOOP_REDIRECT_URI: "localhost:3000/callback" },
@@ -195,6 +215,8 @@ describe("doctor", () => {
     { PUBLIC_URL: "https://whoop.example/?a=1" },
     { ALLOWED_REDIRECT_URIS: "claude.ai/callback" },
     { MCP_OAUTH_CLIENT_ID: "whoop-device" },
+    { MCP_DYNAMIC_CLIENTS: "nope" },
+    { MCP_DEVICE_AUTH: "nope" },
   ])("finds the connector setting %j that stops the server", async (setting) => {
     const report = await reportOn({ ...connector, ...setting });
     expect(report).toMatchObject({

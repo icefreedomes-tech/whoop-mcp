@@ -118,6 +118,22 @@ describe("the HTTP transport", () => {
   });
 });
 
+describe("a short secret", () => {
+  it("does not stop the server, and is named in its log without its value", async () => {
+    const written: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((text) => !!written.push(String(text)));
+    await startWith({
+      LOG_LEVEL: "warn",
+      MCP_AUTH_TOKEN: "tiny-key",
+      MCP_JWT_SECRET: "k".repeat(32),
+    });
+    const lines = written.join("").trim().split("\n");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("MCP_AUTH_TOKEN has fewer than 32 characters");
+    expect(lines[0]).not.toContain("tiny-key");
+  });
+});
+
 describe("the connector", () => {
   const redirectUris = ["https://claude.ai/cb", "https://claude.com/cb"];
 

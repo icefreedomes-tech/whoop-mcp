@@ -805,10 +805,10 @@ describe("main() entry point", () => {
       );
     });
 
-    it("MCP_TRUST_PROXY=1 enables trustProxy on the HTTP server", async () => {
+    it.each(["1", "true"])("MCP_TRUST_PROXY=%s enables trustProxy", async (word) => {
       process.env.MCP_TRANSPORT = "http";
       process.env.MCP_AUTH_TOKEN = "tok";
-      process.env.MCP_TRUST_PROXY = "1";
+      process.env.MCP_TRUST_PROXY = word;
       setupHappyPath();
       setupHttpHappyPath();
 

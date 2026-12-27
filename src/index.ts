@@ -26,6 +26,9 @@ import {
   parsePrivacyMode,
   parseResourcesDisabled,
   parseTransport,
+  parseTrustProxy,
+  shortSecrets,
+  shortSecretWarning,
 } from "./config.js";
 import { authenticate } from "./auth/oauth.js";
 import type { OAuthConfig } from "./auth/oauth.js";
@@ -140,7 +143,8 @@ async function startHttp(
   const port = parsePort(process.env);
   const host = process.env.MCP_HOST ?? "0.0.0.0";
   const allowedOrigins = parseAllowedOrigins(process.env);
-  const trustProxy = process.env.MCP_TRUST_PROXY === "1";
+  const trustProxy = parseTrustProxy(process.env);
+  for (const name of shortSecrets(process.env)) logger.warn(shortSecretWarning(name));
   const connector = await openConnector(authToken, trustProxy, logger);
 
   const http = await createHttpServer({
