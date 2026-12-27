@@ -63,8 +63,11 @@ function withSleep(before: number, after: number): WhoopWorld {
   const world = regularWorld();
   const mainSleeps = world.sleeps.filter((sleep) => !sleep.nap);
   mainSleeps.forEach((sleep, night) => {
+    const asleep = Math.round((night < 3 ? after : before) * 3_600_000);
     Object.assign(sleep.score!.stage_summary, {
-      total_light_sleep_time_milli: Math.round((night < 3 ? after : before) * 3_600_000),
+      total_in_bed_time_milli: asleep,
+      total_awake_time_milli: 0,
+      total_light_sleep_time_milli: asleep,
       total_slow_wave_sleep_time_milli: 0,
       total_rem_sleep_time_milli: 0,
     });

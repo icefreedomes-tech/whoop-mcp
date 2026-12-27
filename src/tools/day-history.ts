@@ -15,7 +15,7 @@ import {
   ENDPOINT_WORKOUT,
 } from "../api/endpoints.js";
 import {
-  sleepRecordSchema,
+  consistentSleepSchema,
   cycleRecordSchema,
   recoveryRecordSchema,
   workoutRecordSchema,
@@ -183,7 +183,7 @@ export function loadNewestSleeps(
   isEnough: (source: AnalyticsSource<SleepRecord>) => boolean = (source) => reachesBack(source)
 ): Promise<AnalyticsSource<SleepRecord>> {
   return loadNewest(client, ENDPOINT_SLEEP, DYNAMIC_TTL_MS, {
-    schema: sleepRecordSchema,
+    schema: consistentSleepSchema,
     remainder: SLEEP_REMAINDER,
     isEnough,
   });
@@ -324,7 +324,7 @@ export async function loadDayHistory(
     // A tool that needs no workouts would else miss a flight that get_today knows of.
     local ? loadNewestPages(client, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
-    load("sleep", ENDPOINT_SLEEP, sleepRecordSchema, SLEEP_REMAINDER),
+    load("sleep", ENDPOINT_SLEEP, consistentSleepSchema, SLEEP_REMAINDER),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
     load("workout", ENDPOINT_WORKOUT, workoutRecordSchema),
   ]);

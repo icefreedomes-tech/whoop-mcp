@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fitsInBed } from "./contradictions.js";
 
 const nonnegative = z.number().finite().nonnegative();
 const percentage = nonnegative.max(100);
@@ -75,6 +76,15 @@ export const sleepRecordSchema = z
       .nullish(),
   })
   .passthrough();
+
+/**
+ * A sleep whose figures can be used. Of one in the daytime nothing but its times is told,
+ * so its stages do not matter. The tools that hand on WHOOP's records as they are check
+ * the format alone.
+ */
+export const consistentSleepSchema = sleepRecordSchema.refine(
+  ({ nap, score }) => nap || !score || fitsInBed(score.stage_summary)
+);
 
 export const cycleRecordSchema = z
   .object({

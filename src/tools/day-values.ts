@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { heartRates, sleepNeed } from "../api/contradictions.js";
 import { HOUR_MS, asleepHours } from "./analytics-utils.js";
 import type { CycleDay } from "./daily-rows.js";
 import { agreed } from "./record-versions.js";
@@ -85,7 +86,9 @@ export function dayValues(day: CycleDay): DayValues {
   const sleep = day.sleep?.score_state === "SCORED" ? (day.sleep.score ?? null) : null;
   const cycle = day.cycle?.score_state === "SCORED" ? (day.cycle.score ?? null) : null;
   const stages = sleep?.stage_summary;
-  const need = sleep?.sleep_needed;
+  const needed = sleep && sleepNeed(sleep.sleep_needed);
+  const need = needed && sleep.sleep_needed;
+  const pulse = cycle && heartRates(cycle);
   const { sleepsKnown, workoutsKnown } = day;
   const sports: string[] = [];
   for (const workout of day.workouts) {
@@ -119,14 +122,7 @@ export function dayValues(day: CycleDay): DayValues {
     sleep_need_debt_hours: need ? hours(need.need_from_sleep_debt_milli) : null,
     sleep_need_recent_strain_hours: need ? hours(need.need_from_recent_strain_milli) : null,
     sleep_need_recent_nap_hours: need ? hours(need.need_from_recent_nap_milli) : null,
-    sleep_need_hours: need
-      ? hours(
-          need.baseline_milli +
-            need.need_from_sleep_debt_milli +
-            need.need_from_recent_strain_milli +
-            need.need_from_recent_nap_milli
-        )
-      : null,
+    sleep_need_hours: needed ? hours(needed.total) : null,
     sleep_performance_pct: sleep?.sleep_performance_percentage ?? null,
     sleep_efficiency_pct: sleep?.sleep_efficiency_percentage ?? null,
     sleep_consistency_pct: sleep?.sleep_consistency_percentage ?? null,
@@ -138,8 +134,8 @@ export function dayValues(day: CycleDay): DayValues {
     day_strain: cycle?.strain ?? null,
     energy_kj: cycle?.kilojoule ?? null,
     energy_kcal: cycle ? Math.round(cycle.kilojoule / KJ_PER_KCAL) : null,
-    average_heart_rate: cycle?.average_heart_rate ?? null,
-    max_heart_rate: cycle?.max_heart_rate ?? null,
+    average_heart_rate: pulse?.average_heart_rate ?? null,
+    max_heart_rate: pulse?.max_heart_rate ?? null,
     steps: day.cycle?.step_count ?? null,
     workouts: workoutsKnown ? day.workouts.length : null,
     workout_minutes: workoutsKnown

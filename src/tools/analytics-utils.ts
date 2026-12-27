@@ -88,6 +88,18 @@ export function unreadHistory(name: string): string {
   return `${name}: not all of the history could be read, so days may be missing.`;
 }
 
+/** What to say of figures that contradict each other, of one record and of several. */
+const CONTRADICTIONS: Record<string, [string, string]> = {
+  invalid_need: [
+    "record has a need for sleep that contradicts itself, which was left out.",
+    "records have a need for sleep that contradicts itself, which was left out.",
+  ],
+  invalid_heart_rate: [
+    "record has heart rates that contradict each other, which were left out.",
+    "records have heart rates that contradict each other, which were left out.",
+  ],
+};
+
 /** One plain sentence per source that is not whole. WHOOP's own error text stays out. */
 export function sourceWarnings(sources: Record<string, SourceQuality>): string[] {
   return Object.entries(sources).flatMap(([name, quality]) => {
@@ -105,6 +117,10 @@ export function sourceWarnings(sources: Record<string, SourceQuality>): string[]
       sentences.push(
         `${name}: WHOOP's answer did not match its documented format, so its values are missing.`
       );
+    for (const [reason, [one, several]] of Object.entries(CONTRADICTIONS)) {
+      const count = quality.exclusions[reason] ?? 0;
+      if (count) sentences.push(`${name}: ${count} ${count === 1 ? one : several}`);
+    }
     if (quality.truncated) sentences.push(unreadHistory(name));
     return sentences;
   });

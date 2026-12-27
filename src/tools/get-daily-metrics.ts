@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import type { WhoopClient } from "../api/client.js";
-import { addDays, dataQualitySchema, DISCLAIMER } from "./analytics-utils.js";
+import { addDays, dataQualitySchema, DISCLAIMER, exclude, warningsOf } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
 import {
   DAY_RULE,
@@ -148,6 +148,17 @@ function flagRow(row: DayValues, allRows: DayValues[]): DailyRow {
   return { ...row, out_of_norm: outOfNorm };
 }
 
+/** Say of how many records a part contradicts itself, so that only this part is unknown. */
+function countContradictions(
+  { sleep, cycle }: DailyMetrics["data_quality"]["sources"],
+  rows: DayValues[]
+): void {
+  const without = (part: keyof DayValues, scored: keyof DayValues): number =>
+    rows.filter((row) => row[scored] !== null && row[part] === null).length;
+  if (sleep) exclude(sleep, "invalid_need", without("sleep_need_hours", "asleep_hours"));
+  if (cycle) exclude(cycle, "invalid_heart_rate", without("max_heart_rate", "day_strain"));
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -180,11 +191,13 @@ export async function getDailyMetrics(
   const latest = history.days[0];
   const active = !start && latest?.cycle && isCurrentCycle(latest.cycle, now) ? latest : undefined;
   const separate = active && !inRange.includes(active) ? active : undefined;
-  const { warnings, data_quality } = evidence(history, "daily-metrics-5", [
-    ...inRange,
-    ...(separate ? [separate] : []),
-  ]);
+  const shown = [...inRange, ...(separate ? [separate] : [])];
+  const { data_quality } = evidence(history, "daily-metrics-5", shown);
   const { sources } = data_quality;
+  countContradictions(
+    sources,
+    shown.map((day) => day.values)
+  );
   const cyclesRead = history.sources.cycle?.status === "available";
   if (!start && !active && cyclesRead && !history.days.some((day) => day.date === today))
     if (sources.cycle) sources.cycle.status = "stale";
@@ -198,7 +211,7 @@ export async function getDailyMetrics(
     ) as DailyMetrics["norms"],
     method: METHOD,
     truncated: Object.values(sources).some((quality) => quality.truncated),
-    ...(warnings ? { warnings } : {}),
+    ...warningsOf(sources),
     disclaimer: DISCLAIMER,
     data_quality: {
       ...data_quality,
