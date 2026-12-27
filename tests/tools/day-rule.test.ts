@@ -129,6 +129,14 @@ describe("the date of a cycle while its sleep cannot be read", () => {
     ["late shift", () => ({ ...lateShiftWorld(), outages: ["/v2/activity/sleep"] })],
     ["late shift, one sleep broken", oneBrokenSleep],
     [
+      "late shift, only a broken nap retained",
+      () => {
+        const world = lateShiftWorld();
+        Object.assign(world.sleeps[4]!, { id: "nap-only", nap: true, score_state: "INVALID" });
+        return world;
+      },
+    ],
+    [
       "late shift, conflicting nap flags",
       () => {
         const world = lateShiftWorld();
@@ -397,7 +405,7 @@ describe("today", () => {
     expect(addDays(period.start, 1)).toBe(atHome.start);
   });
 
-  it.each(["outage", "invalid", "loop"] as const)(
+  it.each(["outage", "invalid", "loop", "unlocated"] as const)(
     "reports a clock source %s even without workout metrics",
     async (failure) => {
       vi.setSystemTime(PAST_MIDNIGHT);
@@ -405,6 +413,7 @@ describe("today", () => {
       const client: WhoopClient = {
         async get<T>(path: string): Promise<T> {
           if (!path.includes("/workout")) return origin.get<T>(path);
+          if (failure === "unlocated") return { records: [{ unusable: true }] } as T;
           if (failure === "outage") throw new Error("offline");
           return { records: failure === "invalid" ? "bad" : [], next_token: "again" } as T;
         },
@@ -424,6 +433,33 @@ describe("today", () => {
       }
     }
   );
+
+  it("keeps the clock limitation when only the second period needs the newest offset", async () => {
+    vi.setSystemTime("2026-04-15T09:00:00Z");
+    const world = { ...afterFlight(), outages: ["/v2/activity/workout"] };
+    const result = await comparePeriods(createFakeWhoop(world), {
+      period_a_start: "2026-04-04",
+      period_a_end: "2026-04-08",
+      period_b_start: "2026-04-15",
+      period_b_end: "2026-04-15",
+    });
+    expect(result.warnings?.join(" ")).toContain("period_b_workout");
+    expect(result.data_quality.limitations.join(" ")).toContain("time zone");
+  });
+
+  it("keeps the clock limitation with the custom daily metrics notes", async () => {
+    vi.setSystemTime(PAST_MIDNIGHT);
+    const origin = createFakeWhoop(afterFlight());
+    const client: WhoopClient = {
+      async get<T>(path: string): Promise<T> {
+        if (path.includes("/workout?limit=")) throw new Error("offline");
+        return origin.get<T>(path);
+      },
+    };
+    const result = await getDailyMetrics(client, { start: "last 20 days", days: 3 });
+    expect(result.warnings?.join(" ")).toContain("date_workout");
+    expect(result.data_quality.limitations.join(" ")).toContain("time zone");
+  });
 
   it("is told by cycles and sleeps while workouts cannot be read", async () => {
     vi.setSystemTime(PAST_MIDNIGHT);

@@ -11,6 +11,7 @@ import type { WhoopClient } from "../api/client.js";
 import { addDays, dataQualitySchema, DISCLAIMER, exclude, warningsOf } from "./analytics-utils.js";
 import { isCurrentCycle } from "./daily-rows.js";
 import {
+  dateLimitations,
   DAY_RULE,
   daysAsked,
   evidence,
@@ -225,6 +226,7 @@ export async function getDailyMetrics(
         RECORDS_USED,
         DAY_RULE,
         OWN_STATISTICS,
+        ...dateLimitations(history),
       ],
     },
   };

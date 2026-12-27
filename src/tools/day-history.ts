@@ -273,7 +273,8 @@ function clockIssues(
   for (const name of ["cycle", "sleep", "workout"] as const) {
     const source = pages[name];
     const { quality } = source;
-    if (!source.error && reachesBack(source)) continue;
+    const unknownPlace = source.lost.some((record) => !record.interval || !record.timezone_offset);
+    if (!source.error && !unknownPlace && reachesBack(source)) continue;
     if (wanted.has(name) && loaded[name].error) continue;
     issues[wanted.has(name) ? `date_${name}` : name] = quality;
   }
@@ -574,14 +575,16 @@ export function evidence(
       observed_period: observedPeriod(daysInRange(history).map((day) => day.date)),
       sources,
       method_version: methodVersion,
-      limitations: Object.keys(history.dateIssues ?? {}).length
-        ? [
-            ...LIMITATIONS,
-            "The latest time zone could not be confirmed. Local dates may be estimates.",
-          ]
-        : LIMITATIONS,
+      limitations: [...LIMITATIONS, ...dateLimitations(history)],
     },
   };
+}
+
+/** Retain this warning when a tool supplies its own methodology notes. */
+export function dateLimitations(history: DayHistory): string[] {
+  return Object.keys(history.dateIssues ?? {}).length
+    ? ["The latest time zone could not be confirmed. Local dates may be estimates."]
+    : [];
 }
 
 /** The evidence of an answer that tells a trend. */
@@ -612,6 +615,7 @@ export function jointEvidence(
     ...warningsOf(sources),
     data_quality: {
       ...first[1],
+      limitations: [...new Set(parts.flatMap(([, quality]) => quality.limitations))],
       requested_period:
         span(parts.map(([, quality]) => quality.requested_period)) ?? first[1].requested_period,
       observed_period: span(parts.map(([, quality]) => quality.observed_period)),

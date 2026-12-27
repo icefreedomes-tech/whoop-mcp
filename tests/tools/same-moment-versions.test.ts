@@ -120,7 +120,8 @@ describe("versions written at the same time", () => {
       const record = listOf(world, collection)[1]!;
       const twin = structuredClone(record);
       scoreOf(twin)[collection === "sleeps" ? "respiratory_rate" : "strain"] = 17;
-      const answers = () => answersOf(withVersions(world, collection, 1, [record, twin]));
+      const answers = (): ReturnType<typeof answersOf> =>
+        answersOf(withVersions(world, collection, 1, [record, twin]));
       const expected = await answers();
       for (const field of ["start", "end"])
         twin[field] = String(twin[field]).replace(".000Z", "+00:00");

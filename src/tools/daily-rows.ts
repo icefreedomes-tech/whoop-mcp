@@ -133,7 +133,7 @@ export function needsRecoveryDate(sleep: RecordSources["sleep"]): boolean {
   return (
     sleep.quality.truncated ||
     sleep.lost.length > 0 ||
-    sleep.records.some((night) => !night.nap && wakeDay(night) === undefined)
+    sleep.records.some((night) => (night.nap ? isBroken(night) : wakeDay(night) === undefined))
   );
 }
 
