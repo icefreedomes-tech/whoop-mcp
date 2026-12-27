@@ -48,6 +48,7 @@ vi.mock("../src/auth/token-store.js", () => ({
   }),
 }));
 
+vi.mock("../src/api/request-budget.js", () => ({ requestBudget: () => async () => {} }));
 const mockCreateWhoopClient = vi.fn();
 
 vi.mock("../src/api/client.js", () => ({

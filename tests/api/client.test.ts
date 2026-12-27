@@ -81,7 +81,7 @@ describe("createWhoopClient", () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         "https://test.whoop.api/v2/user/profile/basic",
-        expect.objectContaining({ method: "GET" })
+        expect.objectContaining({ method: "GET", redirect: "manual" })
       );
     });
 

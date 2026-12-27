@@ -200,6 +200,7 @@ export function createWhoopClient(options: WhoopClientOptions): WhoopClient {
     try {
       const res = await fetch(`${baseUrl}${path}`, {
         method: "GET",
+        redirect: "manual",
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",

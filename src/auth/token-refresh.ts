@@ -7,9 +7,12 @@ export function createTokenRefresh(
   keeper: Pick<TokenKeeper, "renew">,
   onRefreshed?: () => void
 ): (rejected: string) => Promise<string> {
+  const { reserveRequest, ...credentials } = config;
   return async (rejected) => {
-    const renewed = await keeper.renew(rejected, async (refreshToken) =>
-      toOAuthTokens(await refreshAccessToken(refreshToken, config))
+    const renewed = await keeper.renew(
+      rejected,
+      async (refreshToken) => toOAuthTokens(await refreshAccessToken(refreshToken, credentials)),
+      reserveRequest
     );
     onRefreshed?.();
     return renewed.access_token;

@@ -11,12 +11,7 @@
  *   stored meanwhile is newer and stays.
  */
 
-import {
-  blockedByFiles,
-  RequestLimitError,
-  WhoopNetworkError,
-  WhoopTokenError,
-} from "../api/errors.js";
+import { blockedByFiles, WhoopNetworkError, WhoopTokenError } from "../api/errors.js";
 import type { Logger } from "../logging/logger.js";
 import { reasonOf } from "./private-file.js";
 import { isTokenExpired, type OAuthTokens, type TokenFiles } from "./token-store.js";
@@ -36,7 +31,8 @@ export interface TokenKeeper {
    */
   renew(
     rejected: string,
-    exchange: (refreshToken: string) => Promise<OAuthTokens>
+    exchange: (refreshToken: string) => Promise<OAuthTokens>,
+    reserveRequest?: () => Promise<void>
   ): Promise<OAuthTokens>;
   /** Replaces what is stored by the tokens of a new sign-in. */
   signIn(exchange: () => Promise<OAuthTokens>): Promise<OAuthTokens>;
@@ -50,7 +46,7 @@ export interface TokenKeeper {
 /** Whether it is certain that WHOOP has not used the refresh token, or has refused it for good. */
 function isSettled(error: unknown): boolean {
   if (error instanceof WhoopTokenError) return error.kind !== "unknown";
-  return error instanceof WhoopNetworkError || error instanceof RequestLimitError;
+  return error instanceof WhoopNetworkError;
 }
 
 export function createTokenKeeper(
@@ -132,24 +128,24 @@ export function createTokenKeeper(
   /** Sends a refresh token, unless it was sent before. */
   async function spend(
     refreshToken: string,
-    exchange: (refreshToken: string) => Promise<OAuthTokens>
+    exchange: (refreshToken: string) => Promise<OAuthTokens>,
+    reserveRequest?: () => Promise<void>
   ): Promise<OAuthTokens> {
     if (!refreshToken) return exchange(refreshToken); // which says that there is none
-    let sent: boolean;
-    try {
-      sent = await files.wasSent(refreshToken);
-      if (!sent) await files.markSent(refreshToken);
-    } catch (error: unknown) {
+    const unavailable = (error: unknown): never => {
       throw blockedByFiles(
         `The renewal cannot be noted in the data directory (${reasonOf(error)}).`
       );
-    }
-    if (sent) {
+    };
+    if (await files.wasSent(refreshToken).catch(unavailable)) {
       throw new WhoopTokenError(
         "The stored refresh token was sent to WHOOP before, and its answer was lost. It works only once, so a new authorization is needed.",
         "unknown"
       );
     }
+    // Do not mark an unsent grant while waiting for the local budget.
+    if (reserveRequest) await reserveRequest();
+    await files.markSent(refreshToken).catch(unavailable);
     try {
       return await exchange(refreshToken);
     } catch (error: unknown) {
@@ -160,7 +156,7 @@ export function createTokenKeeper(
 
   return {
     load: async () => waiting?.tokens ?? (await files.load()),
-    renew: (rejected, exchange) =>
+    renew: (rejected, exchange, reserveRequest) =>
       locked(async () => {
         await store();
         const newest = waiting?.tokens ?? (await readStored());
@@ -171,7 +167,7 @@ export function createTokenKeeper(
         }
         if (newest.access_token !== rejected && !isTokenExpired(newest)) return newest;
         if (waiting) throw blockedByFiles("The last tokens could not be stored yet.");
-        const renewed = await spend(newest.refresh_token, exchange);
+        const renewed = await spend(newest.refresh_token, exchange, reserveRequest);
         await keep(renewed, newest);
         return renewed;
       }),

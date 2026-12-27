@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createWhoopClient } from "../../src/api/client.js";
+import { authenticate } from "../../src/auth/oauth.js";
 import { createTokenRefresh } from "../../src/auth/token-refresh.js";
 import { createTokenKeeper } from "../../src/auth/token-keeper.js";
 import { createTokenDisk } from "../helpers/token-disk.js";
@@ -21,8 +22,9 @@ let dir: string;
 const limits = { perMinute: 2, perDay: 3, warnPercent: 80 };
 const logger = { warn: vi.fn() };
 const network = vi.fn(async () => Response.json({ ok: true }));
-const reserve = (id = "test-client") => requestBudget(id, logger, dir, limits);
-function client(id?: string) {
+const reserve = (id = "test-client"): ReturnType<typeof requestBudget> =>
+  requestBudget(id, logger, dir, limits);
+function client(id?: string): ReturnType<typeof createWhoopClient> {
   return createWhoopClient({ accessToken: "fixture", reserveRequest: reserve(id) });
 }
 
@@ -71,7 +73,7 @@ it("admits only two concurrent attempts across independent clients", async () =>
 });
 
 it("warns once per rolling period across restarts", async () => {
-  const fresh = () =>
+  const fresh = (): Promise<void> =>
     requestBudget("test-client", logger, dir, { ...limits, perMinute: 5, perDay: 5 })();
   for (let n = 0; n < 3; n++) await fresh();
   expect(logger.warn).not.toHaveBeenCalled();
@@ -206,7 +208,7 @@ it("counts retries but not cached or coalesced reads", async () => {
   network.mockResolvedValueOnce(
     new Response(null, { status: 429, headers: { "X-RateLimit-Reset": "0" } })
   );
-  const read = () => api.get("/cached", { cache: true });
+  const read = (): Promise<unknown> => api.get("/cached", { cache: true });
   await Promise.all([read(), read()]);
   await read();
   await expect(api.get("/new")).rejects.toThrow(/minute/);
@@ -236,3 +238,31 @@ it("serializes reservations from one server without polling its own lock", async
   vi.setSystemTime(Date.now() + 60_000);
   await book();
 });
+
+it.each(["startup", "401"])(
+  "waits for quota before marking a refresh as sent on %s",
+  async (path) => {
+    const disk = createTokenDisk({
+      access_token: "old",
+      refresh_token: "fixture",
+      expires_at: 0,
+      token_type: "Bearer",
+    });
+    const keeper = createTokenKeeper(disk.files);
+    const reserveRequest = vi.fn(async () => {
+      throw new RequestLimitError("WHOOP request limit reached.");
+    });
+    const config = { clientId: "test", clientSecret: "local", reserveRequest };
+    disk.files.clearSent = async () => {
+      throw new Error("read only");
+    };
+    const read =
+      path === "startup"
+        ? authenticate(config, { keeper })
+        : createTokenRefresh(config, keeper)("old");
+    await expect(read).rejects.toThrow(RequestLimitError);
+    expect(reserveRequest).toHaveBeenCalledOnce();
+    expect(network).not.toHaveBeenCalled();
+    expect(disk.sent).toBeUndefined();
+  }
+);

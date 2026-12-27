@@ -40,7 +40,7 @@ export function requestBudget(
   const limits = policy.parse(settings);
   const application = createHash("sha256").update(clientId).digest("hex");
   const file = join(directory, `whoop-usage-${application}.json`);
-  const reserve = () =>
+  const reserve = (): Promise<void> =>
     withLock(file + ".lock", async () => {
       const { attempts, warned } = await history(file);
       const now = Date.now();

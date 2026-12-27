@@ -166,6 +166,7 @@ async function requestTokens(
   try {
     response = await fetch(WHOOP_TOKEN_URL, {
       method: "POST",
+      redirect: "manual",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
       signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
@@ -356,8 +357,11 @@ export async function authenticate(
 
   logger.info("Cached tokens expired, attempting refresh...");
   try {
-    const tokens = await keeper.renew(existing.access_token, async (refreshToken) =>
-      toOAuthTokens(await refreshAccessToken(refreshToken, config))
+    const { reserveRequest, ...credentials } = config;
+    const tokens = await keeper.renew(
+      existing.access_token,
+      async (refreshToken) => toOAuthTokens(await refreshAccessToken(refreshToken, credentials)),
+      reserveRequest
     );
     logger.info("Token refresh successful.");
     return tokens.access_token;
