@@ -359,7 +359,15 @@ describe("getToday", () => {
       "/v2/recovery": { records: [mockRecovery] },
       // The newest page is whole, and no sleep of the current cycle is on it.
       "/v2/activity/sleep": {
-        records: [{ ...mockSleep, id: "older", cycle_id: 1000 }],
+        records: [
+          {
+            ...mockSleep,
+            id: "older",
+            cycle_id: 1000,
+            start: "2026-03-13T22:30:00.000Z",
+            end: "2026-03-14T06:00:00.000Z",
+          },
+        ],
         next_token: "older pages",
       },
       "/v2/cycle": { records: [mockCycle] },

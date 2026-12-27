@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { HOUR_MS, asleepHours } from "./analytics-utils.js";
 import type { CycleDay } from "./daily-rows.js";
+import { agreed } from "./record-versions.js";
 
 const KJ_PER_KCAL = 4.184;
 const value = z.number().finite().nullable();
@@ -105,8 +106,8 @@ export function dayValues(day: CycleDay): DayValues {
     spo2_pct: recovery?.spo2_percentage ?? null,
     skin_temp_celsius: recovery?.skin_temp_celsius ?? null,
     user_calibrating: recovery ? recovery.user_calibrating : null,
-    sleep_start: day.sleep?.start ?? null,
-    sleep_end: day.sleep?.end ?? null,
+    sleep_start: (day.sleep && agreed(day.sleep, ({ start }) => start)) ?? null,
+    sleep_end: (day.sleep && agreed(day.sleep, ({ end }) => end)) ?? null,
     time_in_bed_hours: stages ? hours(stages.total_in_bed_time_milli) : null,
     asleep_hours: sleep && day.sleep ? round(asleepHours(day.sleep)) : null,
     light_hours: stages ? hours(stages.total_light_sleep_time_milli) : null,

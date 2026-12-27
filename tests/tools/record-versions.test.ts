@@ -5,19 +5,22 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { comparePeriods } from "../../src/tools/compare-periods.js";
-import { getBaselines } from "../../src/tools/get-baselines.js";
-import { getCalendar } from "../../src/tools/get-calendar.js";
 import { getDailyMetrics } from "../../src/tools/get-daily-metrics.js";
-import { getSleepDebt } from "../../src/tools/get-sleep-debt.js";
-import { getToday } from "../../src/tools/get-today.js";
-import { getTrend } from "../../src/tools/get-trend.js";
-import { getWeeklySummary } from "../../src/tools/get-weekly-summary.js";
 import { createFakeWhoop, type WhoopWorld } from "../helpers/fake-whoop.js";
 import { GOLDEN_NOW, regularWorld } from "../helpers/golden-worlds.js";
-
-type Loose = Record<string, unknown>;
-type Collection = "cycles" | "sleeps" | "recoveries" | "workouts";
+import {
+  anEarlier,
+  answersOf,
+  DAMAGES,
+  HOUR,
+  listOf,
+  NEAR_MIDNIGHT,
+  ordersOf,
+  scoreOf,
+  withVersions,
+  type Collection,
+  type Loose,
+} from "../helpers/versions.js";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: GOLDEN_NOW, toFake: ["Date"] });
@@ -28,57 +31,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
-const HOUR = 3_600_000;
-const scoreOf = (record: Loose): Loose => record["score"] as Loose;
-const listOf = (world: WhoopWorld, collection: Collection): Loose[] =>
-  world[collection] as unknown as Loose[];
-
-/** Each way in which a version can break the format. */
-const DAMAGES: Array<[Collection, string, (record: Loose) => void]> = [
-  ["cycles", "strain", (record) => (scoreOf(record)["strain"] = 22)],
-  ["cycles", "end", (record) => (record["end"] = record["start"])],
-  ["cycles", "user", (record) => (record["user_id"] = "nobody")],
-  ["sleeps", "breathing rate", (record) => (scoreOf(record)["respiratory_rate"] = -1)],
-  ["sleeps", "state", (record) => (record["score_state"] = "LOST")],
-  ["recoveries", "score", (record) => (scoreOf(record)["recovery_score"] = 101)],
-  ["recoveries", "state", (record) => (record["score_state"] = "LOST")],
-  ["workouts", "strain", (record) => (scoreOf(record)["strain"] = 22)],
-  ["workouts", "sport", (record) => (record["sport_name"] = null)],
-  ["workouts", "end", (record) => (record["end"] = record["start"])],
-];
-
-/** What every tool answers, but for the number of records read, which has to differ. */
-async function answersOf(world: WhoopWorld): Promise<Loose> {
-  const client = createFakeWhoop(world);
-  const answers = {
-    today: await getToday(client),
-    daily: await getDailyMetrics(client, { days: 7 }),
-    calendar: await getCalendar(client, { days: 7 }),
-    week: await getWeeklySummary(client, { week_start: "2026-04-09" }),
-    recovery: await getTrend(client, { metric: "recovery", days: 7 }),
-    strain: await getTrend(client, { metric: "strain", days: 7 }),
-    asleep: await getTrend(client, { metric: "sleep_duration", days: 7 }),
-    debt: await getSleepDebt(client, { days: 7 }),
-    baselines: await getBaselines(client, { baseline_days: 14 }),
-    periods: await comparePeriods(client, {
-      period_a_start: "2026-04-02",
-      period_a_end: "2026-04-08",
-      period_b_start: "2026-04-09",
-      period_b_end: "2026-04-15",
-    }),
-  };
-  return JSON.parse(
-    JSON.stringify(answers, (key, value: unknown) => (key === "records_fetched" ? "-" : value))
-  ) as Loose;
-}
-
-/** An hour before the version that the world holds. */
-function anEarlier(record: Loose): Loose {
-  const version = structuredClone(record);
-  version["updated_at"] = new Date(Date.parse(String(record["updated_at"])) - HOUR).toISOString();
-  return version;
-}
 
 /** The world with an earlier version of one record before or after the latest. */
 function withEarlier(
@@ -287,29 +239,6 @@ describe("a version of which only a part is known", () => {
   });
 });
 
-/** The world with these versions of one record, in this order. */
-function withVersions(
-  world: WhoopWorld,
-  collection: Collection,
-  index: number,
-  versions: Loose[]
-): WhoopWorld {
-  const all = structuredClone(world);
-  listOf(all, collection).splice(index, 1, ...structuredClone(versions));
-  return all;
-}
-
-/** The same versions in every order. */
-function ordersOf<T>(versions: T[]): T[][] {
-  if (versions.length < 2) return [versions];
-  return versions.flatMap((first, index) =>
-    ordersOf(versions.filter((_, other) => other !== index)).map((rest) => [first, ...rest])
-  );
-}
-
-/** Late enough that one hour of offset is another date. */
-const NEAR_MIDNIGHT = "2026-04-15T22:30:00.000Z";
-
 const hoursBefore = (record: Loose, hours: number): string =>
   new Date(Date.parse(String(record["updated_at"])) - hours * HOUR).toISOString();
 
@@ -495,106 +424,5 @@ describe("records without an id that WHOOP could have given", () => {
 
     const newest = listOf(regularWorld(), "cycles")[0]!["id"];
     expect(await answersOf(withId(newest))).toEqual(await answersOf(withId(null)));
-  });
-});
-
-describe("versions written at the same time", () => {
-  it.each(DAMAGES)("tell today by the sound one: %s with a broken %s", async (...damage) => {
-    const [collection, , spoil] = damage;
-    vi.setSystemTime(NEAR_MIDNIGHT);
-    const world = regularWorld();
-    const sound = listOf(world, collection)[0]!;
-    const twin = { ...structuredClone(sound), timezone_offset: "+01:00" };
-    spoil(twin);
-
-    for (const versions of ordersOf([sound, twin]))
-      expect(await answersOf(withVersions(world, collection, 0, versions))).toEqual(
-        await answersOf(world)
-      );
-  });
-
-  /** Of each collection a figure, a value it could have and one it could not. */
-  const FIGURES: Array<[Collection, string, number, number]> = [
-    ["cycles", "strain", 12, 22],
-    ["sleeps", "respiratory_rate", 12, -1],
-    ["recoveries", "recovery_score", 12, 101],
-    ["workouts", "strain", 12, 22],
-  ];
-
-  /** Asked for by its cycle, as today does, WHOOP gives one recovery, and that one holds. */
-  function listedOnly(collection: Collection): (answers: Loose) => Loose {
-    return ({ today, ...others }) => (collection === "recoveries" ? others : { today, ...others });
-  }
-
-  it.each(FIGURES)(
-    "give no figure when both are sound and differ: %s",
-    async (collection, figure, value, broken) => {
-      for (const index of [0, 1]) {
-        const world = regularWorld();
-        const sound = listOf(world, collection)[index]!;
-        const twin = structuredClone(sound);
-        scoreOf(twin)[figure] = value;
-        const unusable = structuredClone(sound);
-        scoreOf(unusable)[figure] = broken;
-        const expected = await answersOf(withVersions(world, collection, index, [unusable]));
-        const compared = listedOnly(collection);
-
-        for (const versions of ordersOf([sound, twin, anEarlier(sound)]))
-          expect(
-            compared(await answersOf(withVersions(world, collection, index, versions)))
-          ).toEqual(compared(expected));
-      }
-    }
-  );
-
-  it("are one when they say the same, whatever the order of their fields", async () => {
-    for (const [collection] of FIGURES) {
-      const world = regularWorld();
-      const sound = listOf(world, collection)[1]!;
-      const twin = Object.fromEntries(Object.entries(sound).reverse());
-
-      for (const versions of ordersOf([sound, twin]))
-        expect(await answersOf(withVersions(world, collection, 1, versions))).toEqual(
-          await answersOf(world)
-        );
-    }
-  });
-
-  it("tell their place, though they differ, before a broken one does", async () => {
-    vi.setSystemTime(NEAR_MIDNIGHT);
-    for (const [collection, figure, value, broken] of FIGURES) {
-      const world = regularWorld();
-      const sound = listOf(world, collection)[0]!;
-      const twin = structuredClone(sound);
-      scoreOf(twin)[figure] = value;
-      const elsewhere = { ...structuredClone(sound), timezone_offset: "+01:00" };
-      scoreOf(elsewhere)[figure] = broken;
-      const without = await answersOf(withVersions(world, collection, 0, [sound, twin]));
-      const compared = listedOnly(collection);
-
-      for (const versions of ordersOf([sound, twin, elsewhere]))
-        expect(
-          compared(await answersOf(withVersions(world, collection, 0, versions))),
-          collection
-        ).toEqual(compared(without));
-    }
-  });
-
-  it("tell the same place in any order when none of them is sound", async () => {
-    vi.setSystemTime(NEAR_MIDNIGHT);
-    for (const [collection, figure, , broken] of FIGURES) {
-      const world = regularWorld();
-      const one = listOf(world, collection)[0]!;
-      scoreOf(one)[figure] = broken;
-      const other = { ...structuredClone(one), timezone_offset: "+01:00" };
-      const lost = { ...structuredClone(one), timezone_offset: "+03:00", user_id: "nobody" };
-
-      const [first, ...others] = await Promise.all(
-        ordersOf([one, other, lost]).map((versions) =>
-          answersOf(withVersions(world, collection, 0, versions))
-        )
-      );
-      for (const answers of others) expect(answers, collection).toEqual(first);
-    }
   });
 });

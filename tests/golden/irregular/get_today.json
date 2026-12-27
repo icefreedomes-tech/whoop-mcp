@@ -44,7 +44,7 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 25,
+        "records_fetched": 24,
         "records_used": 1,
         "exclusions": {},
         "truncated": true
@@ -54,7 +54,7 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 25,
+        "records_fetched": 24,
         "records_used": 1,
         "exclusions": {},
         "truncated": true
@@ -64,7 +64,7 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T10:30:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 25,
+        "records_fetched": 24,
         "records_used": 1,
         "exclusions": {},
         "truncated": true

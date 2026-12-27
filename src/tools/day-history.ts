@@ -15,9 +15,9 @@ import {
   ENDPOINT_WORKOUT,
 } from "../api/endpoints.js";
 import {
+  sleepRecordSchema,
   cycleRecordSchema,
   recoveryRecordSchema,
-  sleepRecordSchema,
   workoutRecordSchema,
 } from "../api/record-schemas.js";
 import { CYCLE_TTL_MS, DYNAMIC_TTL_MS } from "../resources/index.js";
@@ -28,30 +28,38 @@ import {
   exclude,
   finishQuality,
   HOUR_MS,
-  isBroken,
   loadAnalyticsSource,
-  loadNewestPage,
+  loadNewest,
   localDay,
   localTime,
   nothingRead,
   observedPeriod,
+  reachesBack,
   unscoredReason,
   warningsOf,
   type AnalyticsSource,
   type DataQuality,
-  type RecordSchema,
   type SourceQuality,
-  type Whereabouts,
 } from "./analytics-utils.js";
 import {
+  agreed,
+  isBroken,
+  type RecordSchema,
+  type Remainder,
+  type Whereabouts,
+} from "./record-versions.js";
+import {
   byMainSleep,
+  CYCLE_REMAINDER,
   joinByCycle,
   keepCurrent,
   sightingsOf,
+  SLEEP_REMAINDER,
   wasOpen,
   type CycleDay,
   type RecordSources,
   type Sighting,
+  type SleepRecord,
   type WorkoutRecord,
 } from "./daily-rows.js";
 import { dayValues, settledValue, type DayMetric, type DayValues } from "./day-values.js";
@@ -98,10 +106,6 @@ function within(range: DayRange, date: string): boolean {
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
-
-/** What a cycle and a sleep are without their measurements. */
-const BLANK_CYCLE = { score: null, step_count: null };
-const BLANK_SLEEP = { score: null };
 
 export type DaySource = "cycle" | "sleep" | "recovery" | "workout";
 
@@ -173,8 +177,20 @@ function planReading({ rangeFor, daysBefore = 0 }: HistoryRequest, now: Date): R
   };
 }
 
+/** The newest sleeps, further back than usual when what was read is not yet enough. */
+export function loadNewestSleeps(
+  client: WhoopClient,
+  isEnough: (source: AnalyticsSource<SleepRecord>) => boolean = (source) => reachesBack(source)
+): Promise<AnalyticsSource<SleepRecord>> {
+  return loadNewest(client, ENDPOINT_SLEEP, DYNAMIC_TTL_MS, {
+    schema: sleepRecordSchema,
+    remainder: SLEEP_REMAINDER,
+    isEnough,
+  });
+}
+
 /**
- * The newest page of each collection that tells where the person is, from the
+ * The newest records of each collection that tells where the person is, from the
  * cache that the resources share. Cycles and sleeps are kept whatever their
  * measurements hold: get_today reports a broken one when it is chosen, and an
  * older record never replaces it.
@@ -190,12 +206,12 @@ export async function loadNewestPages(
     endpoint: string,
     ttlMs: number,
     schema: RecordSchema<T>,
-    blank?: object
+    remainder?: Remainder<T>
   ): Promise<AnalyticsSource<T>> =>
-    known.has(name) ? nothingRead() : loadNewestPage(client, endpoint, ttlMs, schema, blank);
+    known.has(name) ? nothingRead() : loadNewest(client, endpoint, ttlMs, { schema, remainder });
   const [cycle, sleep, workout] = await Promise.all([
-    load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema, BLANK_CYCLE),
-    load("sleep", ENDPOINT_SLEEP, DYNAMIC_TTL_MS, sleepRecordSchema, BLANK_SLEEP),
+    load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema, CYCLE_REMAINDER),
+    known.has("sleep") ? nothingRead() : loadNewestSleeps(client),
     load("workout", ENDPOINT_WORKOUT, DYNAMIC_TTL_MS, workoutRecordSchema),
   ]);
   return { cycle, sleep, workout };
@@ -266,7 +282,11 @@ function gapsIn(
     const own = days.find(({ cycle }) => cycle && wasOpen(cycle, start, now));
     return own?.date ?? (offset && localDay(start, offset));
   };
-  return [...lost, ...records.filter(isBroken)].map(dayOf);
+  return [
+    ...lost.map((record) => agreed(record, dayOf)),
+    // A broken sleep stays in its cycle, whatever its versions say of its time.
+    ...records.filter(isBroken).map(dayOf),
+  ];
 }
 
 /**
@@ -287,24 +307,24 @@ export async function loadDayHistory(
   const read = async <T extends object>(
     endpoint: string,
     schema: RecordSchema<T>,
-    blank?: object
+    remainder?: Remainder<T>
   ): Promise<AnalyticsSource<T>> =>
     period.start < period.end
-      ? loadAnalyticsSource(client, endpoint, period, schema, blank)
+      ? loadAnalyticsSource(client, endpoint, period, schema, remainder)
       : nothingRead();
   const load = async <T extends object>(
     name: DaySource,
     endpoint: string,
     schema: RecordSchema<T>,
-    blank?: object
+    remainder?: Remainder<T>
   ): Promise<AnalyticsSource<T>> =>
-    wanted.has(name) ? read(endpoint, schema, blank) : nothingRead();
+    wanted.has(name) ? read(endpoint, schema, remainder) : nothingRead();
 
   const [newest, cycle, sleep, recovery, workout] = await Promise.all([
     // A tool that needs no workouts would else miss a flight that get_today knows of.
     local ? loadNewestPages(client, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
-    load("sleep", ENDPOINT_SLEEP, sleepRecordSchema, BLANK_SLEEP),
+    load("sleep", ENDPOINT_SLEEP, sleepRecordSchema, SLEEP_REMAINDER),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
     load("workout", ENDPOINT_WORKOUT, workoutRecordSchema),
   ]);

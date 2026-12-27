@@ -21,14 +21,19 @@ import {
   discount,
   exclude,
   HOUR_MS,
-  isBroken,
   localDay,
   nothingRead,
-  withoutScore,
   type AnalyticsSource,
+} from "./analytics-utils.js";
+import {
+  agreed,
+  isBroken,
+  standFor,
+  versionsOf,
+  withoutScore,
   type Place,
   type Whereabouts,
-} from "./analytics-utils.js";
+} from "./record-versions.js";
 
 export type CycleRecord = z.infer<typeof cycleRecordSchema>;
 export type SleepRecord = z.infer<typeof sleepRecordSchema>;
@@ -92,6 +97,38 @@ export function byMainSleep(left: SleepRecord | undefined, right: SleepRecord | 
 }
 
 /**
+ * One sleep for versions of it that differ. It stays in the cycle on which they agree.
+ * There it may be the night unless all call it a nap, and be as long as the longest of
+ * them, so that no shorter rest passes for the night.
+ */
+function mergeSleeps(versions: SleepRecord[]): SleepRecord | undefined {
+  const [main] = [...versions].sort(byMainSleep);
+  if (!main || versions.some(({ cycle_id }) => cycle_id !== main.cycle_id)) return undefined;
+  return standFor({ ...main, nap: versions.every(({ nap }) => nap) }, versions);
+}
+
+/** One cycle for versions of it that differ, unless they do so in its time or place. */
+function mergeCycles(versions: CycleRecord[]): CycleRecord | undefined {
+  const [first] = versions;
+  const spanOf = ({ start, end, timezone_offset }: CycleRecord): string =>
+    [start, end ?? "", timezone_offset].join(" ");
+  return first && versions.every((version) => spanOf(version) === spanOf(first))
+    ? first
+    : undefined;
+}
+
+/** What a cycle and a sleep are without their measurements. */
+export const CYCLE_REMAINDER = { blank: { score: null, step_count: null }, merge: mergeCycles };
+export const SLEEP_REMAINDER = { blank: { score: null }, merge: mergeSleeps };
+
+/** Local day a night was over, or nothing when its versions differ in that or call it a nap. */
+function wakeDay(sleep: SleepRecord): string | undefined {
+  return agreed(sleep, ({ nap, end, timezone_offset }) =>
+    nap ? undefined : localDay(end, timezone_offset)
+  );
+}
+
+/**
  * Local day a cycle covers when its sleep is unknown. A cycle starts at
  * bedtime, so twelve hours later usually falls in the day you woke up. A
  * recovery is written once the sleep is over, so its day is the latest possible,
@@ -129,8 +166,7 @@ function isLater(version: Version, other: Version | undefined): boolean {
 
 /**
  * Each record once, in its latest version: WHOOP can serve two while it is
- * rescoring. Of those written at the same time the first one counts, and every
- * source lists the most usable one first.
+ * rescoring. Those written at the same time are one already, see record-versions.
  */
 function latestVersions<T extends Version, K>(records: T[], keyOf: (record: T) => K): Map<K, T> {
   const latest = new Map<K, T>();
@@ -166,15 +202,26 @@ type KeyOf = (record: Whereabouts) => number | string | undefined;
 
 /** The sleep as an earlier version has it, but for what a later one without usable figures tells. */
 function correctedBy(later: Whereabouts, earlier: SleepRecord): SleepRecord {
-  const { start, end, timezone_offset } = later.interval ?? earlier;
-  return withoutScore({
-    ...earlier,
-    cycle_id: later.cycle_id ?? earlier.cycle_id,
-    nap: later.nap ?? earlier.nap,
-    start,
-    end: end ?? earlier.end,
-    timezone_offset,
-  });
+  const correct = (version: SleepRecord): SleepRecord => {
+    const { start, end, timezone_offset } = later.interval ?? version;
+    return withoutScore({
+      ...version,
+      cycle_id: later.cycle_id ?? version.cycle_id,
+      nap: later.nap ?? version.nap,
+      start,
+      end: end ?? version.end,
+      timezone_offset,
+    });
+  };
+  return mergeSleeps(versionsOf(earlier).map(correct)) ?? correct(earlier);
+}
+
+/** What is known of a lost record: of its earlier version only what the later one leaves open. */
+function supplementedBy(earlier: Whereabouts, later: Whereabouts): Whereabouts {
+  return standFor(
+    { ...earlier, ...later },
+    versionsOf(later).map((version) => ({ ...earlier, ...version }))
+  );
 }
 
 /**
@@ -204,16 +251,14 @@ function weighLost<T extends Version & Whereabouts>(
 
   for (const [key, versions] of Map.groupBy(written.filter(isComparable), keyOf)) {
     const earlier = known.get(key);
-    // Oldest first; of those written at the same time the first one counts, so it comes last.
     const later = versions
       .filter((version) => isLater(version, earlier))
-      .reverse()
       .sort((left, right) => Date.parse(left.updated_at) - Date.parse(right.updated_at));
     if (!later.length) continue;
     replaced.add(key);
     if (earlier && correct)
       corrected.push(later.reduce<T>((record, version) => correct(version, record), earlier));
-    else lost.push(Object.assign({}, earlier, ...later));
+    else lost.push(later.reduce<Whereabouts>(supplementedBy, earlier ?? {}));
   }
 
   source.records = [
@@ -246,7 +291,10 @@ export function keepCurrent(sources: RecordSources, now: Date): void {
     record.end && !past(record.end) ? { ...record, end: null } : record
   );
   sleep.records = keepPast(sleep, now, byId, isOver);
-  workout.records = keepPast(workout, now, byId, isOver);
+  // By their time, so that their order tells nothing of the one in which WHOOP lists them.
+  workout.records = keepPast(workout, now, byId, isOver).sort(
+    (left, right) => Date.parse(left.start) - Date.parse(right.start)
+  );
   recovery.records = keepPast(recovery, now, byCycle, ({ created_at }) =>
     isWritten(created_at, now)
   );
@@ -296,7 +344,7 @@ function noneMissing(
   { lost, quality }: AnalyticsSource<unknown>,
   mayBelong: (record: Whereabouts) => boolean
 ): boolean {
-  return !quality.truncated && !lost.some(mayBelong);
+  return !quality.truncated && !lost.some((record) => versionsOf(record).some(mayBelong));
 }
 
 /** The ids of all sleeps known to be of the daytime, whether or not their figures hold. */
@@ -343,11 +391,10 @@ export function joinByCycle(sources: RecordSources, now: Date): CycleDay[] {
         ? main.some((record) => record.id === candidate.sleep_id)
         : !sleepsKnown && !naps.has(candidate.sleep_id));
     const recovery = linked ? candidate : undefined;
+    const date = sleep && wakeDay(sleep);
     days.push({
       start: Date.parse(opened.start),
-      ...(sleep
-        ? { date: localDay(sleep.end, sleep.timezone_offset), dateEstimated: false }
-        : dayWithoutSleep(opened, recovery)),
+      ...(date ? { date, dateEstimated: false } : dayWithoutSleep(opened, recovery)),
       cycleId,
       cycle,
       sleep,
