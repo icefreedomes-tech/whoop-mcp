@@ -248,6 +248,23 @@ describe("AuthCodeStore", () => {
     store.stop();
   });
 
+  it("tells what was made with a spent code only while the code would have been good", () => {
+    vi.useFakeTimers();
+    const store = new AuthCodeStore({ ttlMs: 1000, cleanupIntervalMs: 0 });
+    store.store("code-1", sampleInput);
+    expect(store.spent("code-1")).toBeNull();
+    store.consume("code-1");
+    expect(store.spent("code-1")).toBeNull();
+    store.keepConnection("code-1", "connection-1");
+    expect(store.spent("code-1")).toMatchObject({ connection: "connection-1" });
+
+    vi.advanceTimersByTime(1001);
+    expect(store.spent("code-1")).toBeNull();
+
+    store.stop();
+    vi.useRealTimers();
+  });
+
   it("expires codes after TTL", () => {
     vi.useFakeTimers();
     const store = new AuthCodeStore({ ttlMs: 1000, cleanupIntervalMs: 0 });
