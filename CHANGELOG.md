@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-29
+
 ### Added
+- Downloadable release archive with build provenance attestation, verified before publication.
 - A persistent per-app request budget covers data reads, retries and token exchanges in the same data directory.
 - Analytical tools agree on disputed cycle dates and equivalent ISO offsets, and report failures of the local date source. Latest resources follow cursors past empty pages and invalid items.
 - New README for this fork, with a synthetic illustration instead of screenshots, and a `SECURITY.md` that describes the remote connector. A test compares the settings, tools and links they name with the code.
