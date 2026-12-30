@@ -14,12 +14,14 @@ import { recoveryRecordSchema } from "../api/record-schemas.js";
 import { DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   asleepHours,
+  assessScore,
   DAY_MS,
   dataQualitySchema,
   exclude,
   HOUR_MS,
   loadNewest,
   localDay,
+  newestComplete,
   observedPeriod,
   reachesBack,
   sourceQualitySchema,
@@ -154,13 +156,13 @@ function tellsCycle({
   );
 }
 
-async function loadSources(client: WhoopClient): Promise<RecordSources> {
+async function loadSources(client: WhoopClient, now: Date): Promise<RecordSources> {
   const [recovery, others] = await Promise.all([
     loadNewest(client, ENDPOINT_RECOVERY, DYNAMIC_TTL_MS, {
       schema: recoveryRecordSchema,
       isEnough: tellsCycle,
     }),
-    loadNewestPages(client),
+    loadNewestPages(client, now),
   ]);
   return { recovery, ...others };
 }
@@ -315,12 +317,6 @@ interface Scorable {
   updated_at: string;
 }
 
-function stateOf(record: Scorable): SourceQuality["status"] {
-  if (record.score_state === "PENDING_SCORE") return "pending";
-  if (record.score_state !== "SCORED") return "unscored";
-  return record.score ? "available" : "invalid";
-}
-
 /**
  * Check the record chosen from a source and write its state into the quality.
  *
@@ -342,7 +338,7 @@ function settle<T extends Scorable>(
     return undefined;
   }
   quality.source_updated_at = record.updated_at;
-  quality.status = stateOf(record);
+  quality.status = assessScore(quality, record);
   quality.records_used = quality.status === "available" ? 1 : 0;
   return record;
 }
@@ -487,7 +483,7 @@ export async function getToday(
   client: WhoopClient,
   now: Date = new Date()
 ): Promise<TodaySnapshot> {
-  const sources = await loadSources(client);
+  const sources = await loadSources(client, now);
   if (
     [sources.recovery, sources.sleep, sources.cycle].every(
       ({ quality }) => quality.status === "fetch_failed"
@@ -497,12 +493,18 @@ export async function getToday(
 
   const recorded = await completeDays(client, sources, now);
   const { recovery, sleep, cycle, workout } = sources;
-  const newest = recorded.days[0]?.cycle;
+  const isRead = {
+    recovery: tellsCycle(recovery),
+    sleep: recorded.complete,
+    cycle: newestComplete(cycle),
+    workout: newestComplete(workout),
+  };
+  const newest = isRead.cycle ? recorded.days[0]?.cycle : undefined;
   const open = newest && isCurrentCycle(newest, now) ? newest : undefined;
   const { current, other } = chooseNights(recorded);
   const last_recorded_night = nightSection(other, sources);
 
-  const cycleNow = settle(open, cycle.quality, cycle.records.length > 0);
+  const cycleNow = settle(open, cycle.quality, isRead.cycle && cycle.records.length > 0);
   const night = settle(
     current?.sleep,
     sleep.quality,
@@ -513,19 +515,16 @@ export async function getToday(
     recovery.quality,
     other?.recovery !== undefined
   );
-  const workoutNow = settle(latestWorkout(workout.records), workout.quality);
+  const workoutNow = settle(
+    isRead.workout ? latestWorkout(workout.records) : undefined,
+    workout.quality
+  );
 
   const sections = {
     recovery: recoverySection(recoveryNow),
     sleep: sleepSection(night),
     last_recorded_night,
     strain: strainSection(cycleNow, workoutNow),
-  };
-  const isRead = {
-    recovery: tellsCycle(recovery),
-    sleep: recorded.complete,
-    cycle: reachesBack(cycle),
-    workout: reachesBack(workout),
   };
   const unread = Object.entries(isRead).flatMap(([name, whole]) =>
     whole ? [] : unreadHistory(name)

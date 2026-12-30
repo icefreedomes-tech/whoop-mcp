@@ -8,7 +8,7 @@
  * to ISO 8601 before sending to the WHOOP API.
  */
 
-import { resolveDateExpression } from "./date-utils.js";
+import { InvalidDateExpression, resolveDateExpression } from "./date-utils.js";
 
 /** Input params shared by all collection endpoints */
 export interface CollectionParams {
@@ -33,6 +33,11 @@ export function buildCollectionQuery(params: CollectionParams): string {
   const start =
     params.start === undefined ? undefined : resolveDateExpression(params.start, now).start;
   const end = params.end === undefined ? undefined : resolveDateExpression(params.end, now).end;
+
+  // A date-only end has already advanced to the following midnight.
+  if (start !== undefined && end !== undefined && Date.parse(start) >= Date.parse(end)) {
+    throw new InvalidDateExpression("The exclusive end must be later than the start.");
+  }
 
   if (start !== undefined) {
     searchParams.set("start", start);

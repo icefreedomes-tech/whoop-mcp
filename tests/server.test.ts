@@ -325,6 +325,23 @@ describe("createWhoopServer", () => {
 
   for (const toolName of collectionTools) {
     describe(`${toolName} schema`, () => {
+      it("rejects a response cursor used as an argument instead of silently restarting", async () => {
+        const typo = await client.callTool({ name: toolName, arguments: { next_token: "2" } });
+        expect(typo.isError).toBe(true);
+        const good = await client.callTool({ name: toolName, arguments: { nextToken: "2" } });
+        expect(good.isError).not.toBe(true);
+        const tool = (await client.listTools()).tools.find((t) => t.name === toolName);
+        expect(tool?.inputSchema.additionalProperties).toBe(false);
+      });
+
+      it("rejects reversed bounds in the collection tool", async () => {
+        const result = await client.callTool({
+          name: toolName,
+          arguments: { start: "2024-03-03", end: "2024-02-29" },
+        });
+        expect(result.isError).toBe(true);
+      });
+
       it("has start, end, limit, and nextToken properties", async () => {
         const result = await client.listTools();
         const tool = result.tools.find((t) => t.name === toolName);

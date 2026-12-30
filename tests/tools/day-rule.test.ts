@@ -37,6 +37,43 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("diagnoses a missing SCORED payload consistently across snapshot and history", async () => {
+  const world = regularWorld();
+  const now = GOLDEN_NOW.getTime();
+  Object.assign(world.workouts[0]!, {
+    start: new Date(now - 3600000).toISOString(),
+    end: GOLDEN_NOW.toISOString(),
+    updated_at: GOLDEN_NOW.toISOString(),
+  });
+  for (const records of [world.cycles, world.sleeps, world.recoveries, world.workouts])
+    Object.assign(records[0]!, { score_state: "SCORED", score: null });
+  const client = createFakeWhoop(world);
+  const today = await getToday(client);
+  const daily = await getDailyMetrics(client, { days: 1 });
+  expect(today.strain?.steps).toBe(1893);
+  expect(daily.days[0]).toMatchObject({ steps: 1893, workouts: 1, workout_minutes: 60 });
+  expect(daily.warnings).toHaveLength(4);
+  expect(daily.warnings).toContain(
+    "cycle: 1 record was marked SCORED without a score. Only the score is unavailable."
+  );
+  for (const name of ["cycle", "sleep", "recovery", "workout"]) {
+    for (const result of [today, daily]) {
+      expect(result.data_quality.sources[name], name).toMatchObject({
+        status: "invalid",
+        records_used: 0,
+        exclusions: { invalid_score: 1 },
+      });
+    }
+    expect(daily.warnings?.some((message) => message.startsWith(name + ":"))).toBe(true);
+  }
+  const mixed = await getDailyMetrics(client, { days: 3 });
+  expect(mixed.data_quality.sources.recovery).toMatchObject({
+    status: "available",
+    records_used: 2,
+    exclusions: { invalid_score: 1 },
+  });
+});
+
 const WORLDS: Array<[string, () => WhoopWorld]> = [
   ["regular", regularWorld],
   ["far east", farEastWorld],

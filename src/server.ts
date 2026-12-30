@@ -100,7 +100,7 @@ const isoDateString = z
   .regex(ISO_8601_REGEX, "Expected ISO 8601 date in YYYY-MM-DD or full datetime format.");
 
 /** Input schema shared by all collection endpoints (recovery, sleep, workout, cycle) */
-const collectionInputSchema = z.object({
+const collectionInputSchema = z.strictObject({
   start: z
     .string()
     .optional()
@@ -120,7 +120,12 @@ const collectionInputSchema = z.object({
     .max(25)
     .optional()
     .describe("Max records to return (1-25). Defaults to 10."),
-  nextToken: z.string().optional().describe("Pagination token from a previous response."),
+  nextToken: z
+    .string()
+    .optional()
+    .describe(
+      "Pass the previous page's next_token as nextToken and keep the other filters unchanged."
+    ),
 });
 
 // ---------------------------------------------------------------------------

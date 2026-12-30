@@ -96,11 +96,12 @@
           "maximum": 25
         },
         "nextToken": {
-          "description": "Pagination token from a previous response.",
+          "description": "Pass the previous page's next_token as nextToken and keep the other filters unchanged.",
           "type": "string"
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -254,11 +255,12 @@
           "maximum": 25
         },
         "nextToken": {
-          "description": "Pagination token from a previous response.",
+          "description": "Pass the previous page's next_token as nextToken and keep the other filters unchanged.",
           "type": "string"
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -511,11 +513,12 @@
           "maximum": 25
         },
         "nextToken": {
-          "description": "Pagination token from a previous response.",
+          "description": "Pass the previous page's next_token as nextToken and keep the other filters unchanged.",
           "type": "string"
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -725,11 +728,12 @@
           "maximum": 25
         },
         "nextToken": {
-          "description": "Pagination token from a previous response.",
+          "description": "Pass the previous page's next_token as nextToken and keep the other filters unchanged.",
           "type": "string"
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",

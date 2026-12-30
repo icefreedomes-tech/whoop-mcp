@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // The bridge tests import node:sqlite. Node 22.12 still gates it behind a flag.
+    ...(process.versions.node.startsWith("22.12.") ? { execArgv: ["--experimental-sqlite"] } : {}),
     include: ["tests/**/*.test.ts"],
     coverage: {
       provider: "v8",
