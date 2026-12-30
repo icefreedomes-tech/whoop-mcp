@@ -23,6 +23,7 @@ import {
 import { CYCLE_TTL_MS, DYNAMIC_TTL_MS } from "../resources/index.js";
 import {
   addDays,
+  assessScore,
   daysFrom,
   discount,
   exclude,
@@ -32,10 +33,10 @@ import {
   loadNewest,
   localDay,
   localTime,
+  newestComplete,
   nothingRead,
   observedPeriod,
   reachesBack,
-  unscoredReason,
   warningsOf,
   type AnalyticsSource,
   type DataQuality,
@@ -203,20 +204,42 @@ export function loadNewestSleeps(
  */
 export async function loadNewestPages(
   client: WhoopClient,
+  now: Date,
   known: ReadonlySet<DaySource> = new Set()
 ): Promise<Pick<RecordSources, "cycle" | "sleep" | "workout">> {
-  const load = async <T extends object>(
-    name: DaySource,
-    endpoint: string,
-    ttlMs: number,
-    schema: RecordSchema<T>,
-    remainder?: Remainder<T>
-  ): Promise<AnalyticsSource<T>> =>
-    known.has(name) ? nothingRead() : loadNewest(client, endpoint, ttlMs, { schema, remainder });
+  // Judge a copy. A failed continuation must retain the original page and exclusion counts.
+  const complete = (
+    page: Pick<RecordSources, "cycle"> | Pick<RecordSources, "workout">
+  ): boolean => {
+    const current: RecordSources = {
+      cycle: nothingRead(),
+      sleep: nothingRead(),
+      workout: nothingRead(),
+      recovery: nothingRead(),
+      ...page,
+    };
+    keepCurrent(current, now);
+    return newestComplete("cycle" in page ? current.cycle : current.workout);
+  };
+  const copy = <T>(source: AnalyticsSource<T>): AnalyticsSource<T> => ({
+    ...source,
+    quality: { ...source.quality, exclusions: { ...source.quality.exclusions } },
+  });
   const [cycle, sleep, workout] = await Promise.all([
-    load("cycle", ENDPOINT_CYCLE, CYCLE_TTL_MS, cycleRecordSchema, CYCLE_REMAINDER),
+    known.has("cycle")
+      ? nothingRead()
+      : loadNewest(client, ENDPOINT_CYCLE, CYCLE_TTL_MS, {
+          schema: cycleRecordSchema,
+          remainder: CYCLE_REMAINDER,
+          isEnough: (source) => complete({ cycle: copy(source) }),
+        }),
     known.has("sleep") ? nothingRead() : loadNewestSleeps(client),
-    load("workout", ENDPOINT_WORKOUT, DYNAMIC_TTL_MS, workoutRecordSchema),
+    known.has("workout")
+      ? nothingRead()
+      : loadNewest(client, ENDPOINT_WORKOUT, DYNAMIC_TTL_MS, {
+          schema: workoutRecordSchema,
+          isEnough: (source) => complete({ workout: copy(source) }),
+        }),
   ]);
   return { cycle, sleep, workout };
 }
@@ -278,11 +301,12 @@ function clockIssues(
     const source = pages[name];
     const { quality } = source;
     const unknownPlace = source.lost.some((record) => !placeOf(record));
-    if (!source.error && !unknownPlace && reachesBack(source)) continue;
+    const complete = name === "sleep" ? reachesBack(source) : newestComplete(source);
+    if (!source.error && !unknownPlace && complete) continue;
     if (wanted.has(name) && loaded[name].error) continue;
     issues[wanted.has(name) ? `date_${name}` : name] =
       unknownPlace && !source.error
-        ? { ...quality, status: "invalid", truncated: !reachesBack(source) }
+        ? { ...quality, status: "invalid", truncated: !complete }
         : quality;
   }
   return issues;
@@ -350,7 +374,7 @@ export async function loadDayHistory(
 
   const [newest, cycle, sleep, recovery, workout] = await Promise.all([
     // A tool that needs no workouts would else miss a flight that get_today knows of.
-    local ? loadNewestPages(client, readUpToNow) : undefined,
+    local ? loadNewestPages(client, now, readUpToNow) : undefined,
     load("cycle", ENDPOINT_CYCLE, cycleRecordSchema),
     load("sleep", ENDPOINT_SLEEP, consistentSleepSchema, SLEEP_REMAINDER),
     load("recovery", ENDPOINT_RECOVERY, recoveryRecordSchema),
@@ -372,7 +396,7 @@ export async function loadDayHistory(
   const dateIssues = newest ? clockIssues(newest, loaded, wanted, now) : {};
   const offset = newest
     ? await offsetSince(period.start, [loaded, newest], now, async () => {
-        const extra = await loadNewestPages(client);
+        const extra = await loadNewestPages(client, now);
         Object.assign(dateIssues, clockIssues(extra, loaded, wanted, now));
         return extra;
       })
@@ -497,8 +521,9 @@ function tally(quality: SourceQuality | undefined, records: Array<Scored | undef
   for (const record of records) {
     // One that broke the format is counted by its day, see countGaps.
     if (!record || isBroken(record)) continue;
-    if (record.score_state === "SCORED" && record.score) used.push(record);
-    else exclude(quality, unscoredReason(record));
+    const status = assessScore(quality, record);
+    if (status === "available") used.push(record);
+    else if (status !== "invalid") exclude(quality, status);
   }
   finishQuality(quality, used);
 }

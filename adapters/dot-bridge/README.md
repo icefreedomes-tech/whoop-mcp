@@ -2,6 +2,10 @@
 
 A separate, owner-private ChatGPT Sites adapter for WHOOP MCP. It exposes the connector's 20 read-only WHOOP tools and five bridge tools for setup, status, disconnect and connectivity. Before a connection it lists all of them; once connected it offers only the WHOOP tools which your server has confirmed, so five summaries in the aggregate privacy mode. The adapter is included as portable source; a hosted instance is **not** included. It is not an official WHOOP or OpenAI integration.
 
+## Protocol compatibility
+
+The client-facing worker advertises MCP `2026-07-28`. Discovery and tool lists have private scope and zero cache lifetime because the visible tools can change after authorization. The worker separately negotiates a session with the upstream WHOOP MCP server. Use a client pinned to the advertised revision to verify discovery, tool listing and a synthetic call against the built worker. The artifact validator checks module loading only.
+
 ## Requirements
 
 - Your own WHOOP MCP instance, configured for HTTPS with device authorization enabled (`MCP_DEVICE_AUTH`), and your own WHOOP authorization already completed.

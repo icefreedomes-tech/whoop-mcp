@@ -81,7 +81,7 @@ You need a WHOOP membership, your own developer application and permission to us
 
 ### 2. Install this fork from source
 
-Use Node.js 22.12+, Node.js 24 or a supported newer version matching the [package engine](package.json). CI tests Node.js 22 and 24.
+Use Node.js 22.12+, Node.js 24 or a supported newer version matching the [package engine](package.json). CI tests Node.js 22 and 24. On Node.js 22.12 the root tests enable experimental SQLite for the bridge integration. Use Node.js 22.13+ or 24 for the separate adapter package.
 
 ```bash
 git clone https://github.com/icefreedomes-tech/whoop-mcp.git
@@ -197,11 +197,13 @@ MCP Inspector installation and UI are separate from this project.
 
 </details>
 
-Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. A date or an expression as `end` takes in its whole last day; a time is used as given, and WHOOP leaves out that very moment. Pages contain up to 25 records. Analytical tools explain incomplete data and do not silently make up missing measurements. `records_used` in their `data_quality` counts scored records only: steps, naps and the length of workouts can come from a record that still waits for its score. A night whose day is only an estimate, because its sleep cannot be read, is marked `date_estimated`, and `get_today` never gives it as today's.
+Date collections accept supported relative expressions (such as "last 7 days") or ISO 8601. Include the relevant local offset for precise date ranges. A date or an expression as `end` takes in its whole last day; a time is used as given, and WHOOP leaves out that very moment. When both bounds are supplied, the exclusive end must be later than the start. Pages contain up to 25 records. Pass the response field `next_token` as `nextToken` with the same filters to read the next page. Collection tools reject unknown arguments. Analytical tools explain incomplete data and do not silently make up missing measurements. `records_used` in their `data_quality` counts scored records only: steps, naps and the length of workouts can come from a record that still waits for its score. A night whose day is only an estimate, because its sleep cannot be read, is marked `date_estimated`, and `get_today` never gives it as today's.
 
 Standard mode also offers four read-only resources and five prompts. Set `WHOOP_MCP_DISABLE_RESOURCES=1` to disable ambient resources; a value other than `1`, `true`, `0` or `false` stops the server. Alternatively use `WHOOP_MCP_PRIVACY_MODE=aggregate` to expose only the five aggregate analytical tools (weekly summary, comparison, trend, baselines, sleep debt), without raw record tools, raw resources or incompatible prompts. Figures based on fewer than four measured days, nights or scored workouts are null. Counts remain visible. A week with no workouts has zero workout energy. A week with only unscored workouts has unknown energy. Aggregate mode does not guarantee anonymity. Extremes can reveal a single measurement and overlapping periods can reveal more.
 
 The three `latest` resources return the first record that passes the record schema in WHOOP order. They follow cursors past empty pages and invalid items, up to 20 pages. A repeated cursor, a failed read or only invalid items without a usable result means the resource is unavailable. An empty collection with no further cursor means no data.
+
+If more versions of the current cycle or latest completed workout might follow on an unread page, `get_today` withholds the uncertain figures and reports incomplete history. A record marked `SCORED` with a missing score payload counts as invalid.
 
 Tools use the most recent usable recorded offset to determine the local day. If a separate read for this offset fails, check `warnings` and `data_quality` before relying on the dates. Equivalent ISO instants and zero offsets agree. Trends and summaries use the same recovery fallback if a disputed sleep has no agreed wake day.
 

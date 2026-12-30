@@ -12,6 +12,25 @@ import { createFakeWhoop } from "../helpers/fake-whoop.js";
 import { regularWorld } from "../helpers/golden-worlds.js";
 
 describe("buildCollectionQuery", () => {
+  it.each([
+    ["2024-03-03", "2024-02-29"],
+    ["2024-03-01", "2024-02-29"],
+    ["2024-03-01T04:00+04:00", "2024-03-01T00:00Z"],
+    ["2024-02-29T23:59-01:00", "2024-03-01T00:58Z"],
+  ])("rejects empty or reversed bounds before requesting data (%s, %s)", async (start, end) => {
+    const get = vi.fn();
+    await expect(getCycleCollection({ get }, { start, end })).rejects.toThrow(/end/i);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2024-02-29", "2024-02-29"],
+    ["2024-03-01T00:30+01:00", "2024-02-29T23:31Z"],
+    ["2010-01-01", "2026-12-30"],
+  ])("keeps a nonempty raw interval (%s, %s)", (start, end) => {
+    expect(buildCollectionQuery({ start, end })).toContain("end=");
+  });
+
   it("returns empty string when no params are set", () => {
     expect(buildCollectionQuery({})).toBe("");
   });

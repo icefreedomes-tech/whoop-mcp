@@ -231,6 +231,47 @@ describe("the latest version of a record that fills the first page", () => {
     expect(today).toHaveProperty(place, value);
   });
 
+  it.each(["unfinished", "future write", "bad score", "future cycle"])(
+    "follows revisions past an excluded head (%s)",
+    async (kind) => {
+      const cycle = kind === "future cycle";
+      const collection = cycle ? "cycles" : "workouts";
+      const world = flooded(collection, "strain", 17);
+      const records = listOf(world, collection);
+      const now = GOLDEN_NOW.toISOString();
+      const head = structuredClone(records[0]!);
+      const future = later(now, HOUR);
+      Object.assign(head, {
+        id: cycle ? 123456 : "later-workout",
+        start: later(now, -HOUR),
+        end: cycle ? null : kind === "unfinished" ? future : now,
+        updated_at: cycle || kind === "future write" ? future : now,
+      });
+      if (kind === "bad score") (head["score"] as Loose)["strain"] = 31;
+      records.unshift(head);
+      const { client, asked } = watched(world);
+      const { strain } = await getToday(client);
+      expect(cycle ? strain?.day_strain : strain?.last_workout?.strain).toBe(17);
+      expect(further(asked)).toHaveLength(1);
+    }
+  );
+
+  it.each(["cycles", "workouts"] as const)(
+    "withholds a provisional %s figure if the continuation fails",
+    async (collection) => {
+      const route = collection === "cycles" ? "/v2/cycle?" : "/v2/activity/workout?";
+      const { client } = watched(flooded(collection, "strain", 17), (path, answer) => {
+        if (path.startsWith(route) && path.includes("nextToken"))
+          throw new WhoopApiError(500, "Internal Server Error", null);
+        return answer;
+      });
+      const { strain, summary, recovery } = await getToday(client);
+      expect(collection === "cycles" ? strain?.day_strain : strain?.last_workout).toBeNull();
+      expect(summary).toContain("not all of the history");
+      expect(recovery?.score).toBe(71);
+    }
+  );
+
   it("tells the same day to get_today and to the tools over several days", async () => {
     vi.setSystemTime("2026-04-15T22:30:00.000Z");
     const world = regularWorld();

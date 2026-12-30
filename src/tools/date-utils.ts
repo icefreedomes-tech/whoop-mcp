@@ -88,14 +88,16 @@ const MONTH_LITERAL_REGEX = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /** Format a Date as ISO 8601 start-of-day UTC */
 function startOfDayUTC(date: Date): string {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const d = new Date(date);
+  d.setUTCHours(0, 0, 0, 0);
   return d.toISOString();
 }
 
 /** The first moment after the day, in UTC: an end is left out, so only this one takes in all of it */
 function endOfDayUTC(date: Date): string {
-  const next = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
-  return new Date(next).toISOString();
+  const next = new Date(date);
+  next.setUTCDate(date.getUTCDate() + 1);
+  return startOfDayUTC(next);
 }
 
 /** Start of the first of so many dates that end with the given one, which counts as well */
@@ -160,7 +162,9 @@ export function resolveDateExpression(expression: string, now: Date = new Date()
   const date = trimmed.match(ISO_DATE_REGEX);
   if (date?.[1] && date[2] && date[3]) {
     const [year, month, day] = [Number(date[1]), Number(date[2]), Number(date[3])];
-    const resolved = new Date(Date.UTC(year, month - 1, day));
+    // Date.UTC maps years 0000 through 0099 to the twentieth century.
+    const resolved = new Date(0);
+    resolved.setUTCFullYear(year, month - 1, day);
     if (resolved.getUTCMonth() !== month - 1 || resolved.getUTCDate() !== day) {
       throw new InvalidDateExpression(`Invalid calendar date: "${trimmed}".`);
     }

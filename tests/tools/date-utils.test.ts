@@ -23,6 +23,22 @@ import {
  */
 const FIXED_NOW = new Date("2026-03-15T12:00:00.000Z");
 
+it.each([
+  ["0099-01-01", "0099-01-02"],
+  ["0099-12-31", "0100-01-01"],
+  ["0000-02-29", "0000-03-01"],
+  ["0100-01-01", "0100-01-02"],
+])("preserves the ISO year in both bounds of %s", (day, next) => {
+  expect(resolveDateExpression(day)).toEqual({
+    start: day + "T00:00:00.000Z",
+    end: next + "T00:00:00.000Z",
+  });
+});
+it("checks leap days in the requested century", () => {
+  expect(() => resolveDateExpression("0100-02-29")).toThrow(InvalidDateExpression);
+  expect(resolveDateExpression("0000-02-29T01:00Z").start).toBe("0000-02-29T01:00:00Z");
+});
+
 describe("InvalidDateExpression", () => {
   it("extends Error", () => {
     const error = new InvalidDateExpression("bad input");

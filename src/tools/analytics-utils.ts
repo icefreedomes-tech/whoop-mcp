@@ -79,9 +79,19 @@ export function discount(quality: SourceQuality, reason: string, count: number):
   else delete quality.exclusions[reason];
 }
 
-/** Why a record without a usable score is left out. */
-export function unscoredReason(record: { score_state: string }): "pending" | "unscored" {
-  return record.score_state === "PENDING_SCORE" ? "pending" : "unscored";
+/** An absent payload is inconsistent only when the provider claims it scored the record. */
+export function assessScore(
+  quality: SourceQuality,
+  record: {
+    score_state: string;
+    score?: unknown;
+  }
+): "available" | "pending" | "unscored" | "invalid" {
+  if (record.score_state === "PENDING_SCORE") return "pending";
+  if (record.score_state !== "SCORED") return "unscored";
+  if (record.score) return "available";
+  exclude(quality, "invalid_score");
+  return "invalid";
 }
 
 /** What to say of a source of which older records exist than could be read. */
@@ -91,6 +101,10 @@ export function unreadHistory(name: string): string {
 
 /** What to say of figures that contradict each other, of one record and of several. */
 const CONTRADICTIONS: Record<string, [string, string]> = {
+  invalid_score: [
+    "record was marked SCORED without a score. Only the score is unavailable.",
+    "records were marked SCORED without scores. Only the scores are unavailable.",
+  ],
   invalid_need: [
     "record has a need for sleep that contradicts itself, which was left out.",
     "records have a need for sleep that contradicts itself, which was left out.",
@@ -114,7 +128,7 @@ export function sourceWarnings(sources: Record<string, SourceQuality>): string[]
       sentences.push(
         `${name}: ${invalid} records did not match WHOOP's documented format and were left out.`
       );
-    else if (quality.status === "invalid")
+    else if (quality.status === "invalid" && !quality.exclusions.invalid_score)
       sentences.push(
         `${name}: WHOOP's answer did not match its documented format, so its values are missing.`
       );
@@ -254,6 +268,12 @@ export function reachesBack(
   return !quality.truncated || starts.some((start) => start < since);
 }
 
+/** A later raw record may have been discarded. Only a strictly older start closes the surviving tie. */
+export function newestComplete(source: AnalyticsSource<{ start: string }>): boolean {
+  const latest = Math.max(...source.records.map((record) => Date.parse(record.start)));
+  return reachesBack(source, latest);
+}
+
 /**
  * The newest records of a collection, from the cache that the resources share: one page,
  * and further ones only until it is enough, up to the same limit as for a period.
@@ -288,7 +308,7 @@ export function finishQuality(quality: SourceQuality, records: { updated_at: str
           ? "calibrating"
           : quality.exclusions.unscored
             ? "unscored"
-            : quality.exclusions.invalid
+            : quality.exclusions.invalid || quality.exclusions.invalid_score
               ? "invalid"
               : "missing";
   }

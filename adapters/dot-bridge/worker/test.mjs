@@ -4,6 +4,22 @@ import worker, {connectivityStatus,encryptState,decryptState,safeDeviceResponse,
 const invoke=async (method,params)=> (await worker.fetch(new Request("https://test.invalid/mcp",{method:"POST",body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}))).json();
 test("discovers a supported protocol",async()=>assert.deepEqual((await invoke("server/discover")).result.supportedVersions,["2026-07-28"]));
 test("exposes all 20 read-only WHOOP tools plus setup",async()=>{const t=(await invoke("tools/list")).result.tools;assert.equal(t.length,25);assert.equal(t.find(x=>x.name==="get_today").annotations.readOnlyHint,true);assert.equal(t.filter(x=>x.annotations?.readOnlyHint===true).length,21);});
+test("modern responses identify completion and keep discovery and tool lists private",async()=>{
+  for(const method of ["server/discover","tools/list"]) {
+    const {result}=await invoke(method);
+    assert.equal(result.resultType,"complete");
+    assert.equal(result.ttlMs,0);
+    assert.equal(result.cacheScope,"private");
+  }
+  for(const method of ["ping","initialize"]) {
+    const {result}=await invoke(method);
+    assert.equal(result.resultType,"complete");
+    assert.equal(result.ttlMs,undefined);
+  }
+  const {result}=await invoke("tools/call",{name:"get_today",arguments:{}});
+  assert.equal(result.resultType,"complete");
+  assert.equal(result.isError,true);
+});
 test("checks only the fixed public upstream health endpoint",async()=>{
   let called=0;
   const r=await connectivityStatus(async(url,opts)=>{
