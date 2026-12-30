@@ -9,6 +9,8 @@
 [![Read only](https://img.shields.io/badge/WHOOP%20API-read--only-20c77a?style=flat-square&labelColor=111719)](#privacy-and-security)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20HTTPS-20c77a?style=flat-square&labelColor=111719)](https://modelcontextprotocol.io/)
 
+<a href="https://mcprush.com/icefreedomes-tech/whoop-mcp"><img width="380" height="200" src="https://mcprush.com/badge/icefreedomes-tech-whoop-mcp/card.svg" alt="WHOOP MCP on MCPRush" /></a>
+
 [Why MCP](#why-whoop-mcp) · [Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [Tools](#all-20-tools) · [Cloud deployment](#cloud-deployment) · [Privacy](#privacy-and-security)
 
 ![Illustrative health dashboard using synthetic test fixtures, not a real member account](images/readme-demo.svg)
