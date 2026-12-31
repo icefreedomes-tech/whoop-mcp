@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-30
+
+### Fixed
+- Keep current-cycle and latest-workout snapshots consistent across page boundaries; omit uncertain values when a required page cannot be read.
+- Preserve independent measurements when a scored record is missing its score payload.
+- Validate collection arguments and range boundaries consistently, including literal ISO years below 100.
+- Make Dot Bridge discovery and tool listings compatible with its advertised MCP protocol.
+- Enable root test compatibility on the minimum supported Node.js version (22.12).
+
+### Documentation
+- Clarify collection pagination, protocol compatibility and the MCPRush listing.
+
+## [0.7.2] - 2026-12-29
+
 ### Added
+- Downloadable release archive with build provenance attestation, verified before publication.
 - A persistent per-app request budget covers data reads, retries and token exchanges in the same data directory.
 - Analytical tools agree on disputed cycle dates and equivalent ISO offsets, and report failures of the local date source. Latest resources follow cursors past empty pages and invalid items.
 - New README for this fork, with a synthetic illustration instead of screenshots, and a `SECURITY.md` that describes the remote connector. A test compares the settings, tools and links they name with the code.
