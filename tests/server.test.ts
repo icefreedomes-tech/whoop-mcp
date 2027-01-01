@@ -286,6 +286,56 @@ describe("createWhoopServer", () => {
         expect(tool.annotations?.readOnlyHint).toBe(true);
       }
     });
+
+    it("every tool declares additionalProperties false and rejects unknown keys (N3)", async () => {
+      const result = await client.listTools();
+      expect(result.tools).toHaveLength(20);
+      for (const tool of result.tools) {
+        expect(tool.inputSchema.additionalProperties, tool.name).toBe(false);
+        const call = await client.callTool({
+          name: tool.name,
+          arguments: { unexpected_extra_key: true },
+        });
+        expect(call.isError, tool.name).toBe(true);
+      }
+    });
+
+    it("contains no em or en dashes in tool, resource, or prompt text (N8)", async () => {
+      const dash = /[\u2013\u2014]/;
+      const standardTools = (await client.listTools()).tools;
+      for (const tool of standardTools) {
+        expect(tool.description ?? "", tool.name).not.toMatch(dash);
+        expect(JSON.stringify(tool.inputSchema), `${tool.name}.inputSchema`).not.toMatch(dash);
+      }
+      const resources = (await client.listResources()).resources;
+      for (const resource of resources) {
+        expect(resource.description ?? "", resource.uri).not.toMatch(dash);
+      }
+      const prompts = (await client.listPrompts()).prompts;
+      for (const prompt of prompts) {
+        expect(prompt.description ?? "", prompt.name).not.toMatch(dash);
+        const rendered = await client.getPrompt({ name: prompt.name, arguments: {} });
+        expect(JSON.stringify(rendered.messages), `${prompt.name}.messages`).not.toMatch(dash);
+      }
+
+      const { server: aggServer } = createWhoopServer(createMockClient(), {
+        privacyMode: "aggregate",
+      });
+      const [cT, sT] = InMemoryTransport.createLinkedPair();
+      const aggClient = new Client({ name: "agg-dash-test", version: "1.0.0" });
+      await Promise.all([aggClient.connect(cT), aggServer.connect(sT)]);
+      try {
+        const aggTools = (await aggClient.listTools()).tools;
+        expect(aggTools).toHaveLength(5);
+        for (const tool of aggTools) {
+          expect(tool.inputSchema.additionalProperties, `agg:${tool.name}`).toBe(false);
+          expect(tool.description ?? "", `agg:${tool.name}`).not.toMatch(dash);
+        }
+      } finally {
+        await aggClient.close();
+        await aggServer.close();
+      }
+    });
   });
 
   // -------------------------------------------------------------------------

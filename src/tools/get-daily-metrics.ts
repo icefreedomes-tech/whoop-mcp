@@ -27,7 +27,7 @@ import { mean, standardDeviation } from "./stats-utils.js";
 // Contract
 // ---------------------------------------------------------------------------
 
-export const dailyMetricsInputSchema = z.object({
+export const dailyMetricsInputSchema = z.strictObject({
   days: z
     .number()
     .int()

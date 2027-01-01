@@ -170,7 +170,7 @@ MCP Inspector installation and UI are separate from this project.
 | `get_daily_metrics` | Recovery, sleep, activity and steps, one row per WHOOP cycle, the main ones judged against personal norms |
 | `get_calendar` | Local-day calendar for up to 90 days, one row per day |
 | `get_weekly_summary` | Weekly sensor summaries with sample counts |
-| `compare_periods` | Compare two date ranges, both bounds included, though an end given as exactly midnight closes the day before; strain changes in points |
+| `compare_periods` | Compare two date ranges, both bounds included, though an end given as exactly midnight closes the day before; a started period may extend past today and averages use only observed days; strain changes in points |
 | `get_trend` | Describe a selected metric over 7 to 90 days: statistics from two measured days on, a trend from four |
 | `get_baselines` | Personal distributions over 14 to 180 days |
 | `get_sleep_debt` | Nightly deficits, standing debt and sleep clock consistency |

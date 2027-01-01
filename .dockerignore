@@ -26,14 +26,15 @@ eslint.config.js
 # Optional adapter, deployed on its own
 adapters/
 
-# Documentation — not needed in the runtime image
+# Documentation, not needed in the runtime image
 docs/
+worklog/
 images/
 references/
 *.md
 !package.json
 
-# Local secrets / env files — never bake these into images
+# Local secrets / env files, never bake these into images
 **/.env
 **/.env.*
 !.env.example

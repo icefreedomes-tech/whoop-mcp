@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.4] - 2027-01-01
+
+### Fixed
+- Confirm shown cycle recoveries via `/v2/cycle/{cycleId}/recovery` whenever `/v2/recovery` is truncated across mixed-sign cycle IDs; withhold unconfirmed page-1 recovery records when direct lookup fails or returns invalid data, and report unread recovery history.
+- Preserve workout count, scored count, `totals_complete: false` and sport breakdown in `get_weekly_summary` when the sole workout of a week is marked `SCORED` with a null score payload, matching `get_daily_metrics`.
+- Reject unknown arguments (`additionalProperties: false`) across all 20 standard tools and all 5 aggregate tools for full input-schema parity between stdio, HTTP and Dot Bridge.
+- Map `_meta.reason = "request_limit"` to a dedicated local request-limit message in Dot Bridge, mark `whoop_cloud_connection_test` with `readOnlyHint: true`, and document pending device authorization storage in `begin_whoop_connection`.
+- Document that `compare_periods` allows a started period to extend past today using only observed days, and add an explicit `data_quality.limitations` note when it does.
+- Exclude `worklog/` from Docker build contexts via `.dockerignore`.
+- Pin `actions/checkout` and `actions/setup-node` in `.github/workflows/ci.yml` to the exact commit SHAs used in `.github/workflows/release.yml`.
+- Remove em and en dashes from MCP tool, resource and prompt text and active project documentation.
+
 ## [0.7.3] - 2026-12-30
 
 ### Fixed

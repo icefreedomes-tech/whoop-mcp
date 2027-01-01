@@ -6,7 +6,7 @@ An MCP (Model Context Protocol) server that wraps the WHOOP REST API, enabling A
 
 - **Language:** TypeScript ~5.x (strict mode, no `any`)
 - **Runtime:** Node.js 22.12+, 24 or >=26 (native `fetch`). CI tests 22 and 24.
-- **MCP SDK:** `@modelcontextprotocol/sdk` (latest)
+- **MCP SDK:** `@modelcontextprotocol/sdk` v1.32.x server dependency (latest v1 patch)
 - **Validation:** Zod (for MCP tool input schemas)
 - **Test Framework:** Vitest
 - **Lint:** ESLint + `@typescript-eslint`
@@ -156,32 +156,32 @@ Reuse these shared contracts rather than adding duplicate schemas per endpoint.
 - Commit `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET`, or tokens
 - Store tokens in a world-readable location
 - Make real WHOOP API calls in automated tests
-- Use `any` — strict TypeScript throughout
+- Use `any`: strict TypeScript throughout
 - Remove or skip failing tests without discussion
 - Mix formatting changes with behavior changes
 
 ## Implementation Status
 
-> **Current phase:** v0.7.3 release source. The standard server exposes 20 read-only tools. The original 10-task MVP completed in April 2026; its original test count is historical. See the latest test output, rather than a fixed count here.
-> ✅ **MCP Inspector tested** (2026-04-12) — OAuth grant flow + `get_profile` returning real data.
-> ✅ **Claude Desktop tested** (2026-04-12) — server connected, OAuth completed, tools accessible from chat.
+> **Current phase:** v0.7.4 release source. The standard server exposes 20 read-only tools. The original 10-task MVP completed in April 2026; its original test count is historical. See the latest test output, rather than a fixed count here.
+> ✅ **MCP Inspector tested** (2026-04-12): OAuth grant flow + `get_profile` returning real data.
+> ✅ **Claude Desktop tested** (2026-04-12): server connected, OAuth completed, tools accessible from chat.
 > **npm:** `whoop-ai-mcp` there belongs to the original project. This repository is private to npm and is installed from source.
 > **Plan:** `docs/specs/implementation-plan.md`
 > **Spec:** `docs/specs/whoop-mcp-server.md`
-> **Code review:** `docs/reviews/code-review-checkpoint-1.md` (Tasks 1–5 approved)
+> **Code review:** `docs/reviews/code-review-checkpoint-1.md` (Tasks 1-5 approved)
 
 ## Implementation Order
 
 1. ✅ Project scaffold (package.json, tsconfig, eslint, vitest)
 2. ✅ WHOOP API types (`src/api/types.ts`, `src/api/endpoints.ts`)
-3. ✅ Token store (`src/auth/token-store.ts`) — 18 tests
-4. ✅ API client (`src/api/client.ts`) — 16 tests
-5. ✅ OAuth flow (`src/auth/oauth.ts`, `src/auth/callback-server.ts`) — 41 tests
-6. ✅ MCP server shell (`src/server.ts`) — 16 tests
-7. ✅ Tool implementations (`src/tools/*.ts`) — 33 tool tests + 16 server integration tests
-8. ✅ Error handling — WhoopNetworkError, 429 retry w/ backoff, 401 token refresh, safeTool wrapper — 17 new tests
-9. ✅ Entry point + CLI (`src/index.ts`) — env var validation, auth wiring, client w/ token refresh, stdio transport — 14 tests
-10. ✅ Docs + publish prep — README, LICENSE, CHANGELOG, CONTRIBUTING, package.json metadata
+3. ✅ Token store (`src/auth/token-store.ts`): 18 tests
+4. ✅ API client (`src/api/client.ts`): 16 tests
+5. ✅ OAuth flow (`src/auth/oauth.ts`, `src/auth/callback-server.ts`): 41 tests
+6. ✅ MCP server shell (`src/server.ts`): 16 tests
+7. ✅ Tool implementations (`src/tools/*.ts`): 33 tool tests + 16 server integration tests
+8. ✅ Error handling: WhoopNetworkError, 429 retry w/ backoff, 401 token refresh, safeTool wrapper (17 new tests)
+9. ✅ Entry point + CLI (`src/index.ts`): env var validation, auth wiring, client w/ token refresh, stdio transport (14 tests)
+10. ✅ Docs + publish prep: README, LICENSE, CHANGELOG, CONTRIBUTING, package.json metadata
 
 ## Earlier code review issues (resolved)
 - Callback server tests use port `0` for ephemeral test listeners.

@@ -44,7 +44,7 @@
         "fetched_at": null,
         "source_updated_at": "2026-04-15T05:38:00.000Z",
         "cache_status": "unknown",
-        "records_fetched": 25,
+        "records_fetched": 26,
         "records_used": 1,
         "exclusions": {},
         "truncated": true

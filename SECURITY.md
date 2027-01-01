@@ -55,7 +55,7 @@ This is a personal open-source project. Reports are read and answered as soon as
 - Each WHOOP data GET times out after 30 seconds. A token exchange gets 60 seconds. These are per-attempt timeouts.
 - A GET can retry a 429 up to three times. `X-RateLimit-Reset` takes priority. A reset above 60 seconds stops the retry. Otherwise the fallback is `Retry-After` capped at 60 seconds, then exponential backoff if neither header is usable.
 - Each attempt consumes the local app budget before sending. Private `whoop-usage-*.json` files contain attempt and warning times. Keep the data directory private and persistent. A damaged ledger blocks requests.
-- All non-2xx responses throw typed errors — raw bodies are never passed to users unmarshalled.
+- All non-2xx responses throw typed errors; raw bodies are never passed to users unmarshalled.
 
 ### Credentials
 

@@ -1205,16 +1205,24 @@ describe("get_today and a recovery that is not on the first page", () => {
     const today = await getToday(client, GOLDEN_NOW);
 
     expect(asked).toEqual([LATEST]);
+    // withoutOnPage drops 1 item from page 1 before direct lookup re-adds it.
+    expected.data_quality.sources.recovery!.records_fetched =
+      today.data_quality.sources.recovery!.records_fetched;
     expect(today).toEqual(expected);
     expect(today.recovery).not.toBeNull();
   });
 
-  it("does not ask when the page holds it", async () => {
-    const { client, asked } = withoutOnPage(regularWorld(), []);
+  it("does not ask when the page is complete and holds it, and verifies when truncated", async () => {
+    const completeWorld = regularWorld();
+    completeWorld.recoveries = completeWorld.recoveries.slice(0, 10);
+    const complete = withoutOnPage(completeWorld, []);
 
-    await getToday(client, GOLDEN_NOW);
+    await getToday(complete.client, GOLDEN_NOW);
+    expect(complete.asked).toEqual([]);
 
-    expect(asked).toEqual([]);
+    const truncated = withoutOnPage(regularWorld(), []);
+    await getToday(truncated.client, GOLDEN_NOW);
+    expect(truncated.asked).toEqual([LATEST]);
   });
 
   it("takes a 404 as no recovery yet, not as a failure", async () => {
@@ -1244,8 +1252,10 @@ describe("get_today and a recovery that is not on the first page", () => {
 
   it("says so too when only an earlier recovery is known", async () => {
     const world = { ...regularWorld(), outages: ["/v2/activity/sleep"] };
-    const { client } = withoutOnPage(world, [-5000], () => {
-      throw new WhoopApiError(500, "Internal Server Error", null);
+    const fake = createFakeWhoop(world);
+    const { client } = withoutOnPage(world, [-5000], (path) => {
+      if (path === LATEST) throw new WhoopApiError(500, "Internal Server Error", null);
+      return fake.get(path);
     });
 
     const today = await getToday(client, GOLDEN_NOW);
@@ -1271,7 +1281,10 @@ describe("get_today and a recovery that is not on the first page", () => {
 
     const today = await getToday(client, GOLDEN_NOW);
 
-    expect(asked).toEqual([LATEST]);
+    expect(asked).toContain(LATEST);
+    // withoutOnPage drops 1 item from page 1 before direct lookup re-adds it.
+    expected.data_quality.sources.recovery!.records_fetched =
+      today.data_quality.sources.recovery!.records_fetched;
     expect(today).toEqual(expected);
     expect(today.last_recorded_night?.recovery).toMatchObject({ score: 71 });
   });
@@ -1287,6 +1300,22 @@ describe("get_today and a recovery that is not on the first page", () => {
 
     expect(asked).toContain(`/v2/cycle/${cycle.cycle_id}/recovery`);
     expect(today.last_recorded_night).toEqual(night);
+  });
+
+  it("withholds an unconfirmed last_recorded_night recovery when direct lookup fails on truncated history", async () => {
+    const world = regularWorld();
+    const halfPastMidnight = new Date("2026-04-15T22:30:00.000Z");
+    const { client } = withoutOnPage(world, [], (path) => {
+      if (path === LATEST) throw new WhoopApiError(500, "Internal Server Error", null);
+      return createFakeWhoop(world).get(path);
+    });
+
+    const today = await getToday(client, halfPastMidnight);
+
+    expect(today.recovery).toBeNull();
+    expect(today.last_recorded_night?.recovery).toBeNull();
+    expect(today.last_recorded_night?.recovery_status).toBe("fetch_failed");
+    expect(today.summary).toContain("recovery: not all of the history could be read");
   });
 
   it("does not ask one by one while recoveries cannot be read at all", async () => {

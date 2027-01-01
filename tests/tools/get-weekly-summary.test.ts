@@ -187,6 +187,55 @@ describe("get_weekly_summary figures", () => {
     expect(data_quality.sources.workout?.exclusions[reason]).toBe(1);
   });
 
+  it("keeps workout count and sport breakdown when the sole workout is SCORED with null score (N2)", async () => {
+    const world = regularWorld();
+    world.workouts = world.workouts.slice(0, 1);
+    world.workouts[0]!.sport_name = "running";
+    world.workouts[0]!.score_state = "SCORED";
+    world.workouts[0]!.score = null as unknown as undefined;
+
+    const summary = await week(world);
+    const daily = await getDailyMetrics(createFakeWhoop(world), { days: 7 });
+
+    expect(daily.days.find((day) => day.date === "2026-04-14")?.workouts).toBe(1);
+    expect(summary.workouts).toEqual({
+      count: 1,
+      scored_count: 0,
+      average_strain: null,
+      max_strain: null,
+      total_calories_kj: null,
+      totals_complete: false,
+      sport_breakdown: { running: 1 },
+    });
+    expect(summary.warnings).toContain(
+      "workout: 1 record was marked SCORED without a score. Only the score is unavailable."
+    );
+  });
+
+  it("still blanks workout counts when a workout record is structurally invalid", async () => {
+    const world = regularWorld();
+    world.workouts = [
+      {
+        id: "broken",
+        start: "2026-04-14T09:00:00.000Z",
+        end: "2026-04-14T10:00:00.000Z",
+        sport_name: null,
+      } as unknown as (typeof world.workouts)[number],
+    ];
+
+    const { workouts } = await week(world);
+
+    expect(workouts).toEqual({
+      count: null,
+      scored_count: null,
+      average_strain: null,
+      max_strain: null,
+      total_calories_kj: null,
+      totals_complete: null,
+      sport_breakdown: null,
+    });
+  });
+
   it("say that totals are partial while one workout has no score", async () => {
     const whole = await week(regularWorld(), LAST_WEEK);
     const world = regularWorld();

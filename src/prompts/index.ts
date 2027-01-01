@@ -110,7 +110,7 @@ export function registerPrompts(server: McpServer): void {
     "sleep_analysis",
     {
       description:
-        "Analyze recent sleep patterns and quality — identifies trends in duration, performance, and efficiency.",
+        "Analyze recent sleep patterns and quality, identifying trends in duration, performance, and efficiency.",
     },
     () => {
       return {
@@ -146,7 +146,7 @@ export function registerPrompts(server: McpServer): void {
     "recovery_trend",
     {
       description:
-        "Analyze how recovery is trending — tracks HRV, resting heart rate, and recovery score over time.",
+        "Analyze how recovery is trending, tracking HRV, resting heart rate, and recovery score over time.",
     },
     () => {
       return {
@@ -158,10 +158,10 @@ export function registerPrompts(server: McpServer): void {
               text:
                 `How is my recovery trending? ` +
                 `Use the following tools to analyze:\n\n` +
-                `1. **get_trend** with metric "recovery" — Overall recovery score trend (30 days)\n` +
-                `2. **get_trend** with metric "hrv" — HRV trend (30 days)\n` +
-                `3. **get_trend** with metric "rhr" — Resting heart rate trend (30 days)\n` +
-                `4. **get_recovery_collection** — Recent recovery records for context\n\n` +
+                `1. **get_trend** with metric "recovery": Overall recovery score trend (30 days)\n` +
+                `2. **get_trend** with metric "hrv": HRV trend (30 days)\n` +
+                `3. **get_trend** with metric "rhr": Resting heart rate trend (30 days)\n` +
+                `4. **get_recovery_collection**: Recent recovery records for context\n\n` +
                 `Analyze and explain:\n` +
                 `- Is recovery improving, declining, or stable?\n` +
                 `- What does the HRV trend indicate about autonomic nervous system health?\n` +
@@ -181,7 +181,7 @@ export function registerPrompts(server: McpServer): void {
     "workout_recap",
     {
       description:
-        "Summarize recent workouts and strain — shows training volume, sport breakdown, and strain patterns.",
+        "Summarize recent workouts and strain, showing training volume, sport breakdown, and strain patterns.",
     },
     () => {
       return {

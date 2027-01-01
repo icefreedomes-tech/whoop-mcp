@@ -37,7 +37,7 @@ const LIMITATIONS = [
   "Deficit totals do not predict recovery or prescribe repayment.",
 ];
 
-export const sleepDebtInputSchema = z.object({
+export const sleepDebtInputSchema = z.strictObject({
   days: z.number().int().min(3).max(90).optional(),
   start: z.string().max(100).optional(),
 });
