@@ -244,32 +244,34 @@ async function readNights(
 }
 
 /**
- * Cycles on show whose recovery was not on the first page, or of which a later version
- * may stand on the next one, since the page holds no other cycle. One of which versions
- * contradict each other is not asked for: the other tools could not follow that answer.
+ * Cycles on show whose recovery was not on the first page, or may have a newer
+ * version on an unread page. Because WHOOP sorts /v2/recovery by signed cycle ID
+ * rather than date, any truncated page leaves shown cycles unconfirmed until
+ * checked via /v2/cycle/{cycleId}/recovery. One of which versions contradict
+ * each other is not asked for: the other tools could not follow that answer.
  */
-function cyclesToAsk(
-  { records, lost, quality }: RecordSources["recovery"],
-  days: CycleDay[]
-): number[] {
-  const ids = new Set(days.map((day) => day.cycleId));
-  const isCut = quality.truncated && records.every(({ cycle_id }) => ids.has(cycle_id));
+function cyclesToAsk({ lost, quality }: RecordSources["recovery"], days: CycleDay[]): number[] {
   const disputed = lost.filter(isDisputed).map(({ cycle_id }) => cycle_id);
   return days
-    .filter(({ recovery, cycleId }) => (isCut || !recovery) && !disputed.includes(cycleId))
+    .filter(
+      ({ recovery, cycleId }) => (quality.truncated || !recovery) && !disputed.includes(cycleId)
+    )
     .map(({ cycleId }) => cycleId);
 }
+
+type UnconfirmedRecoveryStatus = "fetch_failed" | "invalid";
 
 /**
  * Ask for the recoveries of these cycles one by one and add them to the source.
  * WHOOP does not promise the order of a page, so one that is missing there is
- * not yet missing.
+ * not yet missing, and one on a truncated page may have a newer version elsewhere.
  */
 async function addRecoveries(
   client: WhoopClient,
   { records, quality }: RecordSources["recovery"],
   cycleIds: number[]
-): Promise<void> {
+): Promise<Map<number, UnconfirmedRecoveryStatus>> {
+  const unconfirmed = new Map<number, UnconfirmedRecoveryStatus>();
   await Promise.all(
     cycleIds.map(async (id) => {
       try {
@@ -282,14 +284,21 @@ async function addRecoveries(
           quality.records_fetched++;
           records.push(recovery.data);
           // Not counted as excluded: the page may have held the same broken record.
-        } else quality.status = "invalid";
+        } else {
+          quality.status = "invalid";
+          unconfirmed.set(id, "invalid");
+        }
       } catch (error: unknown) {
         if (error instanceof RequestLimitError) throw error;
         const none = error instanceof WhoopApiError && error.statusCode === 404;
-        if (!none) quality.status = "fetch_failed";
+        if (!none) {
+          quality.status = "fetch_failed";
+          unconfirmed.set(id, "fetch_failed");
+        }
       }
     })
   );
+  return unconfirmed;
 }
 
 /** The recorded days, with every recovery that is about to be shown. */
@@ -297,14 +306,17 @@ async function completeDays(
   client: WhoopClient,
   sources: RecordSources,
   now: Date
-): Promise<RecordedDays> {
+): Promise<RecordedDays & { unconfirmedRecoveries: Map<number, UnconfirmedRecoveryStatus> }> {
   const recorded = await readNights(client, sources, now);
+  const empty = new Map<number, UnconfirmedRecoveryStatus>();
   // When not even the first page could be read, single ones cannot be either.
-  if (sources.recovery.error && !sources.recovery.quality.truncated) return recorded;
+  if (sources.recovery.error && !sources.recovery.quality.truncated) {
+    return { ...recorded, unconfirmedRecoveries: empty };
+  }
   const missing = cyclesToAsk(sources.recovery, shownDays(recorded));
-  if (!missing.length) return recorded;
-  await addRecoveries(client, sources.recovery, missing);
-  return recordedDays(sources, now);
+  if (!missing.length) return { ...recorded, unconfirmedRecoveries: empty };
+  const unconfirmedRecoveries = await addRecoveries(client, sources.recovery, missing);
+  return { ...recordedDays(sources, now), unconfirmedRecoveries };
 }
 
 function latestWorkout(workouts: WorkoutRecord[]): WorkoutRecord | undefined {
@@ -393,13 +405,22 @@ function sleepSection(record: SleepRecord | undefined): TodaySleep {
 }
 
 /** A night other than today's, judged like it, without a word about today's sources. */
-function nightSection(night: CycleDay | undefined, sources: RecordSources): RecordedNight {
+function nightSection(
+  night: CycleDay | undefined,
+  sources: RecordSources,
+  unconfirmed: Map<number, UnconfirmedRecoveryStatus>
+): RecordedNight {
   if (!night) return null;
   const quality = structuredClone({
     recovery: sources.recovery.quality,
     sleep: sources.sleep.quality,
   });
-  const recovery = recoverySection(settleRecovery(night.recovery, quality.recovery));
+  const unconfirmedStatus = unconfirmed.get(night.cycleId);
+  if (unconfirmedStatus) quality.recovery.status = unconfirmedStatus;
+  else if (!night.recovery && !sources.recovery.error) quality.recovery.status = "missing";
+  const recovery = recoverySection(
+    settleRecovery(unconfirmedStatus ? undefined : night.recovery, quality.recovery)
+  );
   const sleep = sleepSection(settle(night.sleep, quality.sleep));
   return {
     date: night.date,
@@ -494,7 +515,7 @@ export async function getToday(
   const recorded = await completeDays(client, sources, now);
   const { recovery, sleep, cycle, workout } = sources;
   const isRead = {
-    recovery: tellsCycle(recovery),
+    recovery: tellsCycle(recovery) && recorded.unconfirmedRecoveries.size === 0,
     sleep: recorded.complete,
     cycle: newestComplete(cycle),
     workout: newestComplete(workout),
@@ -502,7 +523,7 @@ export async function getToday(
   const newest = isRead.cycle ? recorded.days[0]?.cycle : undefined;
   const open = newest && isCurrentCycle(newest, now) ? newest : undefined;
   const { current, other } = chooseNights(recorded);
-  const last_recorded_night = nightSection(other, sources);
+  const last_recorded_night = nightSection(other, sources, recorded.unconfirmedRecoveries);
 
   const cycleNow = settle(open, cycle.quality, isRead.cycle && cycle.records.length > 0);
   const night = settle(
@@ -510,10 +531,14 @@ export async function getToday(
     sleep.quality,
     sleep.records.some((record) => !record.nap)
   );
+  const currentRecoveryFailure = current
+    ? recorded.unconfirmedRecoveries.get(current.cycleId)
+    : undefined;
+  if (currentRecoveryFailure) recovery.quality.status = currentRecoveryFailure;
   const recoveryNow = settleRecovery(
-    current?.recovery,
+    currentRecoveryFailure ? undefined : current?.recovery,
     recovery.quality,
-    other?.recovery !== undefined
+    other?.recovery !== undefined && !recorded.unconfirmedRecoveries.has(other.cycleId)
   );
   const workoutNow = settle(
     isRead.workout ? latestWorkout(workout.records) : undefined,

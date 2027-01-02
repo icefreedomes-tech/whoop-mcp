@@ -10,12 +10,12 @@ Located in `.github/agents/`, these are specialized personas that Copilot can ad
 
 | Agent | Invocation | Description |
 |-------|------------|-------------|
-| **Build** | `@build` | Implement tasks incrementally — TDD cycle with build, test, verify, commit |
+| **Build** | `@build` | Implement tasks incrementally: TDD cycle with build, test, verify, commit |
 | **Code Simplify** | `@code-simplify` | Simplify code for clarity and maintainability without changing behavior |
 | **Plan** | `@plan` | Break work into small verifiable tasks with acceptance criteria |
 | **Review** | `@review` | Five-axis code review tailored to the WHOOP MCP project |
 | **Spec** | `@spec` | Write or update specifications before writing code |
-| **Test** | `@test` | TDD workflow — failing tests first, Prove-It pattern for bugs |
+| **Test** | `@test` | TDD workflow: failing tests first, Prove-It pattern for bugs |
 | **Issue Orchestrator** | `@issue-orchestrator` | Triage open GitHub issues and dispatch sub-agents to resolve them |
 | **Code Reviewer** | `@code-reviewer` | Five-axis code review (correctness, readability, architecture, security, performance) |
 | **Security Auditor** | `@security-auditor` | Vulnerability detection, threat modeling, OWASP Top 10 compliance |
@@ -101,11 +101,11 @@ Sub-agents dispatched: `code-reviewer`, `security-auditor`, `test-engineer`
 
 #### @code-reviewer
 Evaluates code across five dimensions:
-1. **Correctness** — Does it do what the spec says?
-2. **Readability** — Can others understand it?
-3. **Architecture** — Does it fit the system design?
-4. **Security** — Are there vulnerabilities?
-5. **Performance** — Any bottlenecks?
+1. **Correctness**: Does it do what the spec says?
+2. **Readability**: Can others understand it?
+3. **Architecture**: Does it fit the system design?
+4. **Security**: Are there vulnerabilities?
+5. **Performance**: Any bottlenecks?
 
 Findings are categorized as **Critical**, **Important**, or **Suggestion**.
 
@@ -175,16 +175,16 @@ Task arrives
 
 For a complete feature, skills are typically used in this sequence:
 
-1. `idea-refine` — Refine vague ideas
-2. `spec-driven-development` — Define requirements
-3. `planning-and-task-breakdown` — Break into tasks
-4. `context-engineering` — Load right context
-5. `incremental-implementation` — Build slice by slice
-6. `test-driven-development` — Prove each slice works
-7. `code-review-and-quality` — Review before merge
-8. `git-workflow-and-versioning` — Clean commits
-9. `documentation-and-adrs` — Document decisions
-10. `shipping-and-launch` — Deploy safely
+1. `idea-refine`: Refine vague ideas
+2. `spec-driven-development`: Define requirements
+3. `planning-and-task-breakdown`: Break into tasks
+4. `context-engineering`: Load right context
+5. `incremental-implementation`: Build slice by slice
+6. `test-driven-development`: Prove each slice works
+7. `code-review-and-quality`: Review before merge
+8. `git-workflow-and-versioning`: Clean commits
+9. `documentation-and-adrs`: Document decisions
+10. `shipping-and-launch`: Deploy safely
 
 ---
 

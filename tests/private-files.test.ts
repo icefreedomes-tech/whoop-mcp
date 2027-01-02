@@ -54,6 +54,7 @@ describe("private files", () => {
         "**/.env",
         "**/.env.*",
         "adapters/",
+        "worklog/",
       ])
     );
   });

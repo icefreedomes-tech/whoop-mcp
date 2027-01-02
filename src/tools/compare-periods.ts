@@ -80,6 +80,9 @@ const MAX_PERIOD_DAYS = 90;
 /** A change of recovery or sleep of at most this many percent reads as none. */
 const UNCHANGED_THRESHOLD = 5;
 
+const EXTENDS_PAST_TODAY =
+  "Requested period extends past today; future days have no measurements and averages use only observed days.";
+
 // ---------------------------------------------------------------------------
 // Bounds
 // ---------------------------------------------------------------------------
@@ -178,6 +181,10 @@ export async function comparePeriods(
   const recovery = averagesOf("recovery_score", { a, b });
   const sleep = averagesOf("asleep_hours", { a, b });
   const strain = averagesOf("day_strain", { a, b });
+  const evidence = jointEvidence({ period_a: a, period_b: b }, "compare-periods-2");
+  if (rangeA.end > a.today || rangeB.end > b.today) {
+    evidence.data_quality.limitations.push(EXTENDS_PAST_TODAY);
+  }
   return {
     period_a: { ...rangeA, days: lengthOf(rangeA) },
     period_b: { ...rangeB, days: lengthOf(rangeB) },
@@ -199,6 +206,6 @@ export async function comparePeriods(
       ...strain.measured,
       ...strainChange(strain),
     },
-    ...jointEvidence({ period_a: a, period_b: b }, "compare-periods-2"),
+    ...evidence,
   };
 }

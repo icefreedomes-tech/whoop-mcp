@@ -144,8 +144,18 @@ describe("get_today, when versions of a daytime sleep fill the first page", () =
     expect(last_recorded_night).not.toHaveProperty("date_estimated", true);
   });
 
-  it("asks nothing more for an ordinary account", async () => {
+  it("verifies a truncated recovery page via direct cycle lookup and reads no extra pages", async () => {
     const { client, asked } = watched(regularWorld());
+    await getToday(client);
+    expect(further(asked)).toHaveLength(0);
+    expect(asked).toContain("/v2/cycle/-5000/recovery");
+    expect(asked).toHaveLength(5);
+  });
+
+  it("asks nothing more for a non-truncated account", async () => {
+    const world = regularWorld();
+    world.recoveries = world.recoveries.slice(0, 10);
+    const { client, asked } = watched(world);
     await getToday(client);
     expect(asked).toHaveLength(4);
   });
@@ -488,4 +498,109 @@ it("a page that WHOOP writes with other keys first is no other page", async () =
     path.includes("nextToken") ? backwards(answer) : answer
   );
   expect((await getToday(client)).sleep).toMatchObject({ asleep_hours: 7.2 });
+});
+
+describe("get_today mixed-sign truncated recovery pages (N1)", () => {
+  function mixedSignRecoveryWorld(): WhoopWorld {
+    const world = regularWorld();
+    const newest = listOf(world, "recoveries")[0]!;
+    const baseCycle = listOf(world, "cycles")[0]!;
+    const stalePageOne = {
+      ...structuredClone(newest),
+      updated_at: "2026-04-15T05:38:00.000Z",
+      score: { ...(newest["score"] as Loose), recovery_score: 42 },
+    };
+    const newerPageTwo = {
+      ...structuredClone(newest),
+      updated_at: "2026-04-15T06:00:00.000Z",
+      score: { ...(newest["score"] as Loose), recovery_score: 88 },
+    };
+    // Give each positive-ID recovery a real older cycle so fake-whoop can date it.
+    const positives = Array.from({ length: 24 }, (_, idx) => {
+      const cycleId = 9000 + idx;
+      const start = later("2026-01-01T00:00:00.000Z", idx * 24 * HOUR);
+      const end = later(start, 23 * HOUR);
+      listOf(world, "cycles").push({
+        ...structuredClone(baseCycle),
+        id: cycleId,
+        start,
+        end,
+        created_at: start,
+        updated_at: end,
+      });
+      return {
+        ...structuredClone(newest),
+        cycle_id: cycleId,
+        sleep_id: `pos-sleep-${idx}`,
+        updated_at: "2026-04-15T05:30:00.000Z",
+        score: { ...(newest["score"] as Loose), recovery_score: 50 },
+      };
+    });
+    const list = listOf(world, "recoveries");
+    list.splice(0, 1, newerPageTwo, stalePageOne, ...positives);
+    return world;
+  }
+
+  function truncatedMixedClient(
+    world: WhoopWorld,
+    overrideByCycle?: (path: string) => unknown
+  ): { client: WhoopClient; asked: string[] } {
+    const list = listOf(world, "recoveries");
+    const stale = list[1]!;
+    const positives = list.slice(2, 26);
+    const newer = list[0]!;
+    return watched(world, (path, answer) => {
+      if (path.startsWith("/v2/recovery?") && !path.includes("nextToken")) {
+        // Mixed-sign page 1: 24 positive IDs + stale negative -5000.
+        return { records: [...positives, stale], next_token: "25" };
+      }
+      if (path.startsWith("/v2/recovery?") && path.includes("nextToken")) {
+        return { records: [newer], next_token: null };
+      }
+      if (path === "/v2/cycle/-5000/recovery" && overrideByCycle) {
+        return overrideByCycle(path);
+      }
+      return answer;
+    });
+  }
+
+  it("refreshes a stale negative-ID recovery from /v2/cycle/{id}/recovery when page 1 is truncated", async () => {
+    const { client, asked } = truncatedMixedClient(mixedSignRecoveryWorld());
+
+    const today = await getToday(client);
+
+    expect(asked).toContain("/v2/cycle/-5000/recovery");
+    expect(today.recovery?.score).toBe(88);
+    expect(today.data_quality.sources["recovery"]?.status).toBe("available");
+  });
+
+  it("withholds stale page-1 recovery and reports unread history when /v2/cycle/{id}/recovery returns 500", async () => {
+    const { client } = truncatedMixedClient(mixedSignRecoveryWorld(), () => {
+      throw new WhoopApiError(500, "Internal Server Error", null);
+    });
+
+    const today = await getToday(client);
+
+    expect(today.recovery).toBeNull();
+    expect(today.data_quality.sources["recovery"]?.status).toBe("fetch_failed");
+    expect(today.summary).toContain("recovery: not all of the history could be read");
+    expect(today.data_quality.limitations).toContain(
+      "recovery: not all of the history could be read, so days may be missing."
+    );
+  });
+
+  it("withholds stale page-1 recovery and reports unread history when /v2/cycle/{id}/recovery is invalid", async () => {
+    const { client } = truncatedMixedClient(mixedSignRecoveryWorld(), () => ({
+      cycle_id: -5000,
+    }));
+
+    const today = await getToday(client);
+
+    expect(today.recovery).toBeNull();
+    expect(today.data_quality.sources["recovery"]?.status).toBe("invalid");
+    expect(today.summary).toContain("recovery: not all of the history could be read");
+    expect(today.data_quality.limitations).toContain(
+      "recovery: not all of the history could be read, so days may be missing."
+    );
+  });
 });

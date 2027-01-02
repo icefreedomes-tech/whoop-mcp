@@ -104,7 +104,7 @@ export const RESOURCE_DEFINITIONS: ResourceDefinition[] = [
   {
     uri: "whoop://v2/user/profile",
     name: "User Profile",
-    description: "Authenticated user's basic profile — name and email.",
+    description: "Authenticated user's basic profile: name and email.",
     mimeType: "application/json",
     ttlMs: PROFILE_TTL_MS,
     fetch: async (client) => {

@@ -29,6 +29,11 @@ afterEach(() => {
 });
 
 describe("versions written at the same time", () => {
+  /** Asked for by its cycle, as today does, WHOOP gives one recovery, and that one holds. */
+  function listedOnly(collection: Collection): (answers: Loose) => Loose {
+    return ({ today, ...others }) => (collection === "recoveries" ? others : { today, ...others });
+  }
+
   it.each(DAMAGES)("tell today by the sound one: %s with a broken %s", async (...damage) => {
     const [collection, , spoil] = damage;
     vi.setSystemTime(NEAR_MIDNIGHT);
@@ -36,10 +41,11 @@ describe("versions written at the same time", () => {
     const sound = listOf(world, collection)[0]!;
     const twin = { ...structuredClone(sound), timezone_offset: "+01:00" };
     spoil(twin);
+    const compared = listedOnly(collection);
 
     for (const versions of ordersOf([sound, twin]))
-      expect(await answersOf(withVersions(world, collection, 0, versions))).toEqual(
-        await answersOf(world)
+      expect(compared(await answersOf(withVersions(world, collection, 0, versions)))).toEqual(
+        compared(await answersOf(world))
       );
   });
 
@@ -50,11 +56,6 @@ describe("versions written at the same time", () => {
     ["recoveries", "recovery_score", 12, 101],
     ["workouts", "strain", 12, 22],
   ];
-
-  /** Asked for by its cycle, as today does, WHOOP gives one recovery, and that one holds. */
-  function listedOnly(collection: Collection): (answers: Loose) => Loose {
-    return ({ today, ...others }) => (collection === "recoveries" ? others : { today, ...others });
-  }
 
   it.each(FIGURES)(
     "give no figure when both are sound and differ: %s",

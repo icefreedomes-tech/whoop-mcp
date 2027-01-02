@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker, {connectivityStatus,encryptState,decryptState,safeDeviceResponse,callMcp,validArgs} from "./index.js";
 const invoke=async (method,params)=> (await worker.fetch(new Request("https://test.invalid/mcp",{method:"POST",body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}))).json();
 test("discovers a supported protocol",async()=>assert.deepEqual((await invoke("server/discover")).result.supportedVersions,["2026-07-28"]));
-test("exposes all 20 read-only WHOOP tools plus setup",async()=>{const t=(await invoke("tools/list")).result.tools;assert.equal(t.length,25);assert.equal(t.find(x=>x.name==="get_today").annotations.readOnlyHint,true);assert.equal(t.filter(x=>x.annotations?.readOnlyHint===true).length,21);});
+test("exposes all 20 read-only WHOOP tools plus setup",async()=>{const t=(await invoke("tools/list")).result.tools;assert.equal(t.length,25);assert.equal(t.find(x=>x.name==="get_today").annotations.readOnlyHint,true);assert.equal(t.find(x=>x.name==="whoop_cloud_connection_test").annotations.readOnlyHint,true);assert.match(t.find(x=>x.name==="begin_whoop_connection").description,/saves the pending device authorization/i);assert.equal(t.filter(x=>x.annotations?.readOnlyHint===true).length,22);});
 test("modern responses identify completion and keep discovery and tool lists private",async()=>{
   for(const method of ["server/discover","tools/list"]) {
     const {result}=await invoke(method);
@@ -241,13 +241,14 @@ test("tells by its own words what kind of error the server reports",async()=>{
   };
   const failed=_meta=>said({isError:true,content:[{type:"text",text:"upstream words"}],_meta});
   const kinds=[
-    {reason:"invalid_dates"},{reason:"invalid_input"},{reason:"whoop_error",status:404},{reason:"whoop_error",status:503},
+    {reason:"invalid_dates"},{reason:"invalid_input"},{reason:"request_limit"},{reason:"whoop_error",status:404},{reason:"whoop_error",status:503},
     {reason:"whoop_unreachable"},{reason:"whoop_authorization"},{reason:"contract"},{reason:"unexpected"},
   ];
   const texts=await Promise.all(kinds.map(failed));
   assert.equal(new Set(texts).size,kinds.length);
   for(const text of texts)assert.doesNotMatch(text,/upstream words/);
   assert.match(texts[0],/YYYY-MM-DD/);
+  assert.match(texts[2],/request limit/i);
   // A server without categories, or one with a name from elsewhere, gets the general sentence
   const general=texts.at(-1);
   assert.deepEqual(await Promise.all([failed(undefined),failed({reason:"constructor"}),failed({reason:7})]),[general,general,general]);

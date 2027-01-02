@@ -26,7 +26,7 @@ import {
 import type { DayMetric } from "./day-values.js";
 import { mean, median, percentile, standardDeviation } from "./stats-utils.js";
 
-export const baselinesInputSchema = z.object({
+export const baselinesInputSchema = z.strictObject({
   baseline_days: z.number().int().min(14).max(180).optional(),
 });
 const metricNameSchema = z.enum([

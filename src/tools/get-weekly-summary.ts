@@ -146,10 +146,14 @@ function countMeasured(days: HistoryDay[]): WeeklySummary["measured_days"] {
 
 /** Whether every record of the week was read, so that none means zero. */
 function readWhole(quality: SourceQuality | undefined): boolean {
+  if (!quality) return false;
+  const onlyMissingScore =
+    quality.status === "invalid" &&
+    quality.records_fetched > 0 &&
+    (quality.exclusions["invalid_score"] ?? 0) > 0;
   return (
-    quality !== undefined &&
     quality.status !== "fetch_failed" &&
-    quality.status !== "invalid" &&
+    (quality.status !== "invalid" || onlyMissingScore) &&
     !quality.truncated &&
     !quality.exclusions["invalid"]
   );

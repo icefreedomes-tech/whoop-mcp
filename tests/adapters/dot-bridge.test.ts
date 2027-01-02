@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import bridge from "../../adapters/dot-bridge/worker/index.js";
 import type { PrivacyMode } from "../../src/privacy.js";
+import { RequestLimitError } from "../../src/api/errors.js";
 import { createWhoopServer } from "../../src/server.js";
 import { createBearerValidator } from "../../src/transport/bearer-auth.js";
 import { createConnectionStore, type ConnectionStore } from "../../src/transport/connections.js";
@@ -79,7 +80,8 @@ function storage(): unknown {
 
 async function startServer(
   connections: ConnectionStore,
-  privacy: { mode: PrivacyMode } = { mode: "standard" }
+  privacy: { mode: PrivacyMode } = { mode: "standard" },
+  clientOverride?: ReturnType<typeof createFakeWhoop>
 ): Promise<{
   address: string;
   stop: () => Promise<void>;
@@ -95,7 +97,9 @@ async function startServer(
   });
   const http = await createHttpServer({
     createMcpServer: () =>
-      createWhoopServer(createFakeWhoop(regularWorld()), { privacyMode: privacy.mode }).server,
+      createWhoopServer(clientOverride ?? createFakeWhoop(regularWorld()), {
+        privacyMode: privacy.mode,
+      }).server,
     authToken: OWNER_TOKEN,
     port: 0,
     host: "127.0.0.1",
@@ -313,6 +317,29 @@ describe("a connection through the bridge", () => {
       expect(isError).toBe(true);
       expect(text).toMatch(/YYYY-MM-DD/);
       expect(text).not.toContain("last night");
+    } finally {
+      await stop();
+    }
+  });
+
+  it("maps core request_limit errors through the bridge without leaking upstream wording", async () => {
+    const limited = {
+      get: async <T>(): Promise<T> => {
+        throw new RequestLimitError("WHOOP minute budget exhausted for test-secret-id.");
+      },
+    };
+    const { address, stop } = await startServer(
+      createConnectionStore(),
+      { mode: "standard" },
+      limited
+    );
+    const { call, connect } = startBridge(address);
+    try {
+      await connect();
+      const { isError, text } = await call("get_profile");
+      expect(isError).toBe(true);
+      expect(text).toMatch(/local WHOOP request limit/i);
+      expect(text).not.toContain("test-secret-id");
     } finally {
       await stop();
     }

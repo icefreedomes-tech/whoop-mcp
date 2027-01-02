@@ -1,11 +1,12 @@
 [
   {
     "name": "get_profile",
-    "description": "Get the authenticated user's basic profile — name and email.",
+    "description": "Get the authenticated user's basic profile: name and email.",
     "inputSchema": {
       "type": "object",
       "properties": {},
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -41,11 +42,12 @@
   },
   {
     "name": "get_body_measurement",
-    "description": "Get the user's body measurements — height, weight, and max heart rate.",
+    "description": "Get the user's body measurements: height, weight, and max heart rate.",
     "inputSchema": {
       "type": "object",
       "properties": {},
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -494,7 +496,7 @@
   },
   {
     "name": "get_workout_collection",
-    "description": "Get workout records for a date range. Accepts ISO 8601 or relative dates (\"today\", \"last 7 days\", \"this week\"). Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0–1 fractions, while WHOOP OpenAPI documents 0–100 percentages.",
+    "description": "Get workout records for a date range. Accepts ISO 8601 or relative dates (\"today\", \"last 7 days\", \"this week\"). Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0-1 fractions, while WHOOP OpenAPI documents 0-100 percentages.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -888,7 +890,8 @@
       "required": [
         "id"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1104,7 +1107,7 @@
   },
   {
     "name": "get_workout_by_id",
-    "description": "Get a single workout record by its ID. Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0–1 fractions, while WHOOP OpenAPI documents 0–100 percentages.",
+    "description": "Get a single workout record by its ID. Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0-1 fractions, while WHOOP OpenAPI documents 0-100 percentages.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1117,7 +1120,8 @@
       "required": [
         "id"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1304,7 +1308,8 @@
       "required": [
         "id"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1442,7 +1447,8 @@
       "required": [
         "id"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1672,7 +1678,8 @@
       "required": [
         "id"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1797,7 +1804,8 @@
       "required": [
         "id"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1832,7 +1840,8 @@
           "type": "string"
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2270,7 +2279,7 @@
   },
   {
     "name": "compare_periods",
-    "description": "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. A time given for a bound counts for its date as written, but an end at exactly midnight closes the day before. Averages without data are null, not zero, and then there is no change or direction. Recovery and sleep change in percent (change_pct); strain, which is not a linear scale, changes in points (change_points): never turn it into a percentage. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
+    "description": "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. A time given for a bound counts for its date as written, but an end at exactly midnight closes the day before. A period that has already started may extend past today; averages use only measured days up to today. Averages without data are null, not zero, and then there is no change or direction. Recovery and sleep change in percent (change_pct); strain, which is not a linear scale, changes in points (change_points): never turn it into a percentage. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2301,7 +2310,8 @@
         "period_b_start",
         "period_b_end"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2713,7 +2723,7 @@
           "description": "The health metric to analyze."
         },
         "days": {
-          "description": "Number of days to analyze (7–90). Default: 30.",
+          "description": "Number of days to analyze (7-90). Default: 30.",
           "type": "integer",
           "minimum": 7,
           "maximum": 90
@@ -2722,7 +2732,8 @@
       "required": [
         "metric"
       ],
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3052,7 +3063,8 @@
     "inputSchema": {
       "type": "object",
       "properties": {},
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3581,7 +3593,8 @@
           "type": "string"
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3940,7 +3953,8 @@
           "maximum": 180
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -4296,7 +4310,8 @@
           "maxLength": 100
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -4617,7 +4632,8 @@
           "maxLength": 100
         }
       },
-      "$schema": "http://json-schema.org/draft-07/schema#"
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",

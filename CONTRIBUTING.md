@@ -21,11 +21,11 @@ npm run lint      # No lint warnings
 
 ## Development Workflow
 
-1. **Pick a task** — an open issue, or a problem you can show; the tasks of `docs/specs/implementation-plan.md` are done. Report a vulnerability [in private](SECURITY.md), never as an issue
-2. **Write failing tests first** (TDD) — place tests in `tests/` mirroring `src/` structure
+1. **Pick a task**: an open issue, or a problem you can show; the tasks of `docs/specs/implementation-plan.md` are done. Report a vulnerability [in private](SECURITY.md), never as an issue
+2. **Write failing tests first** (TDD): place tests in `tests/` mirroring `src/` structure
 3. **Implement the minimum code** to pass the tests
 4. **Verify:** `npm test && npm run typecheck && npm run build && npm run lint`
-5. **Commit** with a descriptive message: `feat: implement <component> — <brief description>`
+5. **Commit** with a descriptive message: `feat: implement <component>: <brief description>`
 
 ### Commands
 
@@ -56,18 +56,18 @@ npm run lint      # No lint warnings
 
 ### Patterns
 
-- **Named exports only** — no default exports
+- **Named exports only**: no default exports
 - **Explicit return types** on all exported functions
 - **One tool per file**; its input schema is registered in `src/server.ts`
-- **Functional style** — no classes except where SDK requires
-- **Strict TypeScript** — no `any`, strict mode enabled
-- **Errors throw typed errors** — never return error codes
+- **Functional style**: no classes except where SDK requires
+- **Strict TypeScript**: no `any`, strict mode enabled
+- **Errors throw typed errors**: never return error codes
 
 ### Testing
 
-- **TDD** — write tests before code
-- **Prove-It pattern** for bugs — write a failing test first, then fix
-- **Mock the WHOOP API** — never hit the real API in tests. Use `vi.fn()` for fetch.
+- **TDD**: write tests before code
+- **Prove-It pattern** for bugs: write a failing test first, then fix
+- **Mock the WHOOP API**: never hit the real API in tests. Use `vi.fn()` for fetch.
 - **Test hierarchy:** unit > integration > e2e (use the lowest level that captures the behavior)
 - **Golden responses:** `tests/golden-responses.test.ts` compares the exact answer of every tool, asked of invented accounts, with `tests/golden/`. A restructuring must leave these files untouched. After a deliberate change of an answer run `npx vitest run tests/golden-responses.test.ts -u` and review the diff file by file; add a call there for every new tool
 - **Coverage target:** >80% on `src/auth/` and `src/api/`, >70% overall

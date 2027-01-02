@@ -74,7 +74,7 @@ function getPackageVersion(): string {
 // ---------------------------------------------------------------------------
 
 /** Input schema for string ID lookup (sleep, workout) */
-const stringIdSchema = z.object({
+const stringIdSchema = z.strictObject({
   id: z
     .string()
     .regex(
@@ -85,12 +85,12 @@ const stringIdSchema = z.object({
 });
 
 /** Legacy v1 activity IDs are positive. */
-const numericIdSchema = z.object({
+const numericIdSchema = z.strictObject({
   id: z.number().int().positive().describe("The record ID to look up."),
 });
 
 /** WHOOP v2 cycle IDs can be negative, unlike legacy activity IDs. */
-const cycleIdSchema = z.object({
+const cycleIdSchema = z.strictObject({
   id: z.number().int().describe("The signed numeric WHOOP cycle ID."),
 });
 
@@ -288,7 +288,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
       {
         ...config,
         description: aggregate ? `${config.description} ${AGGREGATE_RULE}` : config.description,
-        inputSchema: config.inputSchema ?? z.object({}),
+        inputSchema: config.inputSchema ?? z.strictObject({}),
         outputSchema: schema,
       },
       async (args) => {
@@ -313,7 +313,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_profile",
     {
-      description: "Get the authenticated user's basic profile — name and email.",
+      description: "Get the authenticated user's basic profile: name and email.",
       annotations: { readOnlyHint: true },
     },
     async () => safeTool(() => getProfile(client))
@@ -325,7 +325,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
   registerTool(
     "get_body_measurement",
     {
-      description: "Get the user's body measurements — height, weight, and max heart rate.",
+      description: "Get the user's body measurements: height, weight, and max heart rate.",
       annotations: { readOnlyHint: true },
     },
     async () => safeTool(() => getBodyMeasurement(client))
@@ -368,7 +368,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_workout_collection",
     {
       description:
-        'Get workout records for a date range. Accepts ISO 8601 or relative dates ("today", "last 7 days", "this week"). Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0–1 fractions, while WHOOP OpenAPI documents 0–100 percentages.',
+        'Get workout records for a date range. Accepts ISO 8601 or relative dates ("today", "last 7 days", "this week"). Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0-1 fractions, while WHOOP OpenAPI documents 0-100 percentages.',
       inputSchema: collectionInputSchema,
       annotations: { readOnlyHint: true },
     },
@@ -412,7 +412,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_workout_by_id",
     {
       description:
-        "Get a single workout record by its ID. Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0–1 fractions, while WHOOP OpenAPI documents 0–100 percentages.",
+        "Get a single workout record by its ID. Returns strain, heart rate zones, calories, and sport type. score.percent_recorded is raw: the live API has used 0-1 fractions, while WHOOP OpenAPI documents 0-100 percentages.",
       inputSchema: stringIdSchema,
       annotations: { readOnlyHint: true },
     },
@@ -475,7 +475,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     {
       description:
         "Get a summarized health report for one week: average recovery, HRV, RHR, sleep duration (time asleep) and quality, workout count with average and highest strain, plus recovery trend direction (null with fewer than four measured days, by this server's rule). Strain is not a linear scale: never add strains up; the load of a day is its own day strain. The week is seven local days, each named by the day you woke up. A value without data is null. Workout figures rest on the workouts that have a score; totals_complete is false while any has none. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         week_start: z
           .string()
           .optional()
@@ -495,8 +495,8 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "compare_periods",
     {
       description:
-        "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. A time given for a bound counts for its date as written, but an end at exactly midnight closes the day before. Averages without data are null, not zero, and then there is no change or direction. Recovery and sleep change in percent (change_pct); strain, which is not a linear scale, changes in points (change_points): never turn it into a percentage. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
-      inputSchema: z.object({
+        "Compare health metrics between two time periods: average recovery, sleep (time asleep) and strain of each, and what changed from the first to the second. A period is a range of local days of up to 90 days, both bounds included; a day is named by when you woke up. A time given for a bound counts for its date as written, but an end at exactly midnight closes the day before. A period that has already started may extend past today; averages use only measured days up to today. Averages without data are null, not zero, and then there is no change or direction. Recovery and sleep change in percent (change_pct); strain, which is not a linear scale, changes in points (change_points): never turn it into a percentage. The strain of the day that is not over is left out. warnings names any WHOOP source that could not be read in full.",
+      inputSchema: z.strictObject({
         period_a_start: isoDateString.describe("First day of the first period, YYYY-MM-DD."),
         period_a_end: isoDateString.describe("Last day of the first period, included."),
         period_b_start: isoDateString.describe("First day of the second period, YYYY-MM-DD."),
@@ -519,7 +519,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     "get_trend",
     {
       description: `Analyze one health metric over the last local days, today included: direction${aggregate ? " and variability" : ", variability and anomalies"} by linear regression. Direction is improving/declining for metrics with a better direction (lower is better for resting heart rate and respiratory rate) and rising/falling for strain and skin temperature; stable when there is no confident trend. The slope is the change per day. ${aggregate ? "" : "Values and their dates run oldest first; "}sleep_duration is hours asleep; strain and steps of the day that is not over are left out. With fewer than four measured days status is insufficient_data and trend is null${aggregate ? "" : ", while the values stay, and from two measured days on their statistics"}; the limit of four is this server's rule, not a WHOOP standard. warnings names any WHOOP source that could not be read in full.`,
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         metric: z
           .enum([
             "recovery",
@@ -540,7 +540,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
           .min(7)
           .max(90)
           .optional()
-          .describe("Number of days to analyze (7–90). Default: 30."),
+          .describe("Number of days to analyze (7-90). Default: 30."),
       }),
       annotations: { readOnlyHint: true },
     },
@@ -568,7 +568,7 @@ export function createWhoopServer(client: WhoopClient, options?: CreateServerOpt
     {
       description:
         "Get a day-by-day grid of recovery, sleep, strain and steps. Days are local days, named by the day you woke up; sleep_hours is time asleep. While cycle_complete is false, strain and steps are the totals so far and stay out of the averages. warnings names any WHOOP source that could not be read in full. For every daily metric with personal norms, use get_daily_metrics.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         days: z
           .number()
           .int()

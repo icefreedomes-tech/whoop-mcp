@@ -153,6 +153,23 @@ describe("compare_periods bounds", () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it("refuses a period that starts after today", async () => {
+    await expect(compare(regularWorld(), LAST_WEEK, ["2026-04-16", "2026-04-20"])).rejects.toThrow(
+      /has not come/
+    );
+  });
+
+  it("allows a current period ending past today and records a limitation (N4)", async () => {
+    const comparison = await compare(regularWorld(), LAST_WEEK, ["2026-04-13", "2026-04-19"]);
+
+    expect(comparison.period_b).toEqual({ start: "2026-04-13", end: "2026-04-19", days: 7 });
+    expect(comparison.recovery.period_b_measured_days).toBe(3);
+    expect(comparison.recovery.period_b_avg).toBeCloseTo((71 + 64 + 38) / 3);
+    expect(comparison.data_quality.limitations).toContain(
+      "Requested period extends past today; future days have no measurements and averages use only observed days."
+    );
+  });
+
   it("may name the later period first", async () => {
     const { recovery } = await compare(withLevels(60, 80), THIS_WEEK, LAST_WEEK);
 
